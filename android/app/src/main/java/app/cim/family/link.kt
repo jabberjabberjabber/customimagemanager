@@ -408,7 +408,13 @@ class Dht(private val send: (ByteArray, InetSocketAddress) -> Unit,
     } catch (e: NumberFormatException) { null }
     private var tid = LinkProto.rng.nextInt(0x10000)
 
-    private fun key(t: ByteArray, a: InetSocketAddress) = t.joinToString("") { "%02x".format(it) } + "@" + LinkProto.norm(a)
+    // ip:port only: InetSocketAddress.toString() carries the host name of a resolved
+    // address ("router.bittorrent.com/67.215.246.10:6881") but not of a reply's source
+    // ("/67.215.246.10:6881"), so keying on it dropped every router reply: 0 nodes, ever
+    private fun key(t: ByteArray, a: InetSocketAddress): String {
+        val n = LinkProto.norm(a)
+        return t.joinToString("") { "%02x".format(it) } + "@" + n.address.hostAddress + ":" + n.port
+    }
 
     fun handle(data: ByteArray, from: InetSocketAddress) {
         val msg = try { Bencode.dec(data) as? Map<*, *> } catch (e: Exception) { null } ?: return

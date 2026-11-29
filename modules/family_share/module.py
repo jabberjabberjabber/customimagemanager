@@ -62,6 +62,11 @@ from . import share_core as sc
 from . import peer_client as pc
 from . import crypto
 
+from optional_deps import optional_import
+
+# the device pairing code as a QR on the server's screen, for the phone's camera
+qrcode, HAVE_QRCODE = optional_import("qrcode", quiet=True)
+
 MANIFEST = {
     "id":          "family_share",
     "name":        "Peer share",
@@ -72,10 +77,28 @@ MANIFEST = {
     "core":        False,
     "requires":    [],
     "pip":         ["requests", "cryptography"],
+    "pip_optional": ["qrcode"],   # "Code for the app" as a QR the phone scans
     "assets":      ["family_share.js", "family_devices.js", "family_share.css"],
 }
 
 FEATURE = "family_share"
+
+
+def _qr_data_url(text):
+    """! @brief A data: URL of a QR PNG for text, or None without the qrcode package."""
+    if not HAVE_QRCODE:
+        return None
+    try:
+        import base64
+        import io
+        buf = io.BytesIO()
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=6, border=4)
+        q.add_data(text)
+        q.make(fit=True)
+        q.make_image().save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        return None
 DEVICES_TAB = "family_devices"
 DEVICES_FEATURE = "settings." + DEVICES_TAB      # Settings -> My devices: pair your own phones
 SCOPES = ("personal", "all")                     # what a phone sees of its owner's library
@@ -2044,7 +2067,10 @@ def register(host):
         p = _own_device(int(d.get("id") or 0))
         if p is None:
             return jsonify({"ok": False, "error": "no such device of yours"}), 404
-        return jsonify(_pairing_code(p, mode=d.get("mode")))
+        out = _pairing_code(p, mode=d.get("mode"))
+        if isinstance(out, dict) and out.get("pairing_code"):
+            out["qr_png"] = _qr_data_url(out["pairing_code"])
+        return jsonify(out)
     host.add_route("/api/family_share/devices/key", api_device_key, methods=["POST"],
                    feature=DEVICES_FEATURE, level="write")
 

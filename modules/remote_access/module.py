@@ -366,11 +366,13 @@ def register(host):
                 if d.get("announce_ok") is None:
                     v = "announcing..."
                 elif d.get("announce_ok"):
-                    v = "announced on %d node(s), %d known, %d queries sent" % (d["stored"], d["nodes"], d.get("queries", 0))
+                    v = "announced on %d node(s)" % d["stored"]
                 else:
                     v = ("no node took the record yet (attempt %d, retrying with backoff)" % d.get("fails", 0)
                          + (": " + d["error"] if d.get("error") else ""))
                 rows.append({"label": "DHT", "value": v})
+                rows.append({"label": "DHT nodes", "value": "%d known, %d queries sent" % (
+                    d.get("nodes", 0), d.get("queries", 0))})
             for ln in st["links"]:
                 rows.append({"label": "Linked: " + ln["label"],
                              "value": "via %s, rtt %s ms, %.1f MB in / %.1f MB out" % (

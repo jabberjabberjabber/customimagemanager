@@ -3,6 +3,7 @@
 package app.cim.family.ui
 
 import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -167,8 +168,9 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
         HorizontalDivider()
         Text("This phone's pairing code", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Paste on the server if you ever need to re-pair (rotating the server's key, a restored server).", color = Color.Gray, fontSize = 12.sp)
-        QrImage(prefs.myPairingCode())
         SelectionContainer { Text(prefs.myPairingCode(), fontFamily = FontFamily.Monospace, fontSize = 9.sp) }
+        OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, prefs.myPairingCode()), "Send pairing code")) }) { Text("Share code") }
         OutlinedButton(onClick = { ThumbCache.clear(ctx); Images.clear(ctx) }) { Text("Clear cached thumbnails / covers / media") }
         Spacer(Modifier.height(24.dp))
     }

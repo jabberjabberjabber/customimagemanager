@@ -730,7 +730,8 @@ class Host:
     def _start_sweeps(self):
         if self.background_sweeps:
             self.thread_manager.register_source("background_sweep", self._sweep_claim,
-                                                self._sweep_handle, key_of=lambda j: j["key"])
+                                                self._sweep_handle, key_of=lambda j: j["key"] + (
+                                                    " +%d more" % (len(j["keys"]) - 1) if len(j.get("keys") or ()) > 1 else ""))
 
     def declare_capability(self, cap_id, *, summary, input, output, label=None,
                            background=False, group=None):

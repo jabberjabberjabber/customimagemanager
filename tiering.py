@@ -352,8 +352,10 @@ def plan(db=None, aggressive=False):
 def _tier_usage_bytes(idx, cfg):
     return _walk_usage(_object_root(cfg["tiers"][idx]["path"]))[1]
 
-def _walk_usage(root):
-    """! @brief (file count, bytes) under root; (0, 0) when missing."""
+def _walk_usage(root, prog=None):
+    """! @brief (file count, bytes) under root; (0, 0) when missing.
+    @param prog  a dict whose "files" / "bytes" are kept at the running totals (a
+                 measurement in progress, shown while it walks)."""
     count = total = 0
     for dirpath, _, names in os.walk(root):
         for n in names:
@@ -362,6 +364,8 @@ def _walk_usage(root):
                 count += 1
             except OSError:
                 pass
+        if prog is not None:
+            prog["files"], prog["bytes"] = count, total
     return count, total
 
 # What media/ holds besides the library itself, by where it lives (first match wins).
@@ -392,9 +396,10 @@ def _media_part(rel):
     return "app_other" if rel.startswith(".") else "library"
 
 
-def _media_usage(cfg, parts=None):
+def _media_usage(cfg, parts=None, prog=None):
     """! @brief Files and bytes stored directly in media/ (tier roots inside it excluded).
-    @param parts  a dict filled with {bucket: [files, bytes]} (see _MEDIA_PARTS)."""
+    @param parts  a dict filled with {bucket: [files, bytes]} (see _MEDIA_PARTS).
+    @param prog   a dict whose "files" / "bytes" follow the running totals."""
     media_dir = _state["media_dir"]
     if not media_dir:
         return 0, 0
@@ -419,6 +424,8 @@ def _media_usage(cfg, parts=None):
                         part[1] += st.st_size
             except OSError:
                 pass
+        if prog is not None:
+            prog["files"], prog["bytes"] = count, total
     return count, total
 
 
@@ -430,6 +437,10 @@ _usage_lock = threading.Lock()
 # never more often than this, unless space was used / freed (usage_stale).
 USAGE_MIN_INTERVAL = 600.0
 _usage_bg = {"running": False}
+## @brief The walk under way, as far as it has got: {"media": {files, bytes}, "parts": {bucket:
+# [files, bytes]}, "tiers": [{name, path, files, bytes}]}, or None. Settings -> Storage shows
+# it while the first measurement runs instead of a blank pane.
+_usage_progress = {"value": None}
 
 
 def _usage_file():
@@ -451,7 +462,16 @@ def _measure_usage():
     """! @brief Walk everything and store the result (cache + file). The slow part."""
     cfg = _state["cfg"] or load_cfg()
     parts = {}
-    m_files, m_bytes = _media_usage(cfg, parts)
+    prog = {"media": {"files": 0, "bytes": 0}, "parts": parts, "tiers": []}
+    _usage_progress["value"] = prog
+    try:
+        return _measure_usage_into(cfg, parts, prog)
+    finally:
+        _usage_progress["value"] = None
+
+
+def _measure_usage_into(cfg, parts, prog):
+    m_files, m_bytes = _media_usage(cfg, parts, prog["media"])
     media_dir = _state["media_dir"] or "."
     try:
         media_dev = os.stat(media_dir).st_dev
@@ -460,7 +480,9 @@ def _measure_usage():
     tiers, on_media_drive = [], m_bytes
     for t in cfg["tiers"]:
         root = _object_root(t["path"])
-        n, b = _walk_usage(root)
+        tp = {"name": t["name"], "path": t["path"], "files": 0, "bytes": 0}
+        prog["tiers"].append(tp)
+        n, b = _walk_usage(root, tp)
         tiers.append({"name": t["name"], "path": t["path"], "files": n, "bytes": b})
         try:
             if os.path.exists(root) and os.stat(root).st_dev == media_dev:
@@ -509,7 +531,31 @@ def _refresh_usage_bg():
     threading.Thread(target=run, name="storage-usage", daemon=True).start()
 
 
-def usage(max_age=USAGE_MIN_INTERVAL):
+def _partial_usage():
+    """! @brief usage()'s shape from the walk under way (what it has counted so far),
+    or all zeros before it starts. "partial": True."""
+    prog = _usage_progress["value"] or {"media": {"files": 0, "bytes": 0}, "parts": {}, "tiers": []}
+    m = dict(prog["media"])
+    parts = {k: list(v) for k, v in prog["parts"].copy().items()}
+    tiers = [dict(t) for t in list(prog["tiers"])]
+    media_dir = _state.get("media_dir") or "."
+    try:
+        du = shutil.disk_usage(media_dir)
+        drive = {"path": media_dir, "total": du.total, "used": du.total - du.free, "free": du.free}
+    except OSError:
+        drive = {"path": media_dir, "total": 0, "used": 0, "free": 0}
+    tier_bytes = sum(t["bytes"] for t in tiers)
+    lib = parts.get("library", [0, 0])
+    return {"at": 0.0, "total": m["bytes"] + tier_bytes, "files": m["files"] + sum(t["files"] for t in tiers),
+            "library": lib[1] + tier_bytes,
+            "parts": [{"id": k, "label": _PART_LABELS.get(k, k), "files": f, "bytes": b}
+                      for k, (f, b) in sorted(parts.items(), key=lambda kv: -kv[1][1])],
+            "tiers": tiers, "drive": drive,
+            "outside": max(0, drive["used"] - m["bytes"] - tier_bytes),
+            "partial": True, "refreshing": True}
+
+
+def usage(max_age=USAGE_MIN_INTERVAL, wait=True):
     """! @brief Everything this app stores, measured by walking media/ and every tier's
     objects. The limits use it (Settings -> Storage: max total size) instead of the
     drive's free space, which counts whatever else lives on the drive.
@@ -519,11 +565,19 @@ def usage(max_age=USAGE_MIN_INTERVAL):
     @return {"at", "total": bytes the app stores, "library": library files (media/ + tiers),
              "parts": [{id, label, files, bytes}], "tiers": [{name, path, files, bytes}],
              "drive": {path, total, used, free}, "outside": bytes on media's drive that aren't
-             this app's, "refreshing": a walk is under way}."""
+             this app's, "refreshing": a walk is under way}.
+    @param wait  False: before the very first measurement has finished, return what the
+                 walk has counted so far ("partial": True) instead of waiting for it
+                 (Settings -> Storage); the limits keep the default and wait."""
     if _usage_cache["value"] is None:
         _load_usage_file()
     v = _usage_cache["value"]
+    if v is None and not wait:
+        _refresh_usage_bg()
+        return _partial_usage()
     if v is None:
+        while _usage_bg["running"] and _usage_cache["value"] is None:
+            time.sleep(0.2)  # a background walk is already on it: no second walk
         with _usage_lock:  # the very first measurement: nothing to show yet
             v = _usage_cache["value"] or _measure_usage()
     elif time.time() - _usage_cache["at"] >= max(float(max_age), USAGE_MIN_INTERVAL) or _usage_cache.get("stale"):
@@ -1012,10 +1066,13 @@ def status():
     cfg = _state["cfg"] or load_cfg()
     stats = _status_stats(max_age=USAGE_MIN_INTERVAL)
     # the Storage tab polls this every few seconds: it gets the last measurement at once
-    u = usage()
+    u = usage(wait=False)
     media_bytes = u["total"] - sum(t["bytes"] for t in u["tiers"])
     media = {"path": _state.get("media_dir"), "files": u["files"] - sum(t["files"] for t in u["tiers"]),
              "bytes": media_bytes, "parts": u["parts"]}
     return {"config": cfg, "tiers": stats, "media": media, "run": dict(_state["run"]),
-            "usage": {k: u[k] for k in ("total", "library", "drive", "outside", "at", "refreshing")},
+            "usage": dict({k: u[k] for k in ("total", "library", "drive", "outside", "at", "refreshing")},
+                          partial=bool(u.get("partial"))),
+            # each tier's bytes from the usage walk: shown while the per-tier plan is still running
+            "usage_tiers": u["tiers"],
             "tiers_measuring": _status_lock.locked()}

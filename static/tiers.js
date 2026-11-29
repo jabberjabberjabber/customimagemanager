@@ -481,6 +481,17 @@ async function refreshTiersStatus() {
   } finally {
     _tiersStatusBusy = false;
   }
+  const u = (r && r.usage) || {};
+  // the first walk of a big library takes a while: spin beside "Usage" and show what it
+  // has counted so far instead of a blank pane
+  const counting = !!(r?.success && (u.refreshing || u.partial || r.tiers_measuring));
+  const spin = document.getElementById('tiers_spinner');
+  const note = document.getElementById('tiers_spinner_note');
+  if (spin) spin.classList.toggle('hidden', !counting);
+  if (note) {
+    note.classList.toggle('hidden', !counting);
+    note.textContent = u.partial ? 'counting... (totals so far)' : 'measuring again...';
+  }
   if (!r?.success) { el.textContent = 'Status unavailable.'; return; }
   const run = r.run || {};
   const worker = `<div class="text-[11px] text-gray-500 mb-2">Worker:
@@ -488,7 +499,9 @@ async function refreshTiersStatus() {
     (run.planned ? ` - ${run.done}/${run.planned} moves, ${fmtBytes(run.moved_bytes)} moved` : '') +
     (run.errors ? `, <span class="text-red-400">${run.errors} errors</span>` : '') + `</div>`;
 
-  const tiers = r.tiers || [];
+  // the per-tier plan hasn't finished yet: show the usage walk's running per-tier counts
+  const tiers = (r.tiers && r.tiers.length) ? r.tiers
+    : (r.usage_tiers || []).map(t => ({ name: t.name, actual_bytes: t.bytes, actual_files: t.files, budget_bytes: null }));
   const media = r.media || null;
   const grand = tiers.reduce((a, t) => a + (t.actual_bytes || 0), 0) + (media?.bytes || 0);
   const gfiles = tiers.reduce((a, t) => a + (t.actual_files || 0), 0) + (media?.files || 0);
@@ -506,7 +519,7 @@ async function refreshTiersStatus() {
   for (const t of tiers) {
     const pct = t.budget_bytes ? 100 * t.actual_bytes / t.budget_bytes : null;
     const over = pct != null && pct > 100;
-    const sub = `target ${fmtGB(t.budget_bytes)}`;
+    const sub = t.budget_bytes == null ? '' : `target ${fmtGB(t.budget_bytes)}`;
     rows += _statusRow(t.name, sub, t.actual_files, t.actual_bytes,
       pct, over ? 'bg-red-500' : 'bg-amber-500');
   }
@@ -519,14 +532,14 @@ async function refreshTiersStatus() {
         <span class="text-[11px] text-gray-500 ml-2">${fmtCount(gfiles)}</span>
       </div></div>`;
 
-  const u = r.usage || {};
   const cap = Number((document.querySelector('[data-settings-field="library_max_gb"] input') || {}).value || 0);
   const drive = u.drive ? `<div class="text-[11px] text-gray-500 mt-2 pt-1 border-t border-gray-800">
       Drive: ${fmtGB(u.drive.used)} used of ${fmtGB(u.drive.total)}, ${fmtGB(u.drive.free)} free -
       ${fmtGB(u.outside)} of it isn't this app's (other programs and files on the same drive).
       ${cap > 0 ? `<br>Max total size: ${fmtGB(u.total)} of ${cap} GB${u.total >= cap * 1073741824 ? ' - <span class="text-red-400">reached</span>' : ''}.` : ''}
-      <span class="text-gray-600">Measured ${u.at ? new Date(u.at * 1000).toLocaleString() : '-'}${
-        u.refreshing || r.tiers_measuring ? ' - <span class="text-sky-400">measuring again in the background...</span>' : ''}.</span></div>` : '';
+      <span class="text-gray-600">${u.partial ? 'First measurement still running - the totals above are what it has counted so far'
+        : 'Measured ' + (u.at ? new Date(u.at * 1000).toLocaleString() : '-') + (
+        u.refreshing || r.tiers_measuring ? ' - <span class="text-sky-400">measuring again in the background...</span>' : '')}.</span></div>` : '';
   el.innerHTML = worker + rows + total + drive;
 }
 

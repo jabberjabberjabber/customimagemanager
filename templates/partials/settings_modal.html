@@ -121,8 +121,10 @@
         </section>
         <!-- Live totals for media/ and each tier, whether or not a rebalance runs. -->
         <section>
-          <h3 class="font-bold text-amber-300 text-sm mb-2">Usage</h3>
-          <div id="tiers_status" class="text-xs text-gray-300"></div>
+          <h3 class="font-bold text-amber-300 text-sm mb-2 flex items-center gap-2">Usage
+            <span id="tiers_spinner" class="cim-spinner hidden" title="Measuring..."></span>
+            <span id="tiers_spinner_note" class="text-[10px] font-normal text-sky-400 hidden">counting...</span></h3>
+          <div id="tiers_status" class="text-xs text-gray-300"><span class="text-gray-500">Loading...</span></div>
         </section>
       </div>
       <!-- Limits (core: library_max_gb, min_free_gb; pane="storage", section="limits"). -->

@@ -79,8 +79,7 @@ import app.cim.family.PhotoSearch
 import app.cim.family.Prefs
 import app.cim.family.Scanner
 import app.cim.family.UploadWorker
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
+import app.cim.family.QrScan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,7 +130,35 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
         Text("CIM Family", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("End-to-end encrypted backup of this phone's photos to your own image manager, and your library - photos, music, video and books - on the phone.", color = Color.Gray)
         OutlinedTextField(name, { name = it.lowercase().replace(Regex("[^a-z0-9._-]"), "-") }, label = { Text("This phone's name (the server's pairing code overrides it)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("1. On the server, signed in as yourself: Settings → My devices → add this phone, then click \"Code for the app\" and paste it here. The phone acts as that account. The code carries the name the server gave this phone.", color = Color.LightGray)
+        Text("1. On the server, signed in as yourself: Settings → My devices → add this phone, then click \"Code for the app\": scan the QR code it shows, or paste the code here. The phone acts as that account. The code carries the name the server gave this phone.", color = Color.LightGray)
+        // the server shows its code as a QR on its screen: the system camera photographs
+        // it (no camera permission needed), QrScan reads it; a screenshot works too
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var scanning by remember { mutableStateOf(false) }
+        val shot = remember { File(ctx.cacheDir, "media").also { it.mkdirs() }.resolve("pairing-qr.jpg") }
+        val read: (android.net.Uri) -> Unit = { uri ->
+            scanning = true
+            scope.launch {
+                val txt = withContext(Dispatchers.IO) { runCatching { QrScan.decode(ctx, uri) }.getOrNull() }
+                scanning = false
+                if (shot.exists()) shot.delete()
+                if (txt != null) { code = txt.trim(); err = "" }
+                else err = "No QR code found in that picture: fill the frame with the code and hold steady, or paste the code instead."
+            }
+        }
+        val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            if (ok) read(FileProvider.getUriForFile(ctx, "app.cim.family.files", shot))
+        }
+        val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) read(uri) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                try { takePhoto.launch(FileProvider.getUriForFile(ctx, "app.cim.family.files", shot)) }
+                catch (e: Exception) { err = "No camera app to take the picture: paste the code instead (${e.message})" }
+            }, enabled = !scanning) { Text("Scan QR code") }
+            OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !scanning) { Text("From an image") }
+            if (scanning) CircularProgressIndicator(Modifier.size(20.dp))
+        }
         OutlinedTextField(code, { code = it }, label = { Text("Server pairing code (fs1....)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error)
         Button(onClick = {
@@ -142,28 +169,15 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
         if (m != null) {
             BackHandler { mine = null }
             HorizontalDivider()
-            Text("2. Paste THIS phone's pairing code into that peer's row on the server (the pairing box), then tap Done.", color = Color.LightGray)
+            Text("2. Send THIS phone's pairing code to the computer (Share code: email, a chat, a notes app that syncs) and paste it into that device's row on the server (the pairing box), then tap Done.", color = Color.LightGray)
             Text("Fingerprint ${Crypto.fingerprint(prefs.publicKey)} - the server shows the same after pasting.", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-            QrImage(m)
             SelectionContainer { Text(m, fontFamily = FontFamily.Monospace, fontSize = 10.sp) }
-            val ctx = LocalContext.current
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), "Send pairing code")) }) { Text("Share code") }
                 Button(onClick = { onPaired() }) { Text("Done") }
             }
         }
     }
-}
-
-@Composable
-fun QrImage(text: String) {
-    val bmp = remember(text) {
-        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 512, 512)
-        Bitmap.createBitmap(512, 512, Bitmap.Config.RGB_565).also { b ->
-            for (x in 0 until 512) for (y in 0 until 512) b.setPixel(x, y, if (m[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-        }
-    }
-    Image(bmp.asImageBitmap(), "pairing QR", Modifier.fillMaxWidth().height(220.dp), alignment = Alignment.Center)
 }
 
 /** @brief The Photos tab: the server's library (when the account may browse it) and backup folders. */

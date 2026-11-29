@@ -62,7 +62,12 @@
     after.after(box);
     async function fill(mode) {
       const d = await post("/key", { id, mode });
-      box.innerHTML = `<div>Paste this into the app on <b>${esc(name)}</b> (Pair with server). It names this server
+      const qr = d.qr_png
+        ? `<div class="fd-qr"><img src="${d.qr_png}" alt="pairing QR code"
+             style="width:240px;height:240px;image-rendering:pixelated;background:#fff;padding:4px;border-radius:4px">
+             <div class="fs-why">Scan with the app (Pair with server -> Scan QR code), or copy the code below.</div></div>`
+        : `<div class="fs-why">QR code unavailable (pip install qrcode); copy the code below into the app.</div>`;
+      box.innerHTML = `${qr}<div>Paste or scan this into the app on <b>${esc(name)}</b> (Pair with server). It names this server
         <b>${esc(d.name)}</b>, carries how to reach it and its public key (fingerprint <code>${esc(d.fingerprint)}</code>)
         and the secret the device uses, so send it only to yourself.</div>
         <div><label>Reach this server by

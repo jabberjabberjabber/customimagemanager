@@ -140,8 +140,7 @@
       (p.busy || 0) + " busy of " + (p.spare || 0) + " spare (" + (st.max_slots || 0) + " total, " + (st.reserved || 0) + " reserved)" + (p.saturated ? ", saturated" : "")));
     $("stats_budgets").innerHTML = budgets.join("") +
       '<div class="text-[11px] text-gray-500">GPU: ' + esc(st.gpu_kind || "none") + "; " + (st.idle ? "idle" : "active") +
-      ", last activity " + Math.round(st.seconds_since_activity || 0) + " s ago" +
-      (st.held_keys && st.held_keys.length ? "; keys held: " + esc(st.held_keys.join(", ")) : "") + "</div>";
+      ", last activity " + Math.round(st.seconds_since_activity || 0) + " s ago" + "</div>";
 
     paused = {};
     const sources = d.sources || {};
