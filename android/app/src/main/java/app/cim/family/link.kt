@@ -694,6 +694,8 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
     private val targets = LinkedHashMap<InetSocketAddress, String>()
     private val reflexive = ConcurrentHashMap<String, InetSocketAddress>()
     private val stunPending = ConcurrentHashMap<String, Long>()
+    /** The configured gateways' addresses: only these may send an ANSWER. */
+    @Volatile private var gwAddrs: Set<InetSocketAddress> = emptySet()
     private var hello: ByteArray? = null
     private lateinit var ePriv: ByteArray
     private lateinit var ePub: ByteArray
@@ -716,6 +718,7 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
     private var established = false
     private var pn = 1L
     private val recvRanges = ArrayList<LongArray>()       // [hi, lo], highest first
+    private var rxFloor = 0L                              // every pn <= this counts as seen
     private var ackPending = 0
     private var ackSince = 0L
     private val sent = TreeMap<Long, Sent>()
@@ -762,7 +765,7 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
                     LinkProto.T_DATA -> lock.withLock { if (established && data.size > 9 && data.copyOfRange(1, 9).contentEquals(sidI)) onData(data, from) }
                     LinkProto.T_WELCOME -> lock.withLock { onWelcome(data, from) }
                     LinkProto.T_PUNCH -> if (data.size >= 18 && data.copyOfRange(2, 18).contentEquals(keys.token)) lock.withLock { addTarget(from, "punch") }
-                    LinkProto.T_ANSWER -> onAnswer(data)
+                    LinkProto.T_ANSWER -> onAnswer(data, from)
                     0x64 -> dht?.handle(data, from)
                     0x00, 0x01 -> onStun(data)
                 }
@@ -783,7 +786,10 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
             reflexive["stun" + (if (mapped.address is Inet6Address) "6" else "4")] = LinkProto.norm(mapped)
     }
 
-    private fun onAnswer(d: ByteArray) {
+    private fun onAnswer(d: ByteArray, from: InetSocketAddress) {
+        // only a configured gateway may say where the server is (and what our public
+        // address is); anyone else who learnt the token could inject targets
+        if (from !in gwAddrs) return
         if (d.size < 20 || d[1].toInt() != LinkProto.VER) return
         val found = d[2].toInt()
         if (!d.copyOfRange(3, 19).contentEquals(keys.token)) return
@@ -843,6 +849,8 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
         }
         try { ready.get(300, TimeUnit.MILLISECONDS) } catch (e: Exception) { }
         val gws = cfg.gateways.mapNotNull { LinkProto.splitHostPort(it, 7777) }.mapNotNull { LinkProto.resolve(it.first, it.second).firstOrNull() }
+            .map { LinkProto.norm(it) }
+        gwAddrs = gws.toSet()
         val dhtThread = dht?.let { d -> Thread({ dhtFind(d) }, "cimlink-dht").apply { isDaemon = true; start() } }
         val deadline = System.currentTimeMillis() + timeoutMs
         var lastQuery = 0L
@@ -971,8 +979,10 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
         } catch (e: Exception) { return }
         val now = System.currentTimeMillis()
         lastRecv = now
-        if (from != path) path = from
         if (seen(p)) { ackPending++; return }
+        // the server's address changed: only a packet newer than any seen moves the path,
+        // so a replayed (captured) packet sent from elsewhere cannot redirect the link
+        if (from != path && p > (recvRanges.firstOrNull()?.get(0) ?: 0L)) path = from
         var eliciting = false
         try {
             val bb = ByteBuffer.wrap(pt)
@@ -1020,6 +1030,7 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
     }
 
     private fun seen(p: Long): Boolean {
+        if (p <= rxFloor) return true
         for (r in recvRanges) if (p <= r[0] && p >= r[1]) return true
         return recvRanges.size >= 64 && p < recvRanges.last()[1]
     }
@@ -1035,10 +1046,16 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
                 if (i + 1 < r.size && r[i + 1][0] >= r[i][1] - 1) { r[i][1] = minOf(r[i][1], r[i + 1][1]); r.removeAt(i + 1) }
                 return
             }
-            if (p > hi) { r.add(i, longArrayOf(p, p)); while (r.size > 64) r.removeAt(r.size - 1); return }
+            if (p > hi) { r.add(i, longArrayOf(p, p)); trimRanges(); return }
             i++
         }
-        r.add(longArrayOf(p, p)); while (r.size > 64) r.removeAt(r.size - 1)
+        r.add(longArrayOf(p, p)); trimRanges()
+    }
+
+    /** Keep 64 ranges; everything at or below a dropped one counts as seen from now on. */
+    private fun trimRanges() {
+        val r = recvRanges
+        if (r.size > 64) { rxFloor = maxOf(rxFloor, r[64][0]); while (r.size > 64) r.removeAt(r.size - 1) }
     }
 
     private fun ackFrame(): ByteArray {

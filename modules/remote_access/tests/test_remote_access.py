@@ -687,3 +687,74 @@ def test_the_uploader_pairs_and_uploads_over_the_link(app, client, host, tmp_pat
         if dev_id:
             client.post("/api/family_share/devices/delete", json={"id": dev_id})
         loop.call_soon_threadsafe(gtask.cancel)
+
+
+# -- link hardening ----------------------------------------------------------------
+def test_a_replayed_packet_from_elsewhere_does_not_move_the_path():
+    async def go():
+        target, tport = await _echo_target()
+        server, client = await _pair(tport)
+        wire = []
+        orig = client.sendto
+        client.sendto = lambda d, a: (wire.append(bytes(d)), orig(d, a))
+        await client.connect(extra_targets=[("127.0.0.1", server.port)], timeout=10)
+        port = await client.serve_local()
+        code, _ = await _http(port, "/api/family_share/inbound/push", b"hi")
+        assert code == b"200"
+        sc = next(iter(server.conns.values()))
+        real = sc.path
+        old = [d for d in wire if d[0] == link.T_DATA][0]
+        server.datagram_received(old, ("192.0.2.66", 4444))
+        assert sc.path == real
+        client.close()
+        server.close()
+        target.close()
+    run(go())
+
+
+def test_replay_floor_holds_after_old_ranges_are_dropped():
+    c = link.Conn.__new__(link.Conn)
+    c.recv_ranges, c.rx_floor = [], 0
+    for pn in range(2, 200, 2):              # 99 gaps: only 64 ranges are kept
+        c._record(pn)
+    assert len(c.recv_ranges) == 64 and c.rx_floor > 0
+    assert c._seen(2) and c._seen(c.rx_floor)
+    for pn in range(3, 200, 2):              # filling the gaps merges ranges below 64 ...
+        c._record(pn)
+    assert len(c.recv_ranges) < 64
+    assert c._seen(2)                        # ... and the dropped ones still count as seen
+
+
+def test_unpairing_a_device_closes_its_live_link():
+    async def go():
+        target, tport = await _echo_target()
+        server, client = await _pair(tport)
+        await client.connect(extra_targets=[("127.0.0.1", server.port)], timeout=10)
+        port = await client.serve_local()
+        code, _ = await _http(port, "/api/family_share/inbound/push", b"hi")
+        assert code == b"200" and len(server.conns) == 1
+        server.set_devices([])
+        assert not server.conns
+        await asyncio.sleep(0.2)
+        assert client.conn.closed and client.conn.close_reason == "unpaired"
+        client.close()
+        server.close()
+        target.close()
+    run(go())
+
+
+def test_an_answer_only_counts_from_a_configured_gateway():
+    async def go():
+        node = link.Client(_priv(), link.pub_of(_priv()), use_dht=False, gateways=["127.0.0.1:7777"])
+        await node.open()
+        await node.gateway_addrs()
+        d = link.Dialer(node, node.dev_priv, node.srv_pub)
+        node.dial_tokens[d.keys.token] = d
+        ans = (bytes([link.T_ANSWER, link.VER, 1]) + d.keys.token + link.enc_addr(("198.51.100.9", 1))
+               + link.enc_addr(("203.0.113.66", 4444)) + link.enc_cands([]))
+        node.datagram_received(ans, ("127.0.0.1", 9))
+        assert not d.targets and not node.reflexive
+        node.datagram_received(ans, ("127.0.0.1", 7777))
+        assert ("203.0.113.66", 4444) in d.targets
+        node.close()
+    run(go())

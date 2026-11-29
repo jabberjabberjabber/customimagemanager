@@ -522,6 +522,8 @@ class Conn:
         self.label = label
         self.pn = 1
         self.recv_ranges = []          # [hi, lo] descending
+        self.rx_floor = 0              # every pn <= this counts as seen (ranges dropped past 64)
+        self.pair_token = None         # server side: the Pair this link was opened by
         self.ack_pending = 0
         self.ack_since = 0.0
         self.sent = OrderedDict()
@@ -568,11 +570,14 @@ class Conn:
         now = time.monotonic()
         self.last_recv = now
         self.bytes_in += len(data)
-        if addr != self.path:
-            self.path = addr                    # the peer roamed (new network, new NAT mapping)
         if self._seen(pn):
             self.ack_pending += 1
             return
+        # the peer roamed (new network, new NAT mapping). Only a packet newer than any
+        # seen so far moves the path, so a replayed (captured) packet sent from another
+        # address cannot redirect this link's traffic.
+        if addr != self.path and pn > (self.recv_ranges[0][0] if self.recv_ranges else 0):
+            self.path = addr
         eliciting = False
         try:
             off = 0
@@ -628,10 +633,19 @@ class Conn:
         self.flush()
 
     def _seen(self, pn):
+        if pn <= getattr(self, "rx_floor", 0):
+            return True
         for hi, lo in self.recv_ranges:
             if lo <= pn <= hi:
                 return True
         return bool(self.recv_ranges) and len(self.recv_ranges) >= 64 and pn < self.recv_ranges[-1][1]
+
+    def _trim_ranges(self):
+        """! @brief Keep 64 ranges; everything at or below a dropped one counts as seen from now on."""
+        r = self.recv_ranges
+        if len(r) > 64:
+            self.rx_floor = max(getattr(self, "rx_floor", 0), r[64][0])
+            del r[64:]
 
     def _record(self, pn):
         """! @brief Add pn to the received ranges ([hi, lo], highest first), merging neighbours."""
@@ -649,10 +663,10 @@ class Conn:
                 return
             if pn > hi:
                 r.insert(i, [pn, pn])
-                del r[64:]
+                self._trim_ranges()
                 return
         r.append([pn, pn])
-        del r[64:]
+        self._trim_ranges()
 
     def _ack_frame(self):
         rs = self.recv_ranges[:MAX_ACK_RANGES]
@@ -1224,8 +1238,16 @@ class Node(asyncio.DatagramProtocol):
             if d is not None:
                 d.add_target(a, "punch")
 
+    def _gw_name(self, a):
+        for name, sa in self.gw_addr.items():
+            if sa == a:
+                return name
+        return None
+
     def on_answer(self, data, a):
-        if len(data) < 20 or data[1] != VER:
+        # only a configured gateway may tell us where the peer is (and what our own
+        # public address is); anyone else knowing the token could inject targets
+        if len(data) < 20 or data[1] != VER or self._gw_name(a) is None:
             return
         found, token = data[2], bytes(data[3:19])
         mine, off = dec_addr(data, 19)
@@ -1452,6 +1474,19 @@ class Server(Node):
             p.name, p.prefixes = name, prefixes
             keep[k.token] = p
         self.pairs = keep
+        # a device or peer that was unpaired loses its live links at once, not at idle
+        # timeout (keepalives would hold one open forever)
+        for c in list(self.conns.values()):
+            if c.pair_token is not None and c.pair_token not in keep:
+                c.close("unpaired")
+        pubs = {p.dev_pub for p in keep.values()}
+        for pub, o in list(self.out.items()):
+            if pub not in pubs:
+                if o.conn is not None and not o.conn.closed:
+                    o.conn.close("unpaired")
+                if o.listener is not None:
+                    o.listener.close()
+                self.out.pop(pub, None)
 
     # -- handshake ---------------------------------------------------------------
     def on_hello(self, data, a):
@@ -1487,7 +1522,9 @@ class Server(Node):
         hdr = bytes([T_WELCOME, VER]) + sid_i + sid_r + e_r_pub
         pkt = hdr + AESGCM(k_r2i).encrypt(bytes(12), struct.pack("!Q", int(time.time() * 1000)), hdr)
         conn = Conn(self, False, sid_r, sid_i, k_r2i, k_i2r, a, label=pair.name)
-        conn.on_stream = lambda s, c=conn, g=pair.prefixes: self._serve_stream(c, s, g)
+        conn.pair_token = token
+        # read the pair's paths per stream, so a change in set_devices applies to live links
+        conn.on_stream = lambda s, c=conn, p=pair: self._serve_stream(c, s, p.prefixes)
         self.conns[sid_r] = conn
         self.hellos[e_i] = (pkt, conn)
         while len(self.hellos) > 256:
@@ -1558,12 +1595,6 @@ class Server(Node):
             peer, off = dec_addr(data, 18)
             cands, _ = dec_cands(data, off)
             self.punch(token, [peer] + cands)
-
-    def _gw_name(self, a):
-        for name, sa in self.gw_addr.items():
-            if sa == a:
-                return name
-        return None
 
     async def _register(self):
         tokens = list(self.pairs.keys())
