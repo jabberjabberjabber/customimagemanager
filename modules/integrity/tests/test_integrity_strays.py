@@ -77,6 +77,8 @@ def stray_dir(host):
     host.update_file(table="integrity_issues", where=("rel_path LIKE ?", (folder + "/%",)),
                      remove=True, dont_write=True)
     shutil.rmtree(media_path(folder), ignore_errors=True)
+    # sidecar backups made while fixing broken .xmp files live outside the folder
+    shutil.rmtree(media_path(os.path.join(".cim", "xmp-backup", folder)), ignore_errors=True)
 
 
 @pytest.fixture
