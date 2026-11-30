@@ -2,7 +2,7 @@
       <!-- Tab bar -->
       <div id="controls_tabs" class="flex flex-shrink-0 border-b border-gray-700 bg-gray-800 text-xs font-bold">
         <button data-tab="main" onclick="setControlsTab('main')"
-          class="controls-tab px-3 py-2 text-white border-b-2 border-blue-500">Editor</button>
+          class="controls-tab px-3 py-2 text-white border-b-2 border-blue-500">{{ t('editor.editor') }}</button>
         <!-- Modules register their controls tabs here (metadata: EXIF/IPTC/XMP)
              via window.registerControlsTab - core places them, the module
              doesn't hard-code a slot. -->
@@ -20,18 +20,18 @@
              registerControlButton("editor_actions", ...) - favorite, rotate, crop,
              location, export, share, archive, live, 360, stacks - share this row. -->
         <div class="flex justify-between items-start gap-2">
-          <span class="text-sm font-bold text-gray-300 pt-1">Editor</span>
+          <span class="text-sm font-bold text-gray-300 pt-1">{{ t('editor.editor') }}</span>
           <div id="editor_actions" class="flex flex-wrap items-center justify-end gap-1">
             <span data-ext-area="editor_actions" class="contents"></span>
             <button onclick="findSimilarToCurrent()"
-              title="Find visually similar images (needs embeddings - run pipeline step 2)"
-              class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">Similar</button>
+              title="{{ t('editor.similar_title') }}"
+              class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">{{ t('editor.similar') }}</button>
             <button onclick="moveCurrentFile()" data-feature="data.move"
-              class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">Move</button>
-            <button onclick="confirmAllRegions()" title="Confirm every unconfirmed box" data-annot-edit="annot.boxes"
-              class="text-[10px] bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded text-white">✓ Confirm all</button>
+              class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">{{ t('editor.move') }}</button>
+            <button onclick="confirmAllRegions()" title="{{ t('editor.confirm_boxes_title') }}" data-annot-edit="annot.boxes"
+              class="text-[10px] bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded text-white">✓ {{ t('editor.confirm_all') }}</button>
             <button id="btn_delete" onclick="deleteCurrentFile()" data-feature="data.delete"
-              class="hidden text-red-400 hover:text-red-300 text-xs px-1">Delete</button>
+              class="hidden text-red-400 hover:text-red-300 text-xs px-1">{{ t('editor.delete') }}</button>
           </div>
         </div>
 
@@ -39,21 +39,21 @@
              opens a picker of existing albums (or creates a new one). -->
         <div class="flex flex-col gap-1 border-t border-gray-800 pt-2">
           <div class="flex items-center gap-2">
-            <span class="text-[10px] text-gray-500 uppercase tracking-wider font-bold">Albums</span>
+            <span class="text-[10px] text-gray-500 uppercase tracking-wider font-bold">{{ t('editor.albums') }}</span>
             <span id="album_chip_count" class="text-[10px] text-gray-600"></span>
-            <button id="btn_add_to_album" onclick="addCurrentToAlbum()" title="Add this image to an album" data-feature="tab.albums.edit"
-              class="ml-auto text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">+ Add to album</button>
+            <button id="btn_add_to_album" onclick="addCurrentToAlbum()" title="{{ t('editor.add_this_image_to_an') }}" data-feature="tab.albums.edit"
+              class="ml-auto text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">+ {{ t('editor.add_to_album') }}</button>
           </div>
           <div id="album_chips" class="flex flex-wrap gap-1"></div>
         </div>
 
         <div id="flag_banner" class="hidden text-xs bg-red-900/60 border border-red-700 rounded p-2 text-red-200">
-          <div class="font-bold mb-1">🚩 AI suggests deletion</div>
+          <div class="font-bold mb-1">🚩 {{ t('editor.ai_suggests_deletion') }}</div>
           <div id="flag_reason" class="mb-2 text-red-300"></div>
           <div class="flex gap-2">
             <button onclick="deleteFlaggedCurrent()"
-              class="bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold">Delete</button>
-            <button onclick="clearCurrentFlag()" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Keep</button>
+              class="bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold">{{ t('editor.delete') }}</button>
+            <button onclick="clearCurrentFlag()" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">{{ t('editor.keep') }}</button>
           </div>
         </div>
 
@@ -64,48 +64,48 @@
         <div id="region_editor" class="hidden bg-gray-900 border border-blue-800 rounded p-2 space-y-2">
           <div class="flex justify-between items-center">
             <label class="text-[10px] font-bold text-blue-300 uppercase tracking-wider">
-              Region <span id="region_editor_name" class="text-white normal-case"></span>
+              {{ t('editor.region') }} <span id="region_editor_name" class="text-white normal-case"></span>
             </label>
             <div class="flex items-center gap-2">
               <span id="region_editor_uuid" class="text-[9px] text-gray-600 font-mono"
-                title="Shared-database UUID"></span>
-              <button onclick="closeRegionEditor()" title="Close region editor"
+                title="{{ t('editor.uuid_title') }}"></span>
+              <button onclick="closeRegionEditor()" title="{{ t('editor.close_region_editor') }}"
                 class="text-[11px] text-gray-400 hover:text-white px-1">✕</button>
             </div>
           </div>
 
           <div>
             <div class="flex justify-between items-center mb-1">
-              <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Region Tags</label>
+              <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('editor.region_tags') }}</label>
               <span id="region_tag_count" class="text-[10px] text-gray-500"></span>
             </div>
             <div id="region_tag_list"
               class="max-h-32 overflow-y-auto bg-gray-950 border border-gray-700 rounded p-1 flex flex-col gap-0.5"></div>
             <div class="flex gap-1 mt-1" data-annot-edit="annot.tags">
               <input id="region_tag_add_input" type="text"
-                placeholder="Add region tag(s), comma-separated"
+                placeholder="{{ t('editor.add_region_tag_s_comma') }}"
                 class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500"
                 onkeydown="if(event.key==='Enter'){event.preventDefault();addRegionTagsFromInput();}">
               <button onclick="addRegionTagsFromInput()"
-                class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">Add</button>
+                class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('editor.add') }}</button>
               <button onclick="confirmAllRegionTags()" id="btn_confirm_all_region_tags" style="display:none"
-                title="Confirm all generated region tags"
-                class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ All</button>
+                title="{{ t('editor.confirm_all_generated_region_tags') }}"
+                class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ {{ t('editor.all') }}</button>
             </div>
           </div>
 
           <div class="flex gap-2" data-annot-edit="annot.boxes">
             <div class="flex-1">
               <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1"
-                title="The individual's name - mwg-rs:Name (e.g. 'jill'). The class ('girl') is the region label above.">Name</label>
-              <input id="region_name" type="text" placeholder="e.g. jill"
+                title="{{ t('editor.region_name_title') }}">{{ t('editor.name') }}</label>
+              <input id="region_name" type="text" placeholder="{{ t('editor.e_g_jill') }}"
                 oninput="onRegionNameInput()"
                 class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white focus:border-blue-500">
             </div>
             <div class="flex-1">
               <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1"
-                title="mwg-rs:Type. Pick a preset or type your own.">Type</label>
-              <input id="region_type" list="region_type_options" placeholder="type..."
+                title="{{ t('editor.region_type_title') }}">{{ t('editor.type') }}</label>
+              <input id="region_type" list="region_type_options" placeholder="{{ t('editor.type_2') }}"
                 oninput="onRegionTypeInput()"
                 class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white focus:border-blue-500">
               <datalist id="region_type_options">
@@ -120,7 +120,7 @@
           </div>
 
           <div>
-            <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Region Description</label>
+            <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('editor.region_description') }}</label>
             <textarea id="region_desc" rows="2"
               oninput="onRegionDescInput()" data-annot-edit="annot.description"
               class="w-full p-2 bg-gray-700 rounded border border-gray-600 text-sm text-white resize-y"></textarea>
@@ -130,20 +130,20 @@
         <div>
           <div class="flex justify-between items-center mb-1">
             <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider"
-              title="Whole-image tags plus every region's tags, combined">Tags <span class="text-gray-600 normal-case">(image + regions)</span></label>
+              title="{{ t('editor.tags_title') }}">{{ t('editor.tags') }} <span class="text-gray-600 normal-case">{{ t('editor.image_regions') }}</span></label>
             <span id="tag_count" class="text-[10px] text-gray-500"></span>
           </div>
           <div id="tag_list"
             class="max-h-40 overflow-y-auto bg-gray-900 border border-gray-600 rounded p-1 flex flex-col gap-0.5"></div>
           <div class="flex gap-1 mt-1" data-annot-edit="annot.tags">
-            <input id="tag_add_input" type="text" placeholder="Add tag(s), comma-separated, then Enter"
+            <input id="tag_add_input" type="text" placeholder="{{ t('editor.add_tag_s_comma_separated') }}"
               class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500"
               onkeydown="if(event.key==='Enter'){event.preventDefault();addTagsFromInput();}">
             <button onclick="addTagsFromInput()"
-              class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">Add</button>
+              class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('editor.add') }}</button>
             <button onclick="confirmAllTags()" id="btn_confirm_all_tags" style="display:none"
-              title="Confirm all suggested tags"
-              class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ All</button>
+              title="{{ t('editor.confirm_all_suggested_tags') }}"
+              class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ {{ t('editor.all') }}</button>
           </div>
           <!-- hidden mirror: kept in sync with the tag list so legacy code paths
              (AI tagging, autosave) can read/write a comma string unchanged. -->
@@ -152,7 +152,7 @@
 
         <div>
           <div class="flex justify-between items-center mb-1">
-            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Description</label>
+            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('editor.description') }}</label>
             <span data-ext-area="description_tools" class="flex items-center gap-1"></span>
           </div>
           <textarea id="meta_desc" oninput="triggerAutosave()" rows="4" data-annot-edit="annot.description"
@@ -164,7 +164,7 @@
       <!-- AI Tools -->
       <div class="p-3 flex flex-col gap-2 border-t border-gray-700" data-feature="ai_tooling">
         <div class="flex justify-between items-center">
-          <h3 class="font-bold text-indigo-400 text-sm">AI Tooling</h3>
+          <h3 class="font-bold text-indigo-400 text-sm">{{ t('editor.ai_tooling') }}</h3>
           <div class="flex gap-2" data-ext-area="ai_tooling_links"></div>
         </div>
         <!-- AI picker: target (Description / Tags / Boxes / Segment / Flag /
@@ -174,22 +174,22 @@
              runs an action is picked in Settings -> Models. -->
         <div id="ai_picker" class="opacity-50 pointer-events-none flex flex-col gap-1">
           <div class="flex gap-1">
-            <select id="ai_group" onchange="aiGroupChanged()" title="What to produce"
+            <select id="ai_group" onchange="aiGroupChanged()" title="{{ t('editor.what_to_produce') }}"
               class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm"></select>
-            <select id="ai_action" title="Action" class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm hidden"></select>
+            <select id="ai_action" title="{{ t('editor.action') }}" class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm hidden"></select>
           </div>
           <button onclick="runAiAction()" id="btn_ai_run"
-            class="w-full bg-indigo-600 hover:bg-indigo-500 py-1.5 rounded font-bold text-sm">Run on this image</button>
+            class="w-full bg-indigo-600 hover:bg-indigo-500 py-1.5 rounded font-bold text-sm">{{ t('editor.run_on_this_image') }}</button>
         </div>
         <!-- Extension region: modules append control buttons here via
              registerControlButton('ai_tools', html). Not pose-specific. -->
         <div id="ext_ai_tools" data-ext-area="ai_tools" class="flex flex-col gap-2"></div>
 
         <button onclick="reconcileLibrary(event)" id="btn_reconcile" data-feature="library.reconcile"
-          title="Quick sync: purge entries of files deleted on disk, re-read files changed outside the app and rewrite files whose metadata write failed. Shift-click for a full sync, which re-reads every file (use after restoring the database)."
+          title="{{ t('editor.sync_title') }}"
           class="w-full bg-gray-700 hover:bg-gray-600 py-1.5 rounded font-bold text-sm border border-sky-700 text-sky-300">🔄
-          Sync</button>
-        <p class="text-xs text-gray-400">Status: <span id="status_text" class="text-amber-400">Ready.</span></p>
+          {{ t('editor.sync') }}</button>
+        <p class="text-xs text-gray-400">{{ t('editor.status') }} <span id="status_text" class="text-amber-400">{{ t('editor.ready') }}</span></p>
       </div>
       </div><!-- /#controls_pane_main -->
 

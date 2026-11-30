@@ -46,11 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cim.family.R
 import app.cim.family.formatDuration
 import app.cim.family.media.Downloads
 import app.cim.family.media.Items
@@ -79,9 +81,9 @@ fun MiniPlayer(onOpen: () -> Unit) {
                     color = if (s.error.isNotEmpty()) MaterialTheme.colorScheme.error else Color.Gray)
             }
             IconButton(onClick = { PlayerConnection.toggle() }) {
-                Icon(if (s.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (s.isPlaying) "pause" else "play")
+                Icon(if (s.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (s.isPlaying) R.string.player_pause else R.string.player_play))
             }
-            IconButton(onClick = { PlayerConnection.next() }) { Icon(Icons.Default.SkipNext, "next") }
+            IconButton(onClick = { PlayerConnection.next() }) { Icon(Icons.Default.SkipNext, stringResource(R.string.player_next)) }
         }
     }
 }
@@ -101,7 +103,9 @@ fun NowPlayingScreen(onBack: () -> Unit) {
     }
     val dur = maxOf(s.durationMs, 1L).toFloat()
     LazyColumn(Modifier.fillMaxSize()) {
-        item { BackHeader("Now playing", if (s.radio) "Radio" + (if (rs.round > 0) " | round ${rs.round}" else "") else "${s.index + 1} of ${s.count}", onBack) }
+        item { BackHeader(stringResource(R.string.player_now_playing),
+            if (s.radio) stringResource(R.string.music_radio) + (if (rs.round > 0) " | " + stringResource(R.string.player_round, rs.round) else "")
+            else stringResource(R.string.player_position, s.index + 1, s.count), onBack) }
         item {
             Box(Modifier.fillMaxWidth().padding(24.dp, 8.dp), contentAlignment = Alignment.Center) {
                 Cover(s.artKey, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)), Icons.Default.MusicNote)
@@ -109,7 +113,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
         }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (s.hasItem) s.title else "Nothing playing", fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                Text(if (s.hasItem) s.title else stringResource(R.string.player_nothing), fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(s.artist, s.album).filter { it.isNotEmpty() }.joinToString(" | "), color = Color.Gray,
                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -128,21 +132,21 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                     Text(formatDuration(s.durationMs / 1000.0), fontSize = 12.sp, color = Color.Gray)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    IconButton(onClick = { PlayerConnection.previous() }) { Icon(Icons.Default.SkipPrevious, "previous", Modifier.size(36.dp)) }
+                    IconButton(onClick = { PlayerConnection.previous() }) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.player_previous), Modifier.size(36.dp)) }
                     IconButton(onClick = { PlayerConnection.toggle() }, modifier = Modifier.size(72.dp)) {
-                        Icon(if (s.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (s.isPlaying) "pause" else "play", Modifier.size(56.dp))
+                        Icon(if (s.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (s.isPlaying) R.string.player_pause else R.string.player_play), Modifier.size(56.dp))
                     }
-                    IconButton(onClick = { PlayerConnection.next() }) { Icon(Icons.Default.SkipNext, "next", Modifier.size(36.dp)) }
+                    IconButton(onClick = { PlayerConnection.next() }) { Icon(Icons.Default.SkipNext, stringResource(R.string.player_next), Modifier.size(36.dp)) }
                 }
                 if (s.radio) {
                     TextButton(onClick = {
                         val songs = PlayerConnection.queueItems().filter { Items.isRadio(it) }.mapNotNull { Items.songOf(it) }
-                        if (songs.isNotEmpty()) Downloads.add(ctx, "radio:" + System.currentTimeMillis(), "Radio round ${rs.round}", songs)
-                    }) { Icon(Icons.Default.Download, null); Text(" Download this round") }
+                        if (songs.isNotEmpty()) Downloads.add(ctx, "radio:" + System.currentTimeMillis(), ctx.getString(R.string.radio_round_name, rs.round), songs)
+                    }) { Icon(Icons.Default.Download, null); Text(" " + stringResource(R.string.radio_download)) }
                 }
             }
         }
-        item { Text("Queue", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), fontWeight = FontWeight.SemiBold) }
+        item { Text(stringResource(R.string.player_queue), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), fontWeight = FontWeight.SemiBold) }
         itemsIndexed(s.queue) { i, q ->
             val cur = i == s.index
             Row(Modifier.fillMaxWidth().clickable { PlayerConnection.skipTo(i) }.padding(16.dp, 6.dp, 4.dp, 6.dp),
@@ -153,7 +157,7 @@ fun NowPlayingScreen(onBack: () -> Unit) {
                         fontWeight = if (cur) FontWeight.SemiBold else FontWeight.Normal)
                     if (q.artist.isNotEmpty()) Text(q.artist, fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (!cur) IconButton(onClick = { PlayerConnection.remove(i) }) { Icon(Icons.Default.Close, "remove from queue", tint = Color.Gray) }
+                if (!cur) IconButton(onClick = { PlayerConnection.remove(i) }) { Icon(Icons.Default.Close, stringResource(R.string.player_remove), tint = Color.Gray) }
             }
         }
     }

@@ -237,7 +237,8 @@ data class Playlist(val id: Long, val name: String, val count: Int, val seconds:
         fun parse(j: JSONObject): Playlist? {
             val id = j.longOr("id", -1L)
             if (id < 0) return null
-            return Playlist(id, j.str("name", "Playlist $id"), j.optInt("count", 0), j.dbl("seconds"), j.dbl("updated_at"))
+            // no name: the screen shows "Playlist <id>" in the phone's language
+            return Playlist(id, j.str("name"), j.optInt("count", 0), j.dbl("seconds"), j.dbl("updated_at"))
         }
         fun list(j: JSONObject): List<Playlist> = j.objList("playlists") { parse(it) }
     }
@@ -288,8 +289,8 @@ data class Season(val season: Int?, val episodes: Int, val posterRel: String, va
     companion object {
         fun parse(j: JSONObject): Season? {
             val s = j.intOrNull("season")
-            val label = j.str("label").ifEmpty { if (s == null) "Unknown season" else if (s == 0) "Specials" else "Season $s" }
-            return Season(s, j.optInt("episodes", 0), j.str("poster_rel"), label)
+            // no label: the screen names it (seasonLabel) in the phone's language
+            return Season(s, j.optInt("episodes", 0), j.str("poster_rel"), j.str("label"))
         }
         fun list(j: JSONObject): List<Season> = j.objList("seasons") { parse(it) }
     }

@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ import app.cim.family.Caps
 import app.cim.family.Episode
 import app.cim.family.Movie
 import app.cim.family.Prefs
+import app.cim.family.R
 import app.cim.family.Season
 import app.cim.family.Show
 import app.cim.family.media.Items
@@ -81,13 +83,20 @@ fun movieSpec(m: Movie, partRel: String): VideoSpec = VideoSpec(partRel,
     m.displayTitle + (if (m.year.isNotEmpty()) " (${m.year})" else ""), m.edition, m.posterKey,
     if (partRel == m.relPath) m.subtitles else emptyList(), "movies/subtitle")
 
+/** @brief A season's name: the server's label, else "Season N" / "Specials" in the phone's language. */
+@Composable
+private fun seasonLabel(se: Season): String = se.label.ifEmpty {
+    when (se.season) { null -> stringResource(R.string.video_season_unknown); 0 -> stringResource(R.string.video_specials)
+                       else -> stringResource(R.string.video_season, se.season) }
+}
+
 // -- the Video tab ------------------------------------------------------------------
 @Composable
 fun VideoTab(caps: Caps, push: (Route) -> Unit) {
     val opts = ArrayList<Pair<String, String>>()
-    if (caps.has("tv")) opts.add("tv" to "TV shows")
-    if (caps.has("movies")) opts.add("movies" to "Movies")
-    if (opts.isEmpty()) { Text("No video modules on this server.", Modifier.padding(16.dp)); return }
+    if (caps.has("tv")) opts.add("tv" to stringResource(R.string.video_tv))
+    if (caps.has("movies")) opts.add("movies" to stringResource(R.string.video_movies))
+    if (opts.isEmpty()) { Text(stringResource(R.string.video_none), Modifier.padding(16.dp)); return }
     var section by remember { mutableStateOf(opts.first().first) }
     Column(Modifier.fillMaxSize()) {
         ChipRow(opts, section) { section = it }
@@ -116,10 +125,10 @@ private fun Poster(key: String?, title: String, sub: String, onClick: () -> Unit
 fun TvSection(push: (Route) -> Unit) {
     val ctx = LocalContext.current
     Loader(key = "tv", load = { Show.list(vapi(ctx).getJson("tv/shows")) }) { shows ->
-        if (shows.isEmpty()) Text("No shows on the server.", Modifier.padding(16.dp), color = Color.Gray)
+        if (shows.isEmpty()) Text(stringResource(R.string.video_no_shows), Modifier.padding(16.dp), color = Color.Gray)
         PosterGrid {
             items(shows, key = { it.relPath }) { s ->
-                Poster(s.posterKey, s.title, listOf(s.year, "${s.seasons} seasons").filter { it.isNotEmpty() }.joinToString(" | ")) {
+                Poster(s.posterKey, s.title, listOf(s.year, pluralRes(R.plurals.video_seasons, s.seasons)).filter { it.isNotEmpty() }.joinToString(" | ")) {
                     push(Route.ShowR(s))
                 }
             }
@@ -136,7 +145,7 @@ fun ShowScreen(show: Show, push: (Route) -> Unit, onBack: () -> Unit) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (show.plot.isNotEmpty()) item { Text(show.plot, Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = Color.LightGray) }
                 items(seasons) { se ->
-                    Row2(se.label, "${se.episodes} episodes", onClick = { push(Route.SeasonR(show, se)) },
+                    Row2(seasonLabel(se), pluralRes(R.plurals.video_episodes, se.episodes), onClick = { push(Route.SeasonR(show, se)) },
                         leading = { Cover(se.posterKey ?: show.posterKey, Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)), Icons.Default.Tv) })
                 }
             }
@@ -148,7 +157,7 @@ fun ShowScreen(show: Show, push: (Route) -> Unit, onBack: () -> Unit) {
 fun SeasonScreen(show: Show, season: Season, push: (Route) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
-        BackHeader(season.label, show.title, onBack)
+        BackHeader(seasonLabel(season), show.title, onBack)
         Loader(key = show.relPath + "|" + season.season, load = {
             val q = HashMap<String, String>()
             q["show"] = show.relPath
@@ -160,8 +169,8 @@ fun SeasonScreen(show: Show, season: Season, push: (Route) -> Unit, onBack: () -
                 items(eps, key = { it.relPath }) { e ->
                     val resumeMs = ResumeStore.get(ctx, e.relPath)
                     Row2(listOf(e.code, e.displayTitle).filter { it.isNotEmpty() }.joinToString("  "),
-                        listOf(e.aired, if (resumeMs > 0) "resume at ${app.cim.family.formatDuration(resumeMs / 1000.0)}" else "",
-                            if (e.subtitles.isNotEmpty()) "CC" else "").filter { it.isNotEmpty() }.joinToString(" | "),
+                        listOf(e.aired, if (resumeMs > 0) stringResource(R.string.video_resume_at, app.cim.family.formatDuration(resumeMs / 1000.0)) else "",
+                            if (e.subtitles.isNotEmpty()) stringResource(R.string.video_cc) else "").filter { it.isNotEmpty() }.joinToString(" | "),
                         onClick = { push(Route.Video(episodeSpec(show, e))) },
                         leading = { Cover(e.thumbKey, Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp)), Icons.Default.Tv) })
                 }
@@ -190,14 +199,14 @@ fun MoviesSection(push: (Route) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(q, { q = it }, label = { Text("Search movies") }, singleLine = true,
+        OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.video_search_movies)) }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
-        if (genres.isNotEmpty()) ChipRow(listOf("" to "All") + genres.map { it to it }, genre) { genre = it }
+        if (genres.isNotEmpty()) ChipRow(listOf("" to stringResource(R.string.common_all)) + genres.map { it to it }, genre) { genre = it }
         Box(Modifier.weight(1f)) {
             Loader(key = applied + "|" + genre, load = {
                 Movie.list(vapi(ctx).getJson("movies", mapOf("q" to applied, "genre" to genre, "per" to "1000")))
             }) { movies ->
-                if (movies.isEmpty()) Text("No movies.", Modifier.padding(16.dp), color = Color.Gray)
+                if (movies.isEmpty()) Text(stringResource(R.string.video_no_movies), Modifier.padding(16.dp), color = Color.Gray)
                 PosterGrid {
                     items(movies, key = { it.relPath }) { m ->
                         Poster(m.posterKey, m.displayTitle, m.year) { push(Route.MovieR(m)) }
@@ -219,11 +228,11 @@ fun MovieScreen(movie: Movie, push: (Route) -> Unit, onBack: () -> Unit) {
                     Cover(movie.posterKey, Modifier.width(130.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)), Icons.Default.Theaters)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (movie.genres.isNotEmpty()) Text(movie.genres.joinToString(", "), fontSize = 12.sp, color = Color.Gray)
-                        if (movie.subtitles.isNotEmpty()) Text("Subtitles: " + movie.subtitles.joinToString(", ") { it.label }, fontSize = 12.sp, color = Color.Gray)
+                        if (movie.subtitles.isNotEmpty()) Text(stringResource(R.string.video_subtitles, movie.subtitles.joinToString(", ") { it.label }), fontSize = 12.sp, color = Color.Gray)
                         val resumeMs = ResumeStore.get(ctx, movie.parts.first().relPath)
-                        if (resumeMs > 0) Text("Resume at " + app.cim.family.formatDuration(resumeMs / 1000.0), fontSize = 12.sp)
+                        if (resumeMs > 0) Text(stringResource(R.string.video_resume_at_cap, app.cim.family.formatDuration(resumeMs / 1000.0)), fontSize = 12.sp)
                         for (p in movie.parts) {
-                            val label = if (movie.parts.size > 1) (p.label.ifEmpty { "Part ${p.part ?: ""}" }) else "Play"
+                            val label = if (movie.parts.size > 1) (p.label.ifEmpty { stringResource(R.string.video_part, p.part ?: "") }) else stringResource(R.string.music_play)
                             Button(onClick = { push(Route.Video(movieSpec(movie, p.relPath))) }) { Icon(Icons.Default.PlayArrow, null); Text(" $label") }
                         }
                     }
@@ -257,7 +266,7 @@ fun VideoPlayerScreen(spec: VideoSpec, onBack: () -> Unit) {
             VideoSurface(spec, ready)
         }
         IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
-            Icon(Icons.Default.ArrowBack, "back", tint = Color.White)
+            Icon(Icons.Default.ArrowBack, stringResource(R.string.common_back), tint = Color.White)
         }
     }
 }
@@ -271,7 +280,7 @@ private fun VideoSurface(spec: VideoSpec, subs: List<Pair<File, String>>) {
     DisposableEffect(spec.rel) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                err = error.cause?.message ?: error.message ?: "playback failed"
+                err = error.cause?.message ?: error.message ?: ctx.getString(R.string.video_playback_failed)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) err = ""

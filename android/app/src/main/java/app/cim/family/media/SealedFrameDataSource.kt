@@ -21,6 +21,7 @@ import app.cim.family.FrameMath
 import app.cim.family.FramesResult
 import app.cim.family.HttpApiException
 import app.cim.family.Prefs
+import app.cim.family.R
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -58,9 +59,9 @@ class SealedFrameDataSource(private val ctx: Context, private val mode: Int) : B
             else -> prefs.cellularStreaming
         }
         if (!allowed && isMetered(ctx))
-            throw DataSourceException("mobile data is off for " + (when (mode) {
-                MODE_PREFETCH -> "read-ahead"; MODE_DOWNLOAD -> "downloads"; else -> "streaming" }) +
-                " (Settings)", PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+            throw DataSourceException(ctx.getString(when (mode) {
+                MODE_PREFETCH -> R.string.cellular_off_prefetch; MODE_DOWNLOAD -> R.string.cellular_off_downloads
+                else -> R.string.cellular_off_streaming }), PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
         uri = dataSpec.uri
         rel = r
         chunk = CapsStore.chunk(ctx)

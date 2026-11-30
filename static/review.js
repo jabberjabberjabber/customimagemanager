@@ -2,18 +2,18 @@
 function renderFlagBanner(){
   const b=document.getElementById('flag_banner'); if(!b) return;
   if(currentFlag && currentFlag.delete){
-    document.getElementById('flag_reason').innerText=currentFlag.reason||'(no reason given)';
+    document.getElementById('flag_reason').innerText=currentFlag.reason||_t('review.no_reason');
     b.classList.remove('hidden');
   } else b.classList.add('hidden');
 }
 function deleteFlaggedCurrent(){
-  if(window.currentFile && confirm('Delete this image permanently?')) deleteCurrentFile();
+  if(window.currentFile && confirm(_t('review.confirm_delete_one'))) deleteCurrentFile();
 }
 async function clearCurrentFlag(){
   if(!window.currentFile) return;
   await fetch('/api/flag',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filename:window.currentFile,delete:false,reason:''})});
-  currentFlag=null; renderFlagBanner(); refreshReviewCount(); showToast('Flag cleared.');
+  currentFlag=null; renderFlagBanner(); refreshReviewCount(); showToast(_t('review.flag_cleared'));
 }
 async function refreshReviewCount(){
   try{
@@ -45,13 +45,11 @@ async function refreshReviewCount(){
 // as its own thumbnail group (mirroring the Faces tab layout). Clicking a
 // thumbnail opens the existing full review modal positioned on that item.
 const REVIEW_GROUPS=[
-  {key:'delete', title:'Delete queue', hint:'AI flagged these for deletion',
-   accent:'text-red-300', border:'border-red-800'},
-  {key:'box',    title:'Box queue',    hint:'Images with unconfirmed detection boxes',
-   accent:'text-amber-300', border:'border-amber-800'},
-  {key:'tag',    title:'Tag queue',    hint:'Images with unconfirmed tags',
-   accent:'text-green-300', border:'border-green-800'},
-];
+  {key:'delete', accent:'text-red-300', border:'border-red-800'},
+  {key:'box',    accent:'text-amber-300', border:'border-amber-800'},
+  {key:'tag',    accent:'text-green-300', border:'border-green-800'},
+].map(g=>({...g, title:_t(`review.queue.${g.key}.title`), hint:_t(`review.queue.${g.key}.hint`),
+          open:_t(`review.queue.${g.key}.open`)}));
 const REVIEW_PANE_PER_GROUP=120;   // thumbnails shown before the "+N more" tile
 
 /** @brief Module sections at the top of the Review pane (pending work that isn't a file
@@ -89,14 +87,14 @@ function _reviewStatus(t){
 async function loadReviewPane(){
   const list=document.getElementById('review_pane_list');
   if(!list) return;
-  list.innerHTML='<div class="text-xs text-gray-500 p-2">Loading...</div>';
+  list.innerHTML=`<div class="text-xs text-gray-500 p-2">${_t('common.loading')}</div>`;
   _reviewStatus('');
   let counts={delete:0,box:0,tag:0}, total=0, rel=[];
   try{
     const head=await fetch('/api/review_list?offset=0&limit=1').then(r=>r.json());
     counts=head.counts||counts; total=head.total||0;
   }catch(e){
-    list.innerHTML='<div class="text-xs text-red-400 p-2">Failed to load review queue.</div>';
+    list.innerHTML=`<div class="text-xs text-red-400 p-2">${_t('review.load_failed')}</div>`;
     return;
   }
   try{
@@ -110,7 +108,7 @@ async function loadReviewPane(){
   const modPending=await _renderModuleSections(mods);
   if(!total && !rel.length){
     if(!modPending)
-      list.innerHTML='<div class="text-xs text-gray-500 p-3">Nothing to review - no delete flags, unconfirmed boxes, unconfirmed tags, or relationship mismatches.</div>';
+      list.innerHTML=`<div class="text-xs text-gray-500 p-3">${_t('review.nothing')}</div>`;
     _reviewStatus(`${modPending} pending`);
     return;
   }
@@ -132,10 +130,10 @@ function _renderRelationshipReview(problems){
   const rows=problems.map(pr=>
     `<div class="text-[11px] text-amber-200 py-0.5">
        <b>${(pr.other_name||pr.other).replace(/</g,'&lt;')}</b> -
-       one-sided <b>${pr.line}</b> link (open the person in People to fix)</div>`).join('');
+       ${_t('review.one_sided', {line: `<b>${pr.line}</b>`})}</div>`).join('');
   return `<div class="mb-3 p-2 bg-amber-900/30 border border-amber-700 rounded">
       <div class="text-xs text-amber-300 font-bold mb-1">
-        Relationships linked on only one side | ${problems.length}</div>${rows}</div>`;
+        ${_t('review.one_sided_title', {n: problems.length})}</div>${rows}</div>`;
 }
 
 function _reviewThumb(it, queue){
@@ -151,7 +149,7 @@ function _reviewThumb(it, queue){
        rounded-full bg-gray-900/90 border border-gray-600 text-[10px] text-gray-200">${badge}</span>` : '';
   const flagRing = queue==='delete' ? 'ring-1 ring-red-600' : '';
   return `<div class="relative flex-shrink-0 group" style="width:72px;height:72px"
-       title="${relAttr}\nclick to open in the editor">
+       title="${relAttr}\n${_t('review.click_to_open')}">
       <div class="w-full h-full rounded bg-gray-900 bg-center bg-cover cursor-zoom-in ${flagRing}"
            onclick="selectFile(${_jsArg(rel)})"
            data-thumb="${url}"></div>
@@ -166,7 +164,7 @@ function _renderReviewGroup(g, items, total){
   const moreTile = more>0 ?
     `<div class="w-[72px] h-[72px] flex items-center justify-center text-[11px]
        text-gray-500 bg-gray-900 rounded cursor-pointer hover:text-gray-300"
-       onclick="openReviewQueue('${g.key}')" title="Open the full ${g.title.toLowerCase()}">
+       onclick="openReviewQueue('${g.key}')" title="${g.open}">
        +${_fmtCount(more)}</div>` : '';
   return `<div class="bg-gray-800 rounded border ${g.border} p-2">
       <div class="flex items-center gap-2 mb-2">
@@ -175,7 +173,7 @@ function _renderReviewGroup(g, items, total){
         <span class="text-[10px] text-gray-500 ml-1 truncate">${g.hint}</span>
         <button onclick="openReviewQueue('${g.key}')"
           class="ml-auto text-[11px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">
-          Review all</button>
+          ${_t('review.review_all')}</button>
       </div>
       <div class="flex gap-1.5 flex-wrap">${chips}${moreTile}</div>
     </div>`;
@@ -192,7 +190,7 @@ async function openReviewQueue(queue){
   const d=await fetch(`/api/review_list?offset=0&limit=${REVIEW_PAGE}${q}`).then(r=>r.json());
   reviewItems=d.items||[]; reviewIdx=0; reviewTotal=d.total||reviewItems.length;
   refreshReviewCount();
-  if(!reviewItems.length){ showToast('Nothing to review in this queue.'); return; }
+  if(!reviewItems.length){ showToast(_t('review.queue_empty')); return; }
   document.getElementById('review_modal').classList.remove('hidden');
   showReviewItem(0);
 }
@@ -221,7 +219,7 @@ async function openReview(){
   const d=await fetch(`/api/review_list?offset=0&limit=${REVIEW_PAGE}`).then(r=>r.json());
   reviewItems=d.items||[]; reviewIdx=0; reviewTotal=d.total||reviewItems.length;
   refreshReviewCount();
-  if(!reviewItems.length){ showToast('No AI suggestions to review.'); return; }
+  if(!reviewItems.length){ showToast(_t('review.no_suggestions')); return; }
   document.getElementById('review_modal').classList.remove('hidden');
   showReviewItem(0);
 }
@@ -255,7 +253,7 @@ async function showReviewItem(i){
   document.getElementById('review_progress').innerText=
     `${_fmtCount(reviewIdx+1)} / ${_fmtCount(reviewTotal)}`;
   const fl=document.getElementById('review_flag');
-  if(it.flagged){ document.getElementById('review_reason').innerText=it.reason||'(no reason)'; fl.classList.remove('hidden'); }
+  if(it.flagged){ document.getElementById('review_reason').innerText=it.reason||_t('review.no_reason'); fl.classList.remove('hidden'); }
   else fl.classList.add('hidden');
   // load the actual boxes for in-place review (no editor trip)
   await loadReviewBoxes(it);
@@ -295,18 +293,18 @@ function drawReviewCanvas(){ reviewViewer.setRegions(_rvRegions, _rvDecisions); 
 function renderReviewBoxPanel(){
   const el=document.getElementById('review_boxlist');
   if(!el) return;
-  if(!_rvRegions.length){ el.innerHTML='<div class="text-xs text-gray-500">No boxes on this image.</div>'; return; }
+  if(!_rvRegions.length){ el.innerHTML=`<div class="text-xs text-gray-500">${_t('review.no_boxes')}</div>`; return; }
   el.innerHTML=_rvRegions.map((r,idx)=>{
     const dec=_rvDecisions[idx];
-    const badge=dec==='deny'?'✕ deny':dec==='accept'?'✓ accept':dec==='keep'?'kept':'pending';
+    const badge=dec==='deny'?'✕ '+_t('review.deny'):dec==='accept'?'✓ '+_t('review.accept'):dec==='keep'?_t('review.kept'):_t('review.pending');
     const bcol=dec==='deny'?'text-red-400':dec==='accept'?'text-green-400':dec==='keep'?'text-blue-400':'text-amber-400';
     return `<div class="flex items-center gap-1 mb-1">
       <span class="text-[10px] w-4 text-gray-500">${idx+1}</span>
       <input value="${_esc(r.class_name||'')}" oninput="rvName(${idx},this.value)"
         class="text-[11px] bg-gray-900 border border-gray-700 rounded px-1 py-0.5 flex-1 min-w-0">
-      <button onclick="rvDecide(${idx},'accept')" title="accept"
+      <button onclick="rvDecide(${idx},'accept')" title="${_t('review.accept')}"
         class="text-[11px] bg-green-800 hover:bg-green-700 px-1.5 rounded">✓</button>
-      <button onclick="rvDecide(${idx},'deny')" title="deny"
+      <button onclick="rvDecide(${idx},'deny')" title="${_t('review.deny')}"
         class="text-[11px] bg-red-800 hover:bg-red-700 px-1.5 rounded">✕</button>
       <span class="text-[10px] ${bcol} w-12 text-right">${badge}</span>
     </div>`;
@@ -331,9 +329,9 @@ async function rvSave(advance){
         body:JSON.stringify({filename:it.filename,decisions})}).then(r=>r.json());
       it.unconfirmed=res.remaining_unconfirmed??0;
       if(window.currentFile===it.filename) selectFile(it.filename);
-    }catch(e){ showToast('Save failed.'); return; }
+    }catch(e){ showToast(_t('settings.save_failed')); return; }
   }
-  showToast('Boxes saved.');
+  showToast(_t('review.boxes_saved'));
   if(advance){
     if(!it.flagged && (it.unconfirmed||0)<=0){ _reviewRemoveCurrent(); }
     else showReviewItem(reviewIdx+1);
@@ -349,12 +347,12 @@ function _reviewRemoveCurrent(){
 }
 async function reviewDelete(){
   const it=reviewItems[reviewIdx]; if(!it) return;
-  if(!confirm(`Delete "${it.filename.split('/').pop()}" permanently?`)) return;
+  if(!confirm(_t('review.confirm_delete_named', {name: it.filename.split('/').pop()}))) return;
   await fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filename:it.filename})});
   if(window.currentFile===it.filename){ window.currentFile=null;
     document.getElementById('editor_panel').classList.add('opacity-50','pointer-events-none'); }
-  showToast('Deleted.'); _reviewRemoveCurrent();
+  showToast(_t('review.deleted')); _reviewRemoveCurrent();
 }
 async function reviewKeep(){
   const it=reviewItems[reviewIdx]; if(!it) return;
@@ -363,15 +361,15 @@ async function reviewKeep(){
   it.flagged=false; document.getElementById('review_flag').classList.add('hidden');
   if(window.currentFile===it.filename){ currentFlag=null; renderFlagBanner(); }
   if((it.unconfirmed||0)<=0) _reviewRemoveCurrent();
-  showToast('Kept (flag cleared).');
+  showToast(_t('review.kept_toast'));
 }
 async function reviewDeleteAllFlagged(){
   const flagged=reviewItems.filter(x=>x.flagged);
-  if(!flagged.length){ showToast('No flagged items in the loaded queue.'); return; }
-  if(!confirm(`Permanently delete ALL ${flagged.length} flagged image(s)? This cannot be undone.`)) return;
+  if(!flagged.length){ showToast(_t('review.no_flagged')); return; }
+  if(!confirm(_tn('review.confirm_delete_flagged', flagged.length))) return;
   await fetch('/api/bulk_delete',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:flagged.map(x=>x.filename)})});
-  showToast(`Deleted ${flagged.length} flagged image(s).`);
+  showToast(_tn('review.deleted_flagged', flagged.length));
   openReview();
 }
 document.addEventListener('keydown',e=>{

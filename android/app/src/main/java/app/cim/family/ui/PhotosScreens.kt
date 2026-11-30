@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,6 +78,7 @@ import app.cim.family.Db
 import app.cim.family.OfflinePhotos
 import app.cim.family.PhotoSearch
 import app.cim.family.Prefs
+import app.cim.family.R
 import app.cim.family.Scanner
 import app.cim.family.UploadWorker
 import app.cim.family.QrScan
@@ -127,10 +129,10 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
     var err by remember { mutableStateOf("") }
     var mine by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("CIM Family", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("End-to-end encrypted backup of this phone's photos to your own image manager, and your library - photos, music, video and books - on the phone.", color = Color.Gray)
-        OutlinedTextField(name, { name = it.lowercase().replace(Regex("[^a-z0-9._-]"), "-") }, label = { Text("This phone's name (the server's pairing code overrides it)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("1. On the server, signed in as yourself: Settings → My devices → add this phone, then click \"Code for the app\": scan the QR code it shows, or paste the code here. The phone acts as that account. The code carries the name the server gave this phone.", color = Color.LightGray)
+        Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.setup_intro), color = Color.Gray)
+        OutlinedTextField(name, { name = it.lowercase().replace(Regex("[^a-z0-9._-]"), "-") }, label = { Text(stringResource(R.string.setup_phone_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text(stringResource(R.string.setup_step1), color = Color.LightGray)
         // the server shows its code as a QR on its screen: the system camera photographs
         // it (no camera permission needed), QrScan reads it; a screenshot works too
         val ctx = LocalContext.current
@@ -144,7 +146,7 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
                 scanning = false
                 if (shot.exists()) shot.delete()
                 if (txt != null) { code = txt.trim(); err = "" }
-                else err = "No QR code found in that picture: fill the frame with the code and hold steady, or paste the code instead."
+                else err = ctx.getString(R.string.setup_no_qr)
             }
         }
         val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -154,27 +156,27 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
                 try { takePhoto.launch(FileProvider.getUriForFile(ctx, "app.cim.family.files", shot)) }
-                catch (e: Exception) { err = "No camera app to take the picture: paste the code instead (${e.message})" }
-            }, enabled = !scanning) { Text("Scan QR code") }
-            OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !scanning) { Text("From an image") }
+                catch (e: Exception) { err = ctx.getString(R.string.setup_no_camera, e.message) }
+            }, enabled = !scanning) { Text(stringResource(R.string.setup_scan_qr)) }
+            OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !scanning) { Text(stringResource(R.string.setup_from_image)) }
             if (scanning) CircularProgressIndicator(Modifier.size(20.dp))
         }
-        OutlinedTextField(code, { code = it }, label = { Text("Server pairing code (fs1....)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+        OutlinedTextField(code, { code = it }, label = { Text(stringResource(R.string.setup_code_label)) }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error)
         Button(onClick = {
             try { prefs.deviceName = name; prefs.applyPairing(code); name = prefs.deviceName; mine = prefs.myPairingCode(); err = "" }
-            catch (e: Exception) { err = e.message ?: "bad code" }
-        }, enabled = name.isNotEmpty() && code.isNotEmpty()) { Text("Pair with server") }
+            catch (e: Exception) { err = e.message ?: ctx.getString(R.string.setup_bad_code) }
+        }, enabled = name.isNotEmpty() && code.isNotEmpty()) { Text(stringResource(R.string.setup_pair)) }
         val m = mine
         if (m != null) {
             BackHandler { mine = null }
             HorizontalDivider()
-            Text("2. Send THIS phone's pairing code to the computer (Share code: email, a chat, a notes app that syncs) and paste it into that device's row on the server (the pairing box), then tap Done.", color = Color.LightGray)
-            Text("Fingerprint ${Crypto.fingerprint(prefs.publicKey)} - the server shows the same after pasting.", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(stringResource(R.string.setup_step2), color = Color.LightGray)
+            Text(stringResource(R.string.setup_fingerprint, Crypto.fingerprint(prefs.publicKey)), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             SelectionContainer { Text(m, fontFamily = FontFamily.Monospace, fontSize = 10.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), "Send pairing code")) }) { Text("Share code") }
-                Button(onClick = { onPaired() }) { Text("Done") }
+                OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), ctx.getString(R.string.settings_send_code))) }) { Text(stringResource(R.string.settings_share_code)) }
+                Button(onClick = { onPaired() }) { Text(stringResource(R.string.common_done)) }
             }
         }
     }
@@ -192,7 +194,9 @@ fun PhotosTab(prefs: Prefs, db: Db, api: Api, galleryOn: Boolean, onOpen: (Api.I
         } else onOpen(item)
     }
     Column(Modifier.fillMaxSize()) {
-        val opts = if (galleryOn) listOf("library" to "Library", "backup" to "Backup") else listOf("backup" to "Backup")
+        val lib = "library" to stringResource(R.string.photos_library)
+        val bak = "backup" to stringResource(R.string.settings_backup)
+        val opts = if (galleryOn) listOf(lib, bak) else listOf(bak)
         ChipRow(opts, sub) { sub = it }
         Box(Modifier.weight(1f)) {
             if (sub == "library" && galleryOn) TimelineScreen(api, open, prefs) else FoldersScreen(prefs, db)
@@ -252,8 +256,8 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
             try {
                 val r = withContext(Dispatchers.IO) { PhotoSearch.search(ctx, p, q, preferPhone = offline) }
                 results = r.items
-                searchNote = "${r.items.size} match${if (r.items.size == 1) "" else "es"} " +
-                             (if (r.source == "phone") "on this phone (offline search)" else "on the server")
+                searchNote = ctx.resources.getQuantityString(
+                    if (r.source == "phone") R.plurals.photos_matches_phone else R.plurals.photos_matches_server, r.items.size, r.items.size)
             } catch (e: Exception) { results = emptyList(); searchNote = e.message ?: e.toString() }
             finally { searching = false }
         }
@@ -262,7 +266,7 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
         if (prefs != null) {
             Row(Modifier.fillMaxWidth().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it; if (it.isEmpty()) { results = null; searchNote = "" } },
-                    label = { Text("Search photos (what's in them)") }, singleLine = true, modifier = Modifier.weight(1f),
+                    label = { Text(stringResource(R.string.photos_search)) }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runSearch() }))
                 if (searching) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(20.dp))
@@ -279,10 +283,10 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
         if (offline) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Offline - the server can't be reached", fontWeight = FontWeight.SemiBold)
-                    Text("Showing cached thumbnails and the photos on this phone. ($err)", color = Color.Gray, fontSize = 12.sp)
+                    Text(stringResource(R.string.photos_offline), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.photos_offline_detail, err), color = Color.Gray, fontSize = 12.sp)
                 }
-                OutlinedButton(onClick = { offline = false; err = ""; items = emptyList(); total = 0; attempt++ }) { Text("Retry") }
+                OutlinedButton(onClick = { offline = false; err = ""; items = emptyList(); total = 0; attempt++ }) { Text(stringResource(R.string.common_retry)) }
             }
         } else if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -296,7 +300,7 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
                 LaunchedEffect(items.size) { loadMore() }
                 Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                     if (loading) CircularProgressIndicator(Modifier.size(24.dp))
-                    else if (items.isEmpty()) Text(if (offline) "Nothing cached and no photos on this phone" else "Nothing on the server yet", color = Color.Gray)
+                    else if (items.isEmpty()) Text(if (offline) stringResource(R.string.photos_nothing_offline) else stringResource(R.string.photos_nothing), color = Color.Gray)
                 }
             }
         }
@@ -314,7 +318,7 @@ fun Tile(api: Api, item: Api.Item, offline: Boolean = false, onClick: () -> Unit
         val b = bmp
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (item.video) Icon(Icons.Default.PlayCircle, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(20.dp), tint = Color.White)
-        if (OfflinePhotos.isLocal(item)) Icon(Icons.Default.PhoneAndroid, "on this phone", Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp), tint = Color.White)
+        if (OfflinePhotos.isLocal(item)) Icon(Icons.Default.PhoneAndroid, stringResource(R.string.photos_on_phone), Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp), tint = Color.White)
     }
 }
 
@@ -336,7 +340,7 @@ fun ViewerScreen(api: Api, item: Api.Item, onBack: () -> Unit) {
                     ctx.startActivity(UploadWorker.viewIntent(uri, mime ?: "video/*"))
                 } else {
                     bmp = BitmapFactory.decodeFile(f.path) ?: ThumbCache.get(ctx, api, item.path)
-                    if (bmp == null) err = "This format can't be decoded on the phone; showing the thumbnail failed too."
+                    if (bmp == null) err = ctx.getString(R.string.photos_cannot_decode)
                 }
             } catch (e: Exception) {
                 // offline: show the cached thumbnail rather than an error
@@ -350,7 +354,7 @@ fun ViewerScreen(api: Api, item: Api.Item, onBack: () -> Unit) {
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         if (b == null && err.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.Center))
         if (err.isNotEmpty()) Text(err, Modifier.align(Alignment.Center).padding(24.dp), color = Color.White)
-        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) { Icon(Icons.Default.ArrowBack, "back", tint = Color.White) }
+        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) { Icon(Icons.Default.ArrowBack, stringResource(R.string.common_back), tint = Color.White) }
         Text(item.path, Modifier.align(Alignment.BottomStart).padding(12.dp), color = Color.LightGray, fontSize = 11.sp)
     }
 }
@@ -366,16 +370,15 @@ fun FoldersScreen(prefs: Prefs, db: Db) {
     LaunchedEffect(granted) { if (granted) buckets = withContext(Dispatchers.IO) { Scanner.buckets(ctx, db, prefs.uploadVideos) } }
     if (!granted) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("The app needs to read your photos, including their location data, to back up the originals. " +
-                 "Without location access Android only hands out altered copies: GPS is stripped and raw (DNG) files break.")
-            Button(onClick = { ask.launch(mediaPermissions()) }) { Text("Allow photo access") }
+            Text(stringResource(R.string.photos_permission))
+            Button(onClick = { ask.launch(mediaPermissions()) }) { Text(stringResource(R.string.photos_allow)) }
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Text("Backup folders", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Keep: upload and leave the copy on the phone.  Upload & purge: once the server has it, it can be freed from the phone (Settings → Free up space).",
+            Text(stringResource(R.string.folders_title), Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.folders_help),
                 Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), color = Color.Gray, fontSize = 13.sp)
         }
         items(buckets, key = { it.id }) { b ->
@@ -384,11 +387,11 @@ fun FoldersScreen(prefs: Prefs, db: Db) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(b.name, fontWeight = FontWeight.SemiBold)
-                        Text("${b.count} items | ${b.uploaded} backed up", color = Color.Gray, fontSize = 12.sp)
+                        Text(stringResource(R.string.folders_counts, b.count, b.uploaded), color = Color.Gray, fontSize = 12.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    for ((v, label) in listOf("off" to "Off", "keep" to "Keep", "purge" to "Upload & purge")) {
+                    for ((v, label) in listOf("off" to stringResource(R.string.folders_off), "keep" to stringResource(R.string.folders_keep), "purge" to stringResource(R.string.folders_purge))) {
                         FilterChip(selected = pol == v, onClick = { db.setPolicy(b.id, b.name, v); policies = db.policies(); UploadWorker.runNow(ctx) }, label = { Text(label) })
                     }
                 }

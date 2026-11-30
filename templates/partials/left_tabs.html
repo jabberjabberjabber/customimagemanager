@@ -5,11 +5,11 @@
     <div id="left_tabs_bar" class="flex bg-gray-800 border-b border-gray-700 flex-shrink-0 text-sm font-bold">
       <button id="tab_gallery" onclick="setPane('gallery')" data-feature="tab.gallery"
         class="flex-1 px-4 py-2 border-b-2 border-blue-500 text-blue-400 bg-gray-750">
-        Gallery
+        {{ t('tabs.gallery') }}
       </button>
       <button id="tab_albums" onclick="setPane('albums')" data-feature="tab.albums"
         class="flex-1 px-4 py-2 border-b-2 border-transparent text-gray-400 hover:text-gray-200 hover:bg-gray-750">
-        Albums <span id="album_count_badge" class="ml-1 text-[10px] text-gray-500"></span>
+        {{ t('tabs.albums') }} <span id="album_count_badge" class="ml-1 text-[10px] text-gray-500"></span>
       </button>
       <!-- Modules register left-pane tabs here via window.registerLeftTab -
            core places the button, the module doesn't hard-code a slot. -->
@@ -18,12 +18,12 @@
            first to fold under More when the bar runs out of room. -->
       <button id="tab_review" onclick="setPane('review')" data-feature="tab.review"
         class="flex-1 px-4 py-2 border-b-2 border-transparent text-gray-400 hover:text-gray-200 hover:bg-gray-750">
-        Review <span id="review_tab_badge" class="ml-1 text-[10px] text-gray-500"></span>
+        {{ t('tabs.review') }} <span id="review_tab_badge" class="ml-1 text-[10px] text-gray-500"></span>
       </button>
       <div id="left_tabs_more" class="relative flex-shrink-0" style="display:none">
-        <button id="left_tabs_more_btn" type="button" title="More tabs" aria-haspopup="true" aria-expanded="false"
+        <button id="left_tabs_more_btn" type="button" title="{{ t('tabs.more_tabs') }}" aria-haspopup="true" aria-expanded="false"
           class="px-3 py-2 border-b-2 border-transparent text-gray-400 hover:text-gray-200 hover:bg-gray-750 whitespace-nowrap">
-          More &#9662;</button>
+          {{ t('tabs.more') }} &#9662;</button>
         <div id="left_tabs_more_menu" role="menu" class="hidden absolute right-0 top-full z-30 min-w-[10rem] py-1
           bg-gray-800 border border-gray-700 rounded shadow-lg text-sm font-bold"></div>
       </div>

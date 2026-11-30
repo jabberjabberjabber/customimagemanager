@@ -2675,7 +2675,7 @@ def set_file_data(rel_path: str, key: str, value) -> dict:
         raise ValueError("set_file_data: key must be a non-empty string")
     rel, fp = _norm_target(rel_path)
     if not _present(fp):
-        return {"success": False, "changed": [], "error": "file not found"}
+        return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
     with _file_data_lock:
         obj = file_data(rel)
         if value is None:
@@ -3643,7 +3643,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
                 access_logger.error(f"update_file: database is locked: {what}"
                                     + ("" if own else " (inside the caller's open transaction)"))
                 _db_lock_report(what)
-                return {"success": False, "changed": [], "error": f"database is locked ({what})"}
+                return {"success": False, "changed": [], "error": _tr("errors.database_locked", what=what)}
             return {"success": True, "changed": list(set or {}) if n else [], "rows": n}
 
         if where is not None:
@@ -3663,7 +3663,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
 
         rel, fp = _norm_target(target)
         if not dont_write and not _present(fp):
-            return {"success": False, "changed": [], "error": "file not found"}
+            return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
         set, add, remove = dict(set or {}), dict(add or {}), dict(remove or {})
         changed = []
         result = {"success": True, "changed": changed}
@@ -3674,7 +3674,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         if mine:
             out = kind_writer(rel, fp, mine, dont_write)
             if not out:
-                return {"success": False, "changed": [], "error": "file not found"}
+                return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
             if isinstance(out, dict):
                 result.update({k: v for k, v in out.items() if k not in ("success", "changed")})
             changed += list(mine)
@@ -3687,7 +3687,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         if (exif or xmp) and dont_write:
             raise ValueError("update_file: exif / xmp patches are file writes")
         if (fields or force) and (not _present(fp)):
-            return {"success": False, "changed": [], "error": "file not found"}
+            return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
         if not dont_write and (fields or force or exif or xmp):
             # a sidecar another tool left malformed is repaired (or at least backed
             # up) first, so the merge below carries its other fields, not drops them
@@ -3737,12 +3737,12 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
                         pose=new.get("pose"), page_count=new.get("page_count"),
                         albums=new.get("albums"), anim_delays=new.get("anim_delays"))
                     if not ok:
-                        return {"success": False, "changed": [], "error": "metadata write failed"}
+                        return {"success": False, "changed": [], "error": _tr("errors.metadata_write_failed")}
                 result.update({f: new[f] for f in fields if f != "pose"})
 
         if exif:
             if not _present(fp):
-                return {"success": False, "changed": changed, "error": "file not found"}
+                return {"success": False, "changed": changed, "error": _tr("errors.file_not_found")}
             before = {}
             if history:
                 try:
@@ -3774,7 +3774,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
 
         if xmp:
             if not _present(fp):
-                return {"success": False, "changed": changed, "error": "file not found"}
+                return {"success": False, "changed": changed, "error": _tr("errors.file_not_found")}
             res = xmp_export.write_xmp(fp, xmp)
             result["xmp"] = res
             if not res.get("success"):
@@ -4403,13 +4403,13 @@ _EXIF_DB_COLUMNS = {"description", "rating"}
 def _resolve_media(filename):
     """! @brief A rel path under MEDIA_DIR. @return (abs_path, None) or (None, (json, status))."""
     if not filename:
-        return None, (jsonify({"success": False, "error": "filename required"}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.filename_required")}), 400)
     abs_media = os.path.abspath(MEDIA_DIR)
     fp = os.path.abspath(os.path.join(MEDIA_DIR, filename))
     if not (fp == abs_media or fp.startswith(abs_media + os.sep)):
-        return None, (jsonify({"success": False, "error": "invalid path"}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.invalid_path")}), 400)
     if not os.path.exists(fp):
-        return None, (jsonify({"success": False, "error": "file not found"}), 404)
+        return None, (jsonify({"success": False, "error": _tr("errors.file_not_found")}), 404)
     return fp, None
 
 @app.route("/api/metadata/failures")
@@ -4437,14 +4437,14 @@ def api_metadata_write():
     data = request.get_json(force=True, silent=True) or {}
     kind = (data.get("kind") or "exif").lower()
     if kind not in ("exif", "iptc", "xmp"):
-        return jsonify({"success": False, "error": "bad kind"}), 400
+        return jsonify({"success": False, "error": _tr("errors.bad_kind")}), 400
     u = getattr(g, "user", None) or {}
     if not u.get("is_admin"):
         if not features.has_level(u.get("features") or {}, "meta." + kind, "write"):
-            return jsonify({"error": "feature not permitted"}), 403
+            return jsonify({"error": _tr("errors.feature_not_permitted")}), 403
     writer = module_host.get_service("metadata_write")
     if not writer:
-        return jsonify({"success": False, "error": "metadata module unavailable"}), 503
+        return jsonify({"success": False, "error": _tr("errors.metadata_module_unavailable")}), 503
     return writer(kind, data.get("filename", ""), data.get("patch") or {})
 
 @app.route("/api/exif/history", methods=["POST"])
@@ -4495,7 +4495,7 @@ def _apply_history_step(fp, rel, entry, which):
     field = entry["field"]  # e.g. 'exif:Compression'
     target = entry[which]
     if not field.startswith("exif:"):
-        return jsonify({"success": False, "error": f"can't revert field {field}"})
+        return jsonify({"success": False, "error": _tr("errors.cannot_revert_field", field=field)})
     tag = field.split(":", 1)[1]
     try:
         out = update_file(fp, exif={tag: target}, history=False)
@@ -4533,12 +4533,12 @@ def api_raw_open(uid):
     """! @brief Serve the stored raw with this RawDataUniqueID (the only way to reach the hidden store)."""
     row = _raw_by_uid(uid)
     if not row:
-        return jsonify({"success": False, "error": "raw not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.raw_not_found")}), 404
     abs_path = os.path.abspath(os.path.join(MEDIA_DIR, row["path"]))
     store = os.path.abspath(_raw_store_dir())
     # stay inside the raw store
     if not abs_path.startswith(store + os.sep) or not os.path.exists(abs_path):
-        return jsonify({"success": False, "error": "raw file missing"}), 404
+        return jsonify({"success": False, "error": _tr("errors.raw_file_missing")}), 404
     return send_file(abs_path, as_attachment=True,
                      download_name=row["orig_name"] or os.path.basename(abs_path))
 
@@ -4616,7 +4616,7 @@ def api_modules_toggle():
     val = bool(d.get("enabled"))
     ok, err = module_registry.set_enabled(mid, val)
     if not ok:
-        return jsonify({"error": err or "toggle failed"}), 400
+        return jsonify({"error": err or _tr("errors.toggle_failed")}), 400
     state["modules"] = module_registry.current_state()
     save_config()
     return jsonify({"success": True, "modules": module_registry.status()})
@@ -4698,7 +4698,7 @@ def api_models_select():
                                     d.get("background"), d.get("classes"),
                                     d.get("bg"), d.get("conf"))
     if not ok:
-        return jsonify({"error": err or "selection failed"}), 400
+        return jsonify({"error": err or _tr("errors.selection_failed")}), 400
     state["model_selection"] = modules.broker.current_selection()
     save_config()
     thread_manager.wake()  # a background switch flipped: start now
@@ -4759,11 +4759,11 @@ def _clean_quick_filters(v):
 def update_settings():
     d = request.json or {}
     if not isinstance(d, dict):
-        return jsonify({"error": "expected an object"}), 400
+        return jsonify({"error": _tr("errors.expected_an_object")}), 400
     denied = _settings_denied(d.keys())
     if denied:
         audit("update_settings_denied", f"user={(g.get('user') or {}).get('username')!r} keys={denied}")
-        return jsonify({"error": "not permitted to change: " + ", ".join(sorted(denied)),
+        return jsonify({"error": _tr("errors.not_permitted_settings", settings=", ".join(sorted(denied))),
                         "denied": sorted(denied)}), 403
     # declared settings: validated, stored and their handlers run here
     _reg_errors = {}
@@ -4881,14 +4881,14 @@ def api_user_settings_save():
     """
     d = request.json or {}
     if not isinstance(d, dict):
-        return jsonify({"success": False, "error": "expected an object"}), 400
+        return jsonify({"success": False, "error": _tr("errors.expected_an_object")}), 400
     clean = {}
     for k, v in d.items():
         spec = module_host.user_settings.get(k)
         if spec is None or (spec["module_id"] and not module_registry.is_enabled(spec["module_id"])):
-            return jsonify({"success": False, "error": f"unknown setting {k!r}"}), 400
+            return jsonify({"success": False, "error": _tr("errors.unknown_setting", setting=repr(k))}), 400
         if not _user_can_write_setting(spec):
-            return jsonify({"success": False, "error": f"not permitted to change {k!r}"}), 403
+            return jsonify({"success": False, "error": _tr("errors.not_permitted_setting", setting=repr(k))}), 403
         if v is not None and spec.get("validate"):
             try:
                 v = spec["validate"](v)
@@ -4921,7 +4921,7 @@ def update_branding():
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
         if ext not in (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"):
-            return jsonify({"error": "unsupported image type"}), 400
+            return jsonify({"error": _tr("errors.unsupported_image_type")}), 400
         brand_dir = os.path.join(MEDIA_DIR, "branding")
         os.makedirs(brand_dir, exist_ok=True)
         dest = os.path.join(brand_dir, "logo" + ext)
@@ -5019,8 +5019,7 @@ def api_list_all():
     """! @brief Every image rel_path a gallery query matches, unpaged (bulk "select all")."""
     search = request.args.get("q", "").strip()
     if search.lower().startswith("sem:") or search.startswith("~"):
-        return jsonify({"success": False, "error": "Select-all is not available for a ranked semantic "
-                        "search (sem:/~); switch it to a filter (about:) to select every match."})
+        return jsonify({"success": False, "error": _tr("errors.select_all_ranked")})
     where_sql, p, _, _ = _files_where(search, request.args.get("folder", "").strip(),
                                       request.args.get("album", "").strip())
     rows = _db().execute(f"SELECT rel_path FROM files{where_sql} ORDER BY rel_path", p).fetchall()
@@ -5090,10 +5089,10 @@ def api_album_create():
     d = request.json or {}
     name = str(d.get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     exists = _db().execute("SELECT 1 FROM albums WHERE name=?", (name,)).fetchone()
     if exists:
-        return jsonify({"success": False, "error": "An album with that name already exists."}), 409
+        return jsonify({"success": False, "error": _tr("errors.an_album_with_that_name_already")}), 409
     try:
         sort = _album_sort_clean(d.get("sort"))
     except ValueError as e:
@@ -5146,9 +5145,9 @@ def api_album_delete():
     d = request.json or {}
     name = str(d.get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     if module_host.album_level(name) != "owner":
-        return jsonify({"success": False, "error": "Only the album owner can delete it."}), 403
+        return jsonify({"success": False, "error": _tr("errors.only_the_album_owner_can_delete")}), 403
     members = [r["rel_path"] for r in _db().execute(
         "SELECT rel_path FROM album_members WHERE album=?", (name,)).fetchall()]
     cover = _album_cover(name)
@@ -5172,13 +5171,13 @@ def api_album_rename():
     old = str(d.get("name", "")).strip()
     new = str(d.get("new_name", "")).strip()
     if not old or not new:
-        return jsonify({"success": False, "error": "Both names are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.both_names_are_required")}), 400
     if old == new:
         return jsonify({"success": True, "changed": 0})
     if module_host.album_level(old) != "owner":
-        return jsonify({"success": False, "error": "Only the album owner can rename it."}), 403
+        return jsonify({"success": False, "error": _tr("errors.only_the_album_owner_can_rename")}), 403
     if _db().execute("SELECT 1 FROM albums WHERE name=?", (new,)).fetchone():
-        return jsonify({"success": False, "error": "An album with that name already exists."}), 409
+        return jsonify({"success": False, "error": _tr("errors.an_album_with_that_name_already")}), 409
     members = [r["rel_path"] for r in _db().execute(
         "SELECT rel_path FROM album_members WHERE album=?", (old,)).fetchall()]
     # when each member joined and its manual position carry over to the new name
@@ -5228,9 +5227,9 @@ def api_album_add():
     name = str(d.get("album", "")).strip()
     files = d.get("files") or []
     if not name or not files:
-        return jsonify({"success": False, "error": "Album and files are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_and_files_are_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot add to this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_add_to_this_album")}), 403
     return jsonify({"success": True, "added": _album_add(files, name)})
 
 @app.route("/api/albums/remove", methods=["POST"])
@@ -5241,9 +5240,9 @@ def api_album_remove():
     name = str(d.get("album", "")).strip()
     files = d.get("files") or []
     if not name or not files:
-        return jsonify({"success": False, "error": "Album and files are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_and_files_are_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot remove from this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_remove_from_this_album")}), 403
     return jsonify({"success": True, "removed": _album_remove(files, name)})
 
 @app.route("/api/albums/set_cover", methods=["POST"])
@@ -5254,9 +5253,9 @@ def api_album_set_cover():
     name = str(d.get("album", "")).strip()
     cover = str(d.get("cover", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot edit this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_edit_this_album")}), 403
     old_cover = _album_cover(name)
     _db().execute("UPDATE albums SET cover=? WHERE name=?", (cover, name))
     _db().commit()
@@ -5269,11 +5268,11 @@ def _album_edit_target(d):
     """
     name = str(d.get("album", "")).strip()
     if not name:
-        return None, (jsonify({"success": False, "error": "Album name required."}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400)
     if not _db().execute("SELECT 1 FROM albums WHERE name=?", (name,)).fetchone():
-        return None, (jsonify({"success": False, "error": "No such album."}), 404)
+        return None, (jsonify({"success": False, "error": _tr("errors.no_such_album")}), 404)
     if module_host.album_level(name) not in ("owner", "write"):
-        return None, (jsonify({"success": False, "error": "You cannot edit this album."}), 403)
+        return None, (jsonify({"success": False, "error": _tr("errors.you_cannot_edit_this_album")}), 403)
     return name, None
 
 @app.route("/api/albums/describe", methods=["POST"])
@@ -5326,7 +5325,7 @@ def api_album_order():
     index = {r: i for i, r in enumerate(members)}
     rels = [r for r in dict.fromkeys(str(x) for x in (d.get("rel_paths") or [])) if r in index]
     if not rels:
-        return jsonify({"success": False, "error": "No album members given."}), 400
+        return jsonify({"success": False, "error": _tr("errors.no_album_members_given")}), 400
     new = list(members)
     for slot, rp in zip(sorted(index[r] for r in rels), rels):
         new[slot] = rp
@@ -5399,7 +5398,7 @@ def _enqueue_spooled_upload(spool_path, orig_name, folder, metadata, pred):
         except OSError: pass
         access_logger.error(f"upload enqueue failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not queue upload."}), 500
+                        "error": _tr("errors.could_not_queue_upload")}), 500
 
     if kind == "dup":
         try: os.remove(spool_path)
@@ -5423,7 +5422,7 @@ def _process_spooled_inline(spool_path, orig_name, folder, metadata):
             data = f.read()
     except OSError as e:
         # spool gone: transient; queueing will notice too
-        return "retry", {"error": f"spool missing: {e}"}, 503
+        return "retry", {"error": _tr("errors.spool_missing", error=e)}, 503
     # the sha of the bytes as sent: a client that deletes its copy after a
     # receipt (upload.py --delete-source) compares it with its own
     source_sha = hashlib.sha256(data).hexdigest()
@@ -5480,7 +5479,7 @@ def api_upload():
     """
     if 'file' not in request.files:
         return jsonify({"success": False, "error_code": "no_file",
-                        "error": "No file part in request."}), 400
+                        "error": _tr("errors.no_file_part_in_request")}), 400
     file = request.files['file']
     return _upload_file(file, file.filename, request.form,
                         size=request.content_length or 0,
@@ -5505,7 +5504,7 @@ def _upload_file(file, filename, form, size=0, want_sha="", mode="auto"):
     tdir   = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": "Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
 
     orig_name = mt.clean_filename(filename, folder=folder) or "upload.bin"
     metadata  = form.get("metadata", "{}") or "{}"
@@ -5536,11 +5535,11 @@ def _upload_file(file, filename, form, size=0, want_sha="", mode="auto"):
             return _storage_full_reply("the server's disk is full; the upload resumes when space is freed")
         access_logger.error(f"upload spool write failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not stage upload."}), 500
+                        "error": _tr("errors.could_not_stage_upload")}), 500
     except Exception as e:
         access_logger.error(f"upload spool write failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not stage upload."}), 500
+                        "error": _tr("errors.could_not_stage_upload")}), 500
 
     # optional end-to-end check: the client sent the sha256 of what it meant to send
     if want_sha:
@@ -5558,7 +5557,7 @@ def _spool_checksum_error(path, want_sha):
         try: os.remove(path)
         except OSError: pass
         return jsonify({"success": False, "error_code": "bad_checksum",
-                        "error": "sha256 must be 64 hex digits."}), 400
+                        "error": _tr("errors.sha256_must_be_64_hex_digits")}), 400
     got = _file_sha256(path)
     if got == want_sha:
         return None
@@ -5567,8 +5566,7 @@ def _spool_checksum_error(path, want_sha):
     access_logger.warning(f"upload: sha256 mismatch for {os.path.basename(path)} "
                           f"(client {want_sha}, server {got}); discarded")
     return jsonify({"success": False, "error_code": "checksum_mismatch",
-                    "error": "The received file does not match its sha256; it was "
-                             "discarded, send it again.",
+                    "error": _tr("errors.sha256_mismatch"),
                     "expected": want_sha, "received_sha256": got}), 422
 
 def _file_sha256(path):
@@ -5630,7 +5628,7 @@ def _expand_uploaded_archive(path, fname, folder):
     depth = int(meta.pop("_archive_depth", 0) or 0)
     if depth >= _ARCHIVE_MAX_DEPTH:
         return jsonify({"success": False, "error_code": "conversion_failed",
-                        "error": f"Archive nested more than {_ARCHIVE_MAX_DEPTH} deep.",
+                        "error": _tr("errors.archive_too_deep", depth=_ARCHIVE_MAX_DEPTH),
                         "detail": f"'{fname}' was not unpacked."}), 422
     meta.pop("regions", None)
     meta["_archive_depth"] = depth + 1
@@ -5647,12 +5645,12 @@ def _expand_uploaded_archive(path, fname, folder):
             if "free space" in msg:
                 # not a verdict on the archive: it waits for room like any upload
                 return jsonify({"success": False, "error_code": "server_error",
-                                "error": f"waiting for disk space: {msg}"}), 507
+                                "error": _tr("errors.waiting_for_disk", reason=msg)}), 507
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Could not unpack '{fname}'.", "detail": msg}), 422
+                            "error": _tr("errors.could_not_unpack", name=fname), "detail": msg}), 422
         except Exception as e:
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Could not unpack '{fname}'.", "detail": str(e) or e.__class__.__name__}), 422
+                            "error": _tr("errors.could_not_unpack", name=fname), "detail": str(e) or e.__class__.__name__}), 422
         accepted = mt.UPLOAD_EXTS
         queued, skipped = 0, []
         for rel in files:
@@ -5684,13 +5682,13 @@ def _run_upload():
     """
     if 'file' not in request.files:
         return jsonify({"success": False, "error_code": "no_file",
-                        "error": "No file part in request."}), 400
+                        "error": _tr("errors.no_file_part_in_request")}), 400
     file   = request.files['file']
     folder = request.form.get("folder", "").strip()
     tdir   = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": f"Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
     os.makedirs(tdir, exist_ok=True)
 
     fname    = mt.clean_filename(file.filename, folder=folder)
@@ -5752,7 +5750,7 @@ def _run_upload():
         if sniff_status == 'unknown' and unknown_type:
             # unknown extension and unknown content: reject
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Unsupported file type '{in_ext}'.",
+                            "error": _tr("errors.unsupported_type", ext=in_ext),
                             "detail": "Accepted: images, gifs, "
                                       "camera raws (→ developed), "
                                       "video, and audio files. Content did "
@@ -5844,7 +5842,7 @@ def _run_upload():
                 if not ok:
                     return jsonify({
                         "success": False, "error_code": "conversion_failed",
-                        "error": "Animation-to-video transcode failed.",
+                        "error": _tr("errors.animation_to_video_transcode_failed"),
                         "detail": f"Could not transcode '{fname}' to video."
                     }), 422
                 # the video holds the timing now
@@ -5875,7 +5873,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": f"Conversion to {store_ext} failed.",
+                            "error": _tr("errors.conversion_failed", ext=store_ext),
                             "detail": err}), 422
             elif in_ext == store_ext:
                 shutil.copy(orig, out)
@@ -5887,7 +5885,7 @@ def _run_upload():
                     if not media_encoding.develop_raw(orig, dev_png):
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "RAW development failed.",
+                            "error": _tr("errors.raw_development_failed"),
                             "detail": f"Could not develop '{fname}' with rawpy."
                         }), 422
                     cjxl_src = dev_png
@@ -5896,7 +5894,7 @@ def _run_upload():
                     if not mt.develop_heif(orig, dev_png):
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "HEIC/HEIF decoding failed.",
+                            "error": _tr("errors.heic_heif_decoding_failed"),
                             "detail": f"Could not decode '{fname}' (needs pillow-heif: "
                                       f"pip install pillow-heif)."
                         }), 422
@@ -5914,7 +5912,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": f"Conversion to {store_ext} failed.",
+                            "error": _tr("errors.conversion_failed", ext=store_ext),
                             "detail": err}), 422
                 else:
                     # --lossless_jpeg only for a real JPEG bitstream; codec arguments from the encoding module
@@ -5924,7 +5922,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "cjxl conversion failed.",
+                            "error": _tr("errors.cjxl_conversion_failed"),
                             "detail": err
                         }), 422
 
@@ -5933,7 +5931,7 @@ def _run_upload():
             for bdup in module_host.emit("upload.duplicate_check", sha=sha, filename=fname):
                 return jsonify({
                     "success": False, "error_code": "exact_duplicate",
-                    "error": "This file is already in the library.",
+                    "error": _tr("errors.this_file_is_already_in_the"),
                     "existing_file": bdup
                 }), 409
             dup = _db().execute(
@@ -6055,8 +6053,7 @@ def _run_upload():
                         access_logger.error(f"upload rollback {p}: {e}")
                 _delete_file_row(rel_path)
                 return jsonify({"success": False, "error_code": "index_failed",
-                                "error": "File stored but could not be indexed; "
-                                         "upload rolled back."}), 500
+                                "error": _tr("errors.file_stored_but_could_not_be")}), 500
 
             _row = _get_file_row(rel_path)
             if _row is not None:
@@ -6669,12 +6666,12 @@ def api_upload_discard():
     """! @brief Drop a parked job and its spool (the only way an errored original is deleted)."""
     _id = (request.json or {}).get("id")
     if _id is None:
-        return jsonify({"success": False, "error": "id required"}), 400
+        return jsonify({"success": False, "error": _tr("errors.id_required")}), 400
     db = _db()
     row = db.execute("SELECT spool_path FROM upload_queue WHERE id=?",
                      (_id,)).fetchone()
     if row is None:
-        return jsonify({"success": False, "error": "no such job"}), 404
+        return jsonify({"success": False, "error": _tr("errors.no_such_job")}), 404
     if row["spool_path"]:
         try: os.remove(row["spool_path"])
         except OSError: pass
@@ -6746,7 +6743,7 @@ def _session_get(sid):
         row = None
     if row is None or (row["username"] or "") != (_upload_user() or ""):
         return None, (jsonify({"success": False, "error_code": "no_session",
-                               "error": "Unknown or expired upload session."}), 404)
+                               "error": _tr("errors.unknown_or_expired_upload_session")}), 404)
     return dict(row), None
 
 def _session_received(sid):
@@ -6779,17 +6776,17 @@ def api_upload_session_create():
         size = -1
     if size < 0:
         return jsonify({"success": False, "error_code": "bad_size",
-                        "error": "size (bytes) is required."}), 400
+                        "error": _tr("errors.size_bytes_is_required")}), 400
     want_sha = str(d.get("sha256") or "").strip().lower()
     if want_sha and not _SHA256_RE.match(want_sha):
         return jsonify({"success": False, "error_code": "bad_checksum",
-                        "error": "sha256 must be 64 hex digits."}), 400
+                        "error": _tr("errors.sha256_must_be_64_hex_digits")}), 400
     form = {"scope": str(d.get("scope") or ""), "folder": str(d.get("folder") or "")}
     folder = module_host.upload_folder(form["folder"].strip(), form)
     tdir = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": "Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
     orig_name = mt.clean_filename(str(d.get("filename") or ""), folder=folder) or "upload.bin"
     for reason in module_host.emit("upload.check", folder=folder, filename=orig_name, size=size):
         if reason:
@@ -6822,7 +6819,7 @@ def api_upload_session_create():
         except OSError: pass
         access_logger.error(f"upload session create failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not open an upload session."}), 500
+                        "error": _tr("errors.could_not_open_an_upload_session")}), 500
     return jsonify({"success": True, "id": sid, "chunk_size": _UPLOAD_CHUNK_BYTES,
                     "received": 0, "size": size, "filename": pred})
 
@@ -6853,12 +6850,12 @@ def api_upload_session_put(sid):
         received = _session_received(row["id"])
         if offset != received:
             return jsonify({"success": False, "error_code": "offset_mismatch",
-                            "error": f"Expected offset {received}.",
+                            "error": _tr("errors.expected_offset", received=received),
                             "received": received}), 409
         length = request.content_length
         if length is not None and offset + length > row["size"]:
             return jsonify({"success": False, "error_code": "too_large",
-                            "error": "More bytes than the session's size.",
+                            "error": _tr("errors.more_bytes_than_the_session_s"),
                             "received": received}), 413
         written = 0
         try:
@@ -6872,7 +6869,7 @@ def api_upload_session_put(sid):
                     if offset + written + len(piece) > row["size"]:
                         f.truncate(offset)
                         return jsonify({"success": False, "error_code": "too_large",
-                                        "error": "More bytes than the session's size.",
+                                        "error": _tr("errors.more_bytes_than_the_session_s"),
                                         "received": offset}), 413
                     f.write(piece)
                     written += len(piece)
@@ -6880,11 +6877,11 @@ def api_upload_session_put(sid):
             if e.errno == errno.ENOSPC:
                 # keep what arrived: the uploader resumes from `received` once space is freed
                 return jsonify({"success": False, "error_code": "storage_full", "retry_after": 60,
-                                "error": "the server's disk is full; the upload resumes when space is freed",
+                                "error": _tr("errors.disk_full"),
                                 "received": _session_received(row["id"])}), 507
             access_logger.error(f"upload session {row['id']} write failed: {e}")
             return jsonify({"success": False, "error_code": "server_error",
-                            "error": "Could not store the chunk.",
+                            "error": _tr("errors.could_not_store_the_chunk"),
                             "received": _session_received(row["id"])}), 500
         received = offset + written
         def _upd():
@@ -6919,7 +6916,7 @@ def api_upload_session_complete(sid):
         received = _session_received(row["id"])
         if received != row["size"]:
             return jsonify({"success": False, "error_code": "incomplete",
-                            "error": f"Received {received} of {row['size']} bytes.",
+                            "error": _tr("errors.incomplete_upload", received=received, size=row['size']),
                             "received": received}), 409
         part = _session_part(row["id"])
         if row["sha256"]:
@@ -6945,7 +6942,7 @@ def api_upload_session_complete(sid):
         except OSError as e:
             access_logger.error(f"upload session {row['id']} hand-off failed: {e}")
             return jsonify({"success": False, "error_code": "server_error",
-                            "error": "Could not stage upload."}), 500
+                            "error": _tr("errors.could_not_stage_upload")}), 500
         _session_drop(row["id"])
     return _ingest_spooled(spool_path, orig_name, folder, row["metadata"], pred,
                            d.get("mode") or row["mode"])
@@ -7037,17 +7034,17 @@ def _move_folder(src_rel: str, dst_rel: str) -> dict:
     src = get_safe_path(MEDIA_DIR, src_rel) if src_rel else None
     dst = get_safe_path(MEDIA_DIR, dst_rel) if dst_rel else None
     if not src or not os.path.isdir(src):
-        return {"success": False, "error": "folder not found"}
+        return {"success": False, "error": _tr("errors.folder_not_found")}
     if not dst:
-        return {"success": False, "error": "rejected target"}
+        return {"success": False, "error": _tr("errors.rejected_target")}
     if any(p.startswith(".") for p in src_rel.split("/") + dst_rel.split("/")):
-        return {"success": False, "error": "the app's own folders can't be moved"}
+        return {"success": False, "error": _tr("errors.the_app_s_own_folders_can")}
     if dst_rel == src_rel:
         return {"success": True, "moved": 0, "skipped": [], "folder": dst_rel}
     if (dst_rel + "/").startswith(src_rel + "/"):
-        return {"success": False, "error": "a folder can't move into itself"}
+        return {"success": False, "error": _tr("errors.a_folder_can_t_move_into")}
     if os.path.isfile(dst):
-        return {"success": False, "error": "a file has that name"}
+        return {"success": False, "error": _tr("errors.a_file_has_that_name")}
 
     files = []
     for dirpath, _dirs, names in os.walk(src):
@@ -7085,7 +7082,7 @@ def _move_folder(src_rel: str, dst_rel: str) -> dict:
             continue      # the sidecar of a file that stayed
         new_rel = _target(rel)
         if not _allowed(rel, new_rel):
-            skipped.append({"rel_path": rel, "error": "not allowed"}); continue
+            skipped.append({"rel_path": rel, "error": _tr("errors.not_allowed")}); continue
         if os.path.splitext(rel)[1].lower() in module_kinds:
             ok, err = _move_file(rel, new_rel)
         else:
@@ -7292,10 +7289,10 @@ def api_jxl_frames(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp) or mt.kind(fp) != 'image':
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     info = mt.jxl_anim_info(fp)
     if not info.get("animated"):
-        return jsonify({"success": False, "error": "not animated"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_animated")}), 400
     n = info.get("n_frames") or 0
     idxs = mt.jxl_keyframe_indices(n)
     delays = _read_anim_delays_from_xmp(os.path.splitext(fp)[0] + '.xmp')
@@ -7333,20 +7330,20 @@ def api_jxl_track(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp) or mt.kind(fp) != 'image':
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     info = mt.jxl_anim_info(fp)
     if not info.get("animated"):
-        return jsonify({"success": False, "error": "not animated"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_animated")}), 400
     body = request.get_json(silent=True) or {}
     in_tracks = body.get("tracks") or []
     if not in_tracks:
-        return jsonify({"success": False, "error": "no boxes to track"}), 400
+        return jsonify({"success": False, "error": _tr("errors.no_boxes_to_track")}), 400
 
     n = info.get("n_frames") or 0
     idxs = mt.jxl_keyframe_indices(n)
     frames = mt.jxl_decode_frames(fp, idxs)
     if not frames:
-        return jsonify({"success": False, "error": "decode failed"}), 422
+        return jsonify({"success": False, "error": _tr("errors.decode_failed")}), 422
 
     delays = _read_anim_delays_from_xmp(os.path.splitext(fp)[0] + '.xmp')
     dl = (delays or {}).get("delays_ms")
@@ -7508,9 +7505,9 @@ def api_video_tracks_get(filename):
     """! @brief A video's tracks; ?t=<sec> also returns the boxes visible then."""
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
     doc = vt.load(fp)
     resp = {"success": True, "tracks": doc["tracks"], "labels": vt.labels(doc)}
     t = request.args.get("t")
@@ -7525,9 +7522,9 @@ def api_video_tracks_set(filename):
     """! @brief Replace a video's tracks document (only the sidecar is written)."""
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
     doc = request.json or {}
     try:
         saved = vt.save(fp, doc)
@@ -7551,13 +7548,13 @@ def api_video_detect(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
 
     dur = mt.video_duration(fp) or 0.0
     if dur <= 0:
-        return jsonify({"success": False, "error": "could not read video duration"}), 422
+        return jsonify({"success": False, "error": _tr("errors.could_not_read_video_duration")}), 422
 
     # ~2 frames per second, at most 48
     n = max(2, min(48, int(dur / 0.5)))
@@ -7576,7 +7573,7 @@ def api_video_detect(filename):
 
     cap = cv2.VideoCapture(fp)
     if not cap.isOpened():
-        return jsonify({"success": False, "error": "could not open video"}), 422
+        return jsonify({"success": False, "error": _tr("errors.could_not_open_video")}), 422
 
     tracks = []  # {id, label, class_name, keyframes, _last}
     counters = {}
@@ -7727,7 +7724,7 @@ def api_metadata():
             return not u.get("is_admin") and not features.has_level(
                 u.get("features") or {}, key, "write")
         if all(_denied(k) for k in ("annot.description", "annot.tags", "annot.boxes")):
-            return jsonify({"error": "feature not permitted"}), 403
+            return jsonify({"error": _tr("errors.feature_not_permitted")}), 403
         tags = d.get("tags", [])
         desc = d.get("description", "")
         regions = d.get("regions", [])
@@ -7994,7 +7991,7 @@ def api_job(job_id):
     """! @brief A bulk job's progress: {id, label, total, done, errors, counts, running, started, finished}."""
     j = job_status(job_id)
     if j is None:
-        return jsonify({"success": False, "error": "no such job"}), 404
+        return jsonify({"success": False, "error": _tr("errors.no_such_job")}), 404
     return jsonify({"success": True, "job": j})
 
 def sync_status() -> dict:
@@ -8197,9 +8194,9 @@ def api_sync():
     """
     mode = str((request.get_json(silent=True) or {}).get("mode") or "quick")
     if mode not in ("quick", "full"):
-        return jsonify({"success": False, "error": "mode must be quick or full"}), 400
+        return jsonify({"success": False, "error": _tr("errors.mode_must_be_quick_or_full")}), 400
     if not start_sync(mode):
-        return jsonify({"success": False, "started": False, "error": "a sync is already running",
+        return jsonify({"success": False, "started": False, "error": _tr("errors.a_sync_is_already_running"),
                         "status": sync_status()}), 409
     return jsonify({"success": True, "started": True, "status": sync_status()})
 
@@ -8231,9 +8228,9 @@ def api_tag_review():
     action = d.get("action", "accept")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
     if not tag:
-        return jsonify({"success": False, "error": "No tag given."})
+        return jsonify({"success": False, "error": _tr("errors.no_tag_given")})
     meta = read_metadata(fp)
     out, found = [], False
     for t in meta["tags"]:
@@ -8257,7 +8254,7 @@ def api_confirm_all_tags():
     fn = (request.json or {}).get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
     meta = read_metadata(fp)
     out = [make_tag(t, confirmed=True) for t in meta["tags"]]
     update_file(fp, set={"tags": out}, meta=meta)
@@ -8289,7 +8286,7 @@ def bulk_tag():
     filenames = request.json.get("filenames", [])
     new_tags  = [t.strip() for t in request.json.get("tags", []) if t.strip()]
     if not filenames or not new_tags:
-        return jsonify({"success": False, "error": "Need filenames and tags."})
+        return jsonify({"success": False, "error": _tr("errors.need_filenames_and_tags")})
     items, errors = _resolve_bulk(filenames)
     tags = [make_tag(tag_name(t), confirmed=True) for t in new_tags]
 
@@ -8309,7 +8306,7 @@ def bulk_untag():
     filenames = request.json.get("filenames", [])
     drop = {tag_name(t).lower() for t in request.json.get("tags", []) if t.strip()}
     if not filenames or not drop:
-        return jsonify({"success": False, "error": "Need filenames and tags."})
+        return jsonify({"success": False, "error": _tr("errors.need_filenames_and_tags")})
     items, errors = _resolve_bulk(filenames)
 
     def work(item, job):
@@ -8343,7 +8340,7 @@ def api_audit_log():
     """! @brief The tail of the audit log (admin only)."""
     u = g.get("user") or {}
     if not u.get("is_admin"):
-        return jsonify({"error": "admin only"}), 403
+        return jsonify({"error": _tr("errors.admin_only")}), 403
     try:
         n = min(int(request.args.get("lines", 500)), 5000)
     except Exception:
@@ -8427,7 +8424,7 @@ def api_flag():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
     delete = bool(request.json.get("delete", False))
     reason = str(request.json.get("reason", ""))[:300]
     update_file(fp, set={"flag": {"delete": delete, "reason": reason}})
@@ -8445,7 +8442,7 @@ def api_review_boxes():
     decisions = d.get("decisions", []) or []
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
     meta = read_metadata(fp)
     regions = list(meta.get("regions", []))
 
@@ -8487,7 +8484,7 @@ def api_confirm_all():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
     meta = read_metadata(fp)
     regions = [{**r, "confirmed": True} for r in meta["regions"]]
     update_file(fp, set={"regions": regions}, meta=meta)
@@ -8507,9 +8504,9 @@ def bulk_box():
         "Identify the main subjects/objects in this image and return a bounding "
         "box for each, with a short class_name. Coordinates normalised 0..1.")
     if method == "yolo" and (not model or not os.path.exists(model)):
-        return jsonify({"success": False, "error": "Invalid YOLO model."})
+        return jsonify({"success": False, "error": _tr("errors.invalid_yolo_model")})
     if method == "llm" and (not state.get("oai_endpoint") or not state.get("oai_model")):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": _tr("errors.llm_not_configured")})
 
     yolo = _load_yolo(model) if method == "yolo" else None
     detect = None
@@ -8517,7 +8514,7 @@ def bulk_box():
         try:
             detect = modules.broker.request("detect")
         except Exception as e:
-            return jsonify({"success": False, "error": f"No detection model: {e}"})
+            return jsonify({"success": False, "error": _tr("errors.no_detection_model", error=e)})
     items, errors = _resolve_bulk(filenames)
 
     def work(item, job):
@@ -8653,10 +8650,10 @@ def api_ai_run():
     d = request.json or {}
     g, a = _ai_resolve(d.get("action"))
     if not g:
-        return jsonify({"success": False, "error": "Unknown AI action."})
+        return jsonify({"success": False, "error": _tr("errors.unknown_ai_action")})
     files = d.get("filenames") or ([d["filename"]] if d.get("filename") else [])
     if not files:
-        return jsonify({"success": False, "error": "No file."})
+        return jsonify({"success": False, "error": _tr("errors.no_file")})
     bulk = "filenames" in d
     items, missing = _resolve_bulk(files)
     errors = [f"{fn}: not found" for fn in missing]
@@ -8671,7 +8668,7 @@ def api_ai_run():
 
     if not bulk:  # the editor applies single runs itself
         if not items:
-            return jsonify({"success": False, "error": errors[0] if errors else "failed"})
+            return jsonify({"success": False, "error": errors[0] if errors else _tr("errors.failed")})
         fn, fp = items[0]
         try:
             _meta, out = _run_one(fp)
@@ -8704,7 +8701,7 @@ def api_box_labels():
 @app.route("/tailwind")
 def get_tailwind():
     if not os.path.exists('static/tailwindcss.js'):
-        return jsonify({"error":"not found"}),404
+        return jsonify({"error":_tr("errors.not_found")}),404
     return open('static/tailwindcss.js').read(),200,{'Content-Type':'application/javascript'}
 
 # -- precompiled Tailwind --

@@ -1,20 +1,20 @@
 <div class="p-4 bg-gray-800 border-b border-gray-700 flex justify-between items-center flex-shrink-0">
       <div class="flex items-center gap-3">
         <img id="brand_logo_img" src="" alt="" class="h-7 w-7 object-contain hidden">
-        <h1 id="brand_name_h1" class="text-xl font-bold text-blue-400">Media Library</h1>
+        <h1 id="brand_name_h1" class="text-xl font-bold text-blue-400">{{ t('common.app_name') }}</h1>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
         <button id="btn_dedup" onclick="runDedup(false)" data-feature="dedup"
-          class="text-xs bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1.5 rounded">Dupes</button>
+          class="text-xs bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1.5 rounded">{{ t('header.dupes') }}</button>
         <span id="dedup_cache_badge" class="hidden text-[10px] text-gray-500 italic" data-feature="dedup"></span>
         {# hidden until the fetch module's fetch.js loads (the module may be off) #}
         <button id="btn_gdl" onclick="gdlOpen()" data-feature="fetch"
-          title="Fetch media + metadata from a URL (gallery-dl, yt-dlp, ... whichever fetchers are on)"
-          class="hidden text-xs bg-green-700 hover:bg-green-600 font-bold px-2 py-1.5 rounded">⬇ Fetch</button>
+          title="{{ t('header.fetch_title') }}"
+          class="hidden text-xs bg-green-700 hover:bg-green-600 font-bold px-2 py-1.5 rounded">⬇ {{ t('header.fetch') }}</button>
         <button id="btn_settings"
           onclick="openSettings('general')"
-          title="settings"
-          class="text-xs bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1.5 rounded">⚙ Settings</button>
+          title="{{ t('header.settings_title') }}"
+          class="text-xs bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1.5 rounded">⚙ {{ t('header.settings_title') }}</button>
         <span id="file_count" class="text-sm text-gray-400">-</span>
       </div>
     </div>

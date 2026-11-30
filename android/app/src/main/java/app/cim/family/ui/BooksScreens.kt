@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -41,6 +42,7 @@ import app.cim.family.ApiV2
 import app.cim.family.Book
 import app.cim.family.FileFetch
 import app.cim.family.Prefs
+import app.cim.family.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,14 +56,14 @@ fun BooksTab(push: (Route) -> Unit) {
     var applied by remember { mutableStateOf("") }
     LaunchedEffect(q) { delay(500L); applied = q.trim() }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(q, { q = it }, label = { Text("Search books") }, singleLine = true,
+        OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.books_search)) }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         Box(Modifier.weight(1f)) {
             Loader(key = applied, load = {
                 Book.list(ApiV2(Prefs.get(ctx)).getJson("books/list", mapOf("q" to applied, "per" to "300", "sort" to "title")))
             }) { books ->
                 LazyColumn(Modifier.fillMaxSize()) {
-                    if (books.isEmpty()) item { Text("No books.", Modifier.padding(16.dp), color = Color.Gray) }
+                    if (books.isEmpty()) item { Text(stringResource(R.string.books_none), Modifier.padding(16.dp), color = Color.Gray) }
                     items(books, key = { it.relPath }) { b ->
                         Row2(b.displayTitle,
                             listOf(b.authors.joinToString(", "), if (b.series.isNotEmpty()) b.series + (if (b.seriesIndex.isNotEmpty()) " #" + b.seriesIndex else "") else "",
@@ -101,7 +103,7 @@ fun BookScreen(book: Book, onBack: () -> Unit) {
                 try {
                     ctx.startActivity(intent)
                 } catch (e: ActivityNotFoundException) {
-                    err = "No app on this phone opens ${book.fmt.uppercase()} files. Install a reader app."
+                    err = ctx.getString(R.string.books_no_reader, book.fmt.uppercase())
                 }
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
@@ -119,7 +121,7 @@ fun BookScreen(book: Book, onBack: () -> Unit) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (book.series.isNotEmpty()) Text(book.series + (if (book.seriesIndex.isNotEmpty()) " #" + book.seriesIndex else ""), fontSize = 13.sp)
                         Text(book.fmt.uppercase() + (if (book.size > 0) " | " + formatBytes(book.size) else ""), fontSize = 12.sp, color = Color.Gray)
-                        Button(onClick = { open() }, enabled = !busy) { Text(if (busy) "Downloading..." else "Open") }
+                        Button(onClick = { open() }, enabled = !busy) { Text(if (busy) stringResource(R.string.books_downloading) else stringResource(R.string.books_open)) }
                         if (busy) LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(140.dp))
                         ErrorText(err)
                     }
@@ -129,7 +131,7 @@ fun BookScreen(book: Book, onBack: () -> Unit) {
                 Text(book.description.replace(Regex("<[^>]+>"), " "), Modifier.padding(16.dp, 4.dp), fontSize = 13.sp, color = Color.LightGray)
             }
             item {
-                Text("Books open in another app (an e-book or PDF reader). The decrypted copy stays in this app's cache until Settings → Clear cache.",
+                Text(stringResource(R.string.books_help),
                     Modifier.padding(16.dp), fontSize = 11.sp, color = Color.Gray)
             }
         }

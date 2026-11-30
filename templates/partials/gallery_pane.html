@@ -14,21 +14,21 @@
              stays as a hidden input mirroring currentFolder for older callers. -->
         <div id="folder_picker" class="relative flex-shrink-0 min-w-0 max-w-[12rem]">
           <input type="hidden" id="folder_select" value="" onchange="onFolderChange()">
-          <div id="folder_crumbs" title="Folder"
+          <div id="folder_crumbs" title="{{ t('gallery.folder') }}"
             class="flex items-center min-w-0 bg-gray-700 rounded border border-gray-600 text-xs text-gray-200 px-1 py-0.5"></div>
           <div id="folder_tree_pop"
             class="hidden absolute left-0 top-full mt-1 z-30 bg-gray-800 border border-gray-600 rounded shadow-lg p-2 w-72 max-w-[85vw] flex-col gap-1.5">
-            <input id="folder_tree_filter" type="text" autocomplete="off" placeholder="Filter folders..."
+            <input id="folder_tree_filter" type="text" autocomplete="off" placeholder="{{ t('gallery.filter_folders') }}"
               class="w-full px-2 py-1 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500">
             <label class="flex items-center gap-1.5 text-xs text-gray-300 select-none">
-              <input id="folder_recursive" type="checkbox"> Include subfolders
+              <input id="folder_recursive" type="checkbox"> {{ t('gallery.include_subfolders') }}
             </label>
             <div id="folder_tree" class="max-h-80 overflow-y-auto text-xs"></div>
           </div>
         </div>
         <div class="relative flex-1 min-w-0">
           <input id="search_input" type="text" autocomplete="off"
-            placeholder="Search..."
+            placeholder="{{ t('gallery.search') }}"
             onfocus="showQuickFilters()"
             class="w-full px-2 py-1 pr-8 bg-gray-700 rounded border border-gray-600 text-sm text-white focus:border-blue-500">
           <!-- z-30: the translate makes this span a stacking context, which would otherwise
@@ -43,39 +43,39 @@
             <div class="flex flex-wrap gap-1.5" id="quick_filters_list"></div>
             <div class="mt-2 pt-2 border-t border-gray-700 flex items-center justify-between">
               <button type="button" onclick="toggleDatePicker()"
-                class="text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-1">Date...</button>
-              <span class="text-[11px] text-gray-500">or type: min:&lt;512 | tag:cat | person:3 | is:untagged | sem:...</span>
+                class="text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-1">{{ t('gallery.date') }}</button>
+              <span class="text-[11px] text-gray-500">{{ t('gallery.date_hint') }}</span>
             </div>
             <!-- Date range popover, nested inside the quick-filter dropdown. -->
             <div id="date_picker_pop"
               class="hidden mt-2 pt-2 border-t border-gray-700 text-sm text-white">
-              <label class="block mb-1 text-gray-300">Date type</label>
+              <label class="block mb-1 text-gray-300">{{ t('gallery.date_type') }}</label>
               <select id="date_field"
                 class="w-full mb-2 bg-gray-700 rounded border border-gray-600 px-2 py-1">
-                <option value="date">Any (taken/original/digitized)</option>
-                <option value="datetime">Actual (DateTime)</option>
-                <option value="dateoriginal">Original</option>
-                <option value="capture_date">Capture</option>
-                <option value="datedigitized">Digitized / created</option>
-                <option value="modified">Modified</option>
+                <option value="date">{{ t('gallery.any_taken_original_digitized') }}</option>
+                <option value="datetime">{{ t('gallery.actual_datetime') }}</option>
+                <option value="dateoriginal">{{ t('gallery.original') }}</option>
+                <option value="capture_date">{{ t('gallery.capture') }}</option>
+                <option value="datedigitized">{{ t('gallery.digitized_created') }}</option>
+                <option value="modified">{{ t('gallery.modified') }}</option>
               </select>
               <div class="flex flex-col gap-2 mb-2">
                 <div class="flex-1">
-                  <label class="block mb-1 text-gray-300">From</label>
+                  <label class="block mb-1 text-gray-300">{{ t('gallery.from') }}</label>
                   <input id="date_from" type="date"
                     class="w-full bg-gray-700 rounded border border-gray-600 px-2 py-1">
                 </div>
                 <div class="flex-1">
-                  <label class="block mb-1 text-gray-300">To</label>
+                  <label class="block mb-1 text-gray-300">{{ t('gallery.to') }}</label>
                   <input id="date_to" type="date"
                     class="w-full bg-gray-700 rounded border border-gray-600 px-2 py-1">
                 </div>
               </div>
               <div class="flex gap-2">
                 <button type="button" onclick="applyDateFilter()"
-                  class="flex-1 bg-blue-700 hover:bg-blue-600 rounded px-2 py-1 font-bold">Apply</button>
+                  class="flex-1 bg-blue-700 hover:bg-blue-600 rounded px-2 py-1 font-bold">{{ t('gallery.apply') }}</button>
                 <button type="button" onclick="clearDateFilter()"
-                  class="flex-1 bg-gray-700 hover:bg-gray-600 rounded px-2 py-1">Clear</button>
+                  class="flex-1 bg-gray-700 hover:bg-gray-600 rounded px-2 py-1">{{ t('gallery.clear') }}</button>
               </div>
             </div>
           </div>
@@ -84,18 +84,18 @@
              rest. Grid is built in; modules add views with registerGalleryView
              (timeline, ...). Hidden while only Grid exists. -->
         <div id="gallery_view_switch" class="hidden relative flex-shrink-0 text-sm">
-          <button type="button" id="gallery_view_btn" onclick="toggleGalleryViewMenu()" title="View"
-            class="gview-btn rounded border border-gray-600 px-2 whitespace-nowrap">&#9638; Grid &#9662;</button>
+          <button type="button" id="gallery_view_btn" onclick="toggleGalleryViewMenu()" title="{{ t('gallery.view') }}"
+            class="gview-btn rounded border border-gray-600 px-2 whitespace-nowrap">&#9638; {{ t('gallery.grid') }} &#9662;</button>
           <div id="gallery_view_menu"
             class="hidden absolute right-0 top-full mt-1 z-20 bg-gray-800 border border-gray-600 rounded shadow-lg p-1 min-w-[9rem] flex-col gap-0.5">
-            <button type="button" data-gview="grid" onclick="setGalleryView('grid')" title="Grid"
-              class="gview-item">&#9638; Grid</button>
+            <button type="button" data-gview="grid" onclick="setGalleryView('grid')" title="{{ t('gallery.grid') }}"
+              class="gview-item">&#9638; {{ t('gallery.grid') }}</button>
           </div>
         </div>
         <!-- "More" menu: module toolbar buttons (slideshow, make comic, ...).
              Hidden until a module registers something. -->
         <div class="relative flex-shrink-0 gallery-more">
-          <button type="button" id="gallery_more_btn" onclick="toggleGalleryMore()" title="More"
+          <button type="button" id="gallery_more_btn" onclick="toggleGalleryMore()" title="{{ t('gallery.more') }}"
             class="gview-btn rounded border border-gray-600 px-2 text-sm">&#8943;</button>
           <div id="gallery_more_pop" data-ext-area="gallery_tools"
             class="hidden absolute right-0 top-full mt-1 z-20 bg-gray-800 border border-gray-600 rounded shadow-lg p-1 min-w-[11rem] flex-col gap-0.5"></div>
@@ -105,24 +105,22 @@
       <!-- album-mode banner: shown when the Albums tab scoped the grid to one album -->
       <div id="gallery_album_bar"
         class="hidden items-center gap-2 px-4 py-2 bg-indigo-900/40 border-b border-indigo-800 flex-shrink-0 text-xs">
-        <span class="text-indigo-200">Album</span>
+        <span class="text-indigo-200">{{ t('gallery.album') }}</span>
         <span id="gallery_album_name" class="font-bold text-white truncate"></span>
         <!-- description (inline edit with the pencil) and the album's own sort order (albums.js) -->
-        <span id="gallery_album_desc" class="text-indigo-100 italic truncate min-w-0" title="Album description"></span>
-        <button id="gallery_album_desc_edit" onclick="albumEditDescription()" title="Edit the album description"
+        <span id="gallery_album_desc" class="text-indigo-100 italic truncate min-w-0" title="{{ t('gallery.album_description') }}"></span>
+        <button id="gallery_album_desc_edit" onclick="albumEditDescription()" title="{{ t('gallery.edit_the_album_description') }}"
           data-feature="tab.albums.edit" class="text-indigo-200 hover:text-white px-1">✏</button>
-        <select id="gallery_album_sort" onchange="albumSetSort(this.value)" title="Order of this album's images"
+        <select id="gallery_album_sort" onchange="albumSetSort(this.value)" title="{{ t('gallery.order_of_this_album_s') }}"
           data-feature="tab.albums.edit"
           class="bg-gray-800 border border-gray-600 rounded px-1 py-0.5 text-xs text-white"></select>
-        <button onclick="albumRemoveSelected()" title="Remove the selected images from this album"
-          class="ml-auto bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold text-white whitespace-nowrap">Remove
-          selected</button>
-        <button onclick="albumSetCoverSelected()" title="Use the selected image as this album's cover"
-          class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold text-white whitespace-nowrap">Set
-          cover</button>
+        <button onclick="albumRemoveSelected()" title="{{ t('gallery.remove_the_selected_images_from') }}"
+          class="ml-auto bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold text-white whitespace-nowrap">{{ t('gallery.remove_selected') }}</button>
+        <button onclick="albumSetCoverSelected()" title="{{ t('gallery.use_the_selected_image_as') }}"
+          class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold text-white whitespace-nowrap">{{ t('gallery.set_cover') }}</button>
         <!-- module buttons that act on the whole album (export) -->
         <span class="contents" data-ext-area="album_tools"></span>
-        <button onclick="exitAlbumView()" title="Back to folder browsing"
+        <button onclick="exitAlbumView()" title="{{ t('gallery.back_to_folder_browsing') }}"
           class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold text-white">✕</button>
       </div>
 
@@ -133,31 +131,31 @@
       <div id="bulk_bar"
         class="hidden relative px-4 py-2 bg-gray-750 border-b border-gray-600 flex items-center gap-2 flex-shrink-0">
         <span id="bulk_count" class="text-xs font-bold text-blue-300 mr-1 whitespace-nowrap"></span>
-        <input id="bulk_tag_input" type="text" placeholder="Add tag(s), comma-separated, then Enter"
+        <input id="bulk_tag_input" type="text" placeholder="{{ t('gallery.add_tag_s_comma_separated') }}"
           class="flex-1 min-w-[100px] bg-gray-700 text-xs px-2 py-1.5 rounded border border-gray-600 text-white focus:border-blue-400"
           onkeydown="if(event.key==='Enter') applyBulkTag()">
         <button onclick="applyBulkTag()" data-feature="annot.tags"
-          class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded font-bold">Tag</button>
-        <button onclick="addSelectedToAlbum()" title="Add every selected image to an album" data-feature="tab.albums.edit"
-          class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">📁 Album</button>
+          class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded font-bold">{{ t('gallery.tag') }}</button>
+        <button onclick="addSelectedToAlbum()" title="{{ t('gallery.add_every_selected_image_to') }}" data-feature="tab.albums.edit"
+          class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">📁 {{ t('gallery.album') }}</button>
         <button onclick="bulkDelete()" data-feature="data.delete" class="text-xs bg-red-700 hover:bg-red-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">🗑
-          Delete</button>
-        <button id="bulk_more_btn" onclick="toggleBulkMore()" aria-expanded="false" title="More actions for the selection"
-          class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">More ▾</button>
+          {{ t('gallery.delete') }}</button>
+        <button id="bulk_more_btn" onclick="toggleBulkMore()" aria-expanded="false" title="{{ t('gallery.more_actions_for_the_selection') }}"
+          class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">{{ t('gallery.more') }} ▾</button>
         <button onclick="clearSelection()" class="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1.5 rounded whitespace-nowrap">✕
-          Deselect</button>
+          {{ t('gallery.deselect') }}</button>
         <div id="bulk_more" class="hidden absolute right-2 top-full mt-1 z-40 w-[min(30rem,calc(100%-1rem))]
              max-h-[60vh] overflow-y-auto bg-gray-800 border border-gray-600 rounded shadow-xl p-2">
           <div class="flex items-center gap-2 mb-2">
-            <input id="bulk_untag_input" type="text" placeholder="Remove tag(s), comma-separated"
+            <input id="bulk_untag_input" type="text" placeholder="{{ t('gallery.remove_tag_s_comma_separated') }}"
               class="flex-1 min-w-0 bg-gray-700 text-xs px-2 py-1.5 rounded border border-gray-600 text-white focus:border-amber-400"
               onkeydown="if(event.key==='Enter') applyBulkUntag()">
             <button onclick="applyBulkUntag()" data-feature="annot.tags"
-              class="text-xs bg-amber-700 hover:bg-amber-600 px-3 py-1.5 rounded font-bold">Untag</button>
+              class="text-xs bg-amber-700 hover:bg-amber-600 px-3 py-1.5 rounded font-bold">{{ t('gallery.untag') }}</button>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <button onclick="bulkBox()" data-feature="ai.autotag" title="Run AI box detection on every selected image"
-              class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">AI Box</button>
+            <button onclick="bulkBox()" data-feature="ai.autotag" title="{{ t('gallery.run_ai_box_detection_on') }}"
+              class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">{{ t('gallery.ai_box') }}</button>
             <!-- Extension region: modules append bulk buttons here via
                  registerControlButton('gallery_bulk', html). -->
             <span data-ext-area="gallery_bulk" class="contents"></span>
@@ -167,16 +165,16 @@
 
       <div id="dropzone" data-feature="data.upload"
         class="mx-4 mt-3 mb-1 border-2 border-dashed border-gray-600 rounded-lg p-4 text-center text-gray-400 flex flex-col items-center bg-gray-800 flex-shrink-0">
-        <p class="font-bold text-sm">Drag &amp; Drop Images</p>
-        <p class="text-xs text-gray-500">Stored per Settings → Media</p>
+        <p class="font-bold text-sm">{{ t('gallery.drag_drop_images') }}</p>
+        <p class="text-xs text-gray-500">{{ t('gallery.stored_per_settings_media') }}</p>
         <div class="mt-2 flex items-center gap-2">
-          <input id="upload_folder" type="text" placeholder="folder (opt)"
+          <input id="upload_folder" type="text" placeholder="{{ t('gallery.folder_opt') }}"
             class="bg-gray-700 text-xs px-2 py-1 rounded border border-gray-600 w-28">
           <button onclick="document.getElementById('file_input').click()"
-            class="bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded text-xs font-bold">Browse</button>
+            class="bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded text-xs font-bold">{{ t('gallery.browse') }}</button>
           <button onclick="document.getElementById('folder_input').click()"
-            title="Upload a whole folder; its subfolders are kept under the target folder"
-            class="bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded text-xs font-bold">Folder</button>
+            title="{{ t('gallery.upload_folder_title') }}"
+            class="bg-gray-600 hover:bg-gray-500 px-3 py-1 rounded text-xs font-bold">{{ t('gallery.folder') }}</button>
         </div>
         <input id="file_input" type="file" multiple class="hidden">
         <input id="folder_input" type="file" multiple webkitdirectory class="hidden">
@@ -187,12 +185,12 @@
       <!-- Pagination bar -->
       <div id="gallery_pager_bar" class="flex items-center gap-2 px-4 py-2 flex-shrink-0 text-xs text-gray-400">
         <button id="btn_prev" onclick="changePage(-1)"
-          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ Prev</button>
-        <span id="page_info">Page 1</span>
+          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('gallery.prev') }}</button>
+        <span id="page_info">{{ t('gallery.page_1') }}</span>
         <button id="btn_next" onclick="changePage(1)"
-          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">Next ▶</button>
-        <button id="btn_select_all" onclick="selectAllMatching()" title="Select every image matching the current search, across all pages"
-          class="hidden bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">Select all</button>
+          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('gallery.next') }} ▶</button>
+        <button id="btn_select_all" onclick="selectAllMatching()" title="{{ t('gallery.select_all_title') }}"
+          class="hidden bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">{{ t('gallery.select_all') }}</button>
         <span class="ml-auto" id="showing_info"></span>
       </div>
 

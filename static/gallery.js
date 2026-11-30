@@ -73,8 +73,8 @@ function onFolderChange(){
 function renderFolderCrumbs(){
   const box=document.getElementById('folder_crumbs'); if(!box) return;
   const sel=document.getElementById('folder_select'); if(sel) sel.value=currentFolder;
-  const segs=[{label:'All',path:''}];
-  if(currentFolder==='/') segs.push({label:'(top level)',path:'/'});
+  const segs=[{label:_t('gallery.crumb_all'),path:''}];
+  if(currentFolder==='/') segs.push({label:_t('gallery.top_level'),path:'/'});
   else if(currentFolder){
     const parts=currentFolder.replace(/^\/+|\/+$/g,'').split('/');
     parts.forEach((p,i)=>segs.push({label:p,path:parts.slice(0,i+1).join('/')}));
@@ -85,11 +85,11 @@ function renderFolderCrumbs(){
     const sep=i?'<span class="fcrumb-sep">/</span>':'';
     if(s.path===null) return `${sep}<button type="button" class="fcrumb" data-crumb-open="1" title="${_esc(currentFolder)}">...</button>`;
     const cur=i===last;
-    return `${sep}<button type="button" class="fcrumb${cur?' fcrumb-cur':''}" ${cur?'data-crumb-open="1"':`data-crumb="${_esc(s.path)}"`} title="${cur?'Choose folder':'Go to '+_esc(s.label)}">${_esc(s.label)}</button>`;
+    return `${sep}<button type="button" class="fcrumb${cur?' fcrumb-cur':''}" ${cur?'data-crumb-open="1"':`data-crumb="${_esc(s.path)}"`} title="${cur?_t('gallery.choose_folder'):_t('gallery.go_to',{name:_esc(s.label)})}">${_esc(s.label)}</button>`;
   }).join('')
-    +(currentFolderRecursive&&currentFolder?'<span class="fcrumb-sub" title="Including subfolders">+sub</span>':'')
-    +'<button type="button" class="fcrumb" data-crumb-open="1" title="Choose folder">&#9662;</button>'
-    +(currentFolder&&currentFolder!=='/'?'<button type="button" class="fcrumb" data-crumb-move="1" data-feature="data.move" title="Move or rename this folder">Move</button>':'');
+    +(currentFolderRecursive&&currentFolder?`<span class="fcrumb-sub" title="${_t('gallery.including_subfolders')}">+sub</span>`:'')
+    +`<button type="button" class="fcrumb" data-crumb-open="1" title="${_t('gallery.choose_folder')}">&#9662;</button>`
+    +(currentFolder&&currentFolder!=='/'?'<button type="button" class="fcrumb" data-crumb-move="1" data-feature="data.move" title="'+_t('gallery.move_folder_title')+'">'+_t('gallery.move')+'</button>':'');
   box.querySelectorAll('[data-crumb]').forEach(b=>b.addEventListener('click',e=>{
     e.stopPropagation(); setFolder(b.dataset.crumb);
   }));
@@ -100,7 +100,7 @@ function renderFolderCrumbs(){
     e.stopPropagation(); moveCurrentFolder();
   }));
   if(window.applyFeatureVisibility) applyFeatureVisibility(box);
-  box.title=currentFolder ? `Folder: ${currentFolder==='/'?'(top level)':currentFolder}` : 'All folders';
+  box.title=currentFolder ? _t('gallery.folder_title',{folder:currentFolder==='/'?_t('gallery.top_level'):currentFolder}) : _t('gallery.all_folders');
 }
 
 /** @brief Render the folder tree into #folder_tree, honouring the filter box.
@@ -109,7 +109,7 @@ function renderFolderCrumbs(){
 function renderFolderTree(){
   const host=document.getElementById('folder_tree'); if(!host) return;
   const rec=document.getElementById('folder_recursive'); if(rec) rec.checked=currentFolderRecursive;
-  if(!folderTree){ host.innerHTML='<div class="text-gray-500 px-1">Loading...</div>'; return; }
+  if(!folderTree){ host.innerHTML=`<div class="text-gray-500 px-1">${_t('common.loading')}</div>`; return; }
   const q=(document.getElementById('folder_tree_filter')?.value||'').trim().toLowerCase();
   const match=n=>!q || n.path.toLowerCase().includes(q);
   const visible=n=>match(n) || (n.children||[]).some(visible);
@@ -117,7 +117,7 @@ function renderFolderTree(){
     const open=q ? true : _folderOpen.has(path);
     const on=(path===currentFolder);
     const n_=(n.count===n.total||!hasKids) ? `${n.count}` : `${n.count} / ${n.total}`;
-    return `<div class="ftree-row${on?' ftree-on':''}" data-fpath="${_esc(path)}" style="padding-left:${4+depth*12}px" title="${_esc(path||'All folders')}">`
+    return `<div class="ftree-row${on?' ftree-on':''}" data-fpath="${_esc(path)}" style="padding-left:${4+depth*12}px" title="${_esc(path||_t('gallery.all_folders'))}">`
       +`<span class="ftree-tw" ${hasKids?`data-ftoggle="${_esc(path)}"`:''}>${hasKids?(open?'&#9662;':'&#9656;'):''}</span>`
       +`<span class="ftree-name">${_esc(label)}</span><span class="ftree-n">${n_}</span></div>`;
   };
@@ -131,13 +131,13 @@ function renderFolderTree(){
     }
     return out;
   };
-  let html=row({count:folderTree.total,total:folderTree.total},0,'All folders','',false);
-  if(folderTree.count>0 && (folderTree.children||[]).length && (!q || '(top level)'.includes(q)))
-    html+=row({count:folderTree.count,total:folderTree.count},1,'(top level)','/',false);
+  let html=row({count:folderTree.total,total:folderTree.total},0,_t('gallery.all_folders'),'',false);
+  if(folderTree.count>0 && (folderTree.children||[]).length && (!q || _t('gallery.top_level').toLowerCase().includes(q)))
+    html+=row({count:folderTree.count,total:folderTree.count},1,_t('gallery.top_level'),'/',false);
   html+=walk(folderTree,1);
   host.innerHTML=html;
   if(q && !host.querySelector('[data-fpath]:not([data-fpath=""])'))
-    host.insertAdjacentHTML('beforeend','<div class="text-gray-500 px-1 py-1">No folder matches.</div>');
+    host.insertAdjacentHTML('beforeend',`<div class="text-gray-500 px-1 py-1">${_t('gallery.no_folder_match')}</div>`);
 }
 
 /** @brief Open / close the folder tree popover. Opening expands the current folder's ancestors. */
@@ -218,7 +218,7 @@ function renderQuickFilters(){
   const filters=(typeof quick_filters_cache!=='undefined' && quick_filters_cache) || [];
   list.innerHTML='';
   if(!filters.length){
-    list.innerHTML='<span class="text-xs text-gray-500 px-1 py-1">No quick filters set - add some in Settings → User settings.</span>';
+    list.innerHTML=`<span class="text-xs text-gray-500 px-1 py-1">${_t('gallery.no_quick_filters')}</span>`;
     return;
   }
   filters.forEach(f=>{
@@ -446,7 +446,7 @@ async function loadGallery(){
   if(data.success===false){
     // Semantic search (sem:/~ prefix) can fail with a helpful message; show it
     // and clear the grid rather than silently rendering nothing.
-    if(typeof showToast==='function') showToast(data.error||'Search failed.');
+    if(typeof showToast==='function') showToast(data.error||_t('gallery.search_failed'));
     totalFiles=0; renderGallery([]); updatePager();
     return;
   }
@@ -549,10 +549,10 @@ function renderGallery(files){
 
 function updatePager(){
   const pages=Math.max(1,Math.ceil(totalFiles/PAGE));
-  document.getElementById('page_info').innerText=`Page ${currentPage+1} / ${pages}`;
-  document.getElementById('file_count').innerText=`${totalFiles} files`;
+  document.getElementById('page_info').innerText=_t('gallery.page_of',{page:currentPage+1,pages});
+  document.getElementById('file_count').innerText=_tn('gallery.files',totalFiles);
   const start=currentPage*PAGE+1, end=Math.min((currentPage+1)*PAGE,totalFiles);
-  document.getElementById('showing_info').innerText=`Showing ${start}-${end}`;
+  document.getElementById('showing_info').innerText=_t('gallery.showing',{start,end});
   document.getElementById('btn_prev').disabled=currentPage===0;
   document.getElementById('btn_next').disabled=(currentPage+1)>=pages;
 }
@@ -751,7 +751,7 @@ function refreshSelectionUI(){
   const cnt=document.getElementById('bulk_count');
   if(selectedFiles.size>0){
     bar.classList.remove('hidden');
-    cnt.innerText=`${selectedFiles.size} selected`;
+    cnt.innerText=_t('gallery.selected',{n:selectedFiles.size});
   } else {
     bar.classList.add('hidden');
     toggleBulkMore(false);
@@ -762,7 +762,7 @@ function refreshSelectionUI(){
   const sa=document.getElementById('btn_select_all');
   if(sa){
     sa.classList.toggle('hidden', !(totalFiles>0 && selectedFiles.size<totalFiles));
-    sa.innerText=`Select all ${totalFiles}`;
+    sa.innerText=_t('gallery.select_all_n',{n:totalFiles});
   }
 }
 
@@ -775,10 +775,10 @@ async function selectAllMatching(){
   if(typeof galleryModalMode!=='undefined' && galleryModalMode==='album' && currentAlbum)
     params.set('album', currentAlbum);
   const d=await fetch('/api/list_all?'+params).then(r=>r.json());
-  if(!d.success){ showToast(d.error||'Select all failed.'); return; }
+  if(!d.success){ showToast(d.error||_t('gallery.select_all_failed')); return; }
   d.filenames.forEach(f=>selectedFiles.add(f));
   refreshSelectionUI();
-  showToast(`Selected ${selectedFiles.size} image(s) across all pages.`);
+  showToast(_tn('gallery.selected_all',selectedFiles.size));
 }
 
 // -- File select (single) ---------------------------------------------------
@@ -897,7 +897,7 @@ function triggerAutosave(){
   renderRegionsList();
   const ind=document.getElementById('save_indicator');
   ind.classList.remove('hidden','text-green-400'); ind.classList.add('text-amber-400');
-  ind.innerText='Saving...';
+  ind.innerText=_t('common.saving');
   clearTimeout(autosaveTO);
   autosaveTO=setTimeout(saveMetadata,900);
 }
@@ -911,8 +911,8 @@ async function saveMetadata(){
   if(r.success){
     const ind=document.getElementById('save_indicator');
     ind.classList.remove('text-amber-400'); ind.classList.add('text-green-400');
-    ind.innerText='✓ Saved';
-    setTimeout(()=>{ if(ind.innerText==='✓ Saved'){ ind.classList.remove('text-green-400');
+    ind.innerText='✓ '+_t('common.saved');
+    setTimeout(()=>{ if(ind.innerText==='✓ '+_t('common.saved')){ ind.classList.remove('text-green-400');
       ind.classList.add('text-gray-500'); } },2000);
     if(typeof window.onBoxesSaved==='function') window.onBoxesSaved(window.currentFile);
   }
@@ -922,28 +922,28 @@ async function saveMetadata(){
 async function moveCurrentFile(){
   if(!window.currentFile) return;
   const cur=window.currentFile.split('/').slice(0,-1).join('/');
-  const np=prompt('New folder (blank=root):',cur);
+  const np=prompt(_t('gallery.move_file_prompt'),cur);
   if(np===null) return;
   const r=await fetch('/api/move',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filename:window.currentFile,new_folder:np})}).then(r=>r.json());
   if(r.success){ window.currentFile=null; loadGallery(); }
-  else alert('Move failed.');
+  else alert(_t('gallery.move_failed'));
 }
 /** @brief Move or rename the folder the gallery shows, with everything in it. */
 async function moveCurrentFolder(){
   const from=currentFolder;
   if(!from || from==='/') return;
-  const to=prompt(`Move folder "${from}" to:`, from);
+  const to=prompt(_t('gallery.move_folder_prompt',{folder:from}), from);
   if(to===null) return;
   const dest=to.trim().replace(/^\/+|\/+$/g,'');
   if(!dest || dest===from) return;
   const r=await fetch('/api/move_folder',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({folder:from,new_folder:dest})}).then(r=>r.json()).catch(()=>({success:false,error:'network error'}));
-  if(!r.success){ alert('Move failed: '+(r.error||'')); return; }
+    body:JSON.stringify({folder:from,new_folder:dest})}).then(r=>r.json()).catch(()=>({success:false,error:_t('login.network_error')}));
+  if(!r.success){ alert(_t('gallery.move_failed_reason',{error:r.error||''})); return; }
   const skipped=r.skipped||[];
-  if(skipped.length) alert(`Moved ${r.moved} file(s). ${skipped.length} stayed in "${from}":\n`
+  if(skipped.length) alert(_tn('gallery.moved_some',r.moved,{skipped:skipped.length,folder:from})+'\n'
     +skipped.slice(0,10).map(s=>`${s.rel_path}: ${s.error}`).join('\n')+(skipped.length>10?'\n...':''));
-  else if(typeof showToast==='function') showToast(`Moved ${r.moved} file(s) to ${r.folder}.`);
+  else if(typeof showToast==='function') showToast(_tn('gallery.moved',r.moved,{folder:r.folder}));
   await loadFolders();
   setFolder(r.folder);
 }
@@ -1011,9 +1011,9 @@ async function applyBulkTag(){
   let d = await fetch('/api/bulk_tag',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:files,tags})}).then(r=>r.json());
-  d = await awaitBulk(d, j=>showToast(`Tagging ${j.done}/${j.total}...`));
+  d = await awaitBulk(d, j=>showToast(_t('gallery.tagging',{done:j.done,total:j.total})));
   if(d.success){
-    showToast(`Tagged ${d.updated} file(s) with: ${tags.join(', ')}`);
+    showToast(_tn('gallery.tagged',d.updated,{tags:tags.join(', ')}));
     // If current file is in the set, refresh its tag display
     if(window.currentFile && selectedFiles.has(window.currentFile)){
       const meta = await fetch('/api/metadata',{method:'POST',
@@ -1023,7 +1023,7 @@ async function applyBulkTag(){
     }
     loadGallery();
   } else {
-    alert('Bulk tag error: '+(d.error||'unknown'));
+    alert(_t('gallery.tag_failed',{error:d.error||''}));
   }
 }
 
@@ -1037,23 +1037,23 @@ async function applyBulkUntag(){
   let d=await fetch('/api/bulk_untag',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:files,tags})}).then(r=>r.json());
-  d=await awaitBulk(d, j=>showToast(`Untagging ${j.done}/${j.total}...`));
+  d=await awaitBulk(d, j=>showToast(_t('gallery.untagging',{done:j.done,total:j.total})));
   if(d.success){
-    showToast(`Removed ${tags.join(', ')} from ${d.updated} file(s)`);
+    showToast(_tn('gallery.untagged',d.updated,{tags:tags.join(', ')}));
     if(window.currentFile && selectedFiles.has(window.currentFile)) selectFile(window.currentFile);
     loadGallery();
-  } else alert('Bulk untag error: '+(d.error||'unknown'));
+  } else alert(_t('gallery.untag_failed',{error:d.error||''}));
 }
 
 async function bulkDelete(){
   const files=[...selectedFiles];
   if(!files.length) return;
-  if(files.length>PAGE && !confirm(`Delete ${files.length} files? This cannot be undone.`)) return;
+  if(files.length>PAGE && !confirm(_t('gallery.confirm_delete',{n:files.length}))) return;
   const d=await fetch('/api/bulk_delete',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:files})}).then(r=>r.json());
   if(d.success){
-    showToast(`Deleted ${d.deleted} file(s).`);
+    showToast(_tn('gallery.deleted',d.deleted));
     if(window.currentFile && files.includes(window.currentFile)){
       window.currentFile=null;
       document.getElementById('editor_panel').classList.add('opacity-50','pointer-events-none');
@@ -1062,7 +1062,7 @@ async function bulkDelete(){
     selectedFiles.clear();
     loadGallery();
   } else {
-    alert('Bulk delete error.');
+    alert(_t('gallery.delete_failed'));
   }
 }
 
@@ -1098,9 +1098,9 @@ window.CIMVideo = (function(){
     if(el.dataset.cimVideo !== rel) return;          // another file was opened meanwhile
     if(!st || !st.success || ['original', 'ready'].includes(st.state) || st.verdict === 'remux'){ setSrc(el, rel); return; }
     if(st.state === 'failed'){
-      notice(el, `<b>This video can't play in the browser</b><br>${_esc(st.reason || '')}<br>
-        Making a browser copy failed: ${_esc(st.error || 'unknown error')}<br>
-        <a href="/api/file/${encodeURIComponent(rel)}?original=1" download>Download the original</a>`);
+      notice(el, `<b>${_t('video.cannot_play')}</b><br>${_esc(st.reason || '')}<br>
+        ${_esc(_t('video.copy_failed', {error: st.error || ''}))}<br>
+        <a href="/api/file/${encodeURIComponent(rel)}?original=1" download>${_t('video.download_original')}</a>`);
       return;
     }
     if(st.state === 'missing'){
@@ -1108,8 +1108,8 @@ window.CIMVideo = (function(){
       fetch(`/api/file/${encodeURIComponent(rel)}`, {method: 'HEAD'}).catch(() => {});
     }
     el.removeAttribute('src');
-    notice(el, `<b>Preparing a browser copy...</b> ${st.progress ? st.progress + '%' : ''}<br>
-      <span>${_esc(st.reason || '')}. The original is untouched.</span>`);
+    notice(el, `<b>${_t('video.preparing')}</b> ${st.progress ? st.progress + '%' : ''}<br>
+      <span>${_esc(st.reason || '')}. ${_t('video.original_kept')}</span>`);
     timers.set(el, setTimeout(() => { if(el.dataset.cimVideo === rel) load(el, rel); }, POLL_MS));
   }
   /** @brief Stop waiting and remove the notice (another, non-video file was opened). */

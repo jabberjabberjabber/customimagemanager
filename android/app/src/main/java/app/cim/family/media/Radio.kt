@@ -3,6 +3,7 @@ package app.cim.family.media
 import android.content.Context
 import app.cim.family.ApiV2
 import app.cim.family.Prefs
+import app.cim.family.R
 import app.cim.family.Song
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +29,7 @@ object Radio {
             val j = ApiV2(Prefs.get(ctx)).postJson("music/radio/next", JSONObject())
             val songs = Song.list(j)
             val info = j.optJSONObject("info") ?: JSONObject()
-            st.value = State(false, if (songs.isEmpty()) "The radio returned no tracks." else "",
+            st.value = State(false, if (songs.isEmpty()) ctx.getString(R.string.radio_no_tracks) else "",
                 info.optInt("round", st.value.round + 1), info.optInt("tracks", songs.size), info.optDouble("hours", 0.0))
             return songs
         } catch (e: Exception) {

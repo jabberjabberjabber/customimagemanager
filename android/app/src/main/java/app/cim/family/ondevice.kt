@@ -80,7 +80,7 @@ object OnDevice {
 
     @Synchronized private fun load(ctx: Context) {
         if (text != null) return
-        if (!installed(ctx)) throw ApiException("the on-device search model isn't downloaded (Settings -> On-device search)")
+        if (!installed(ctx)) throw ApiException(ctx.getString(R.string.ondevice_missing))
         val e = env ?: OrtEnvironment.getEnvironment().also { env = it }
         val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
         // both sessions or neither: a half-loaded pair would pass the text != null check

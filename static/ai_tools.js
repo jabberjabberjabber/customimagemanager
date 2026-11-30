@@ -8,7 +8,7 @@ async function loadAiActions(){
   const g=document.getElementById('ai_group'); if(!g) return;
   const prev=g.value; g.innerHTML='';
   _aiGroups.forEach(x=>{const o=document.createElement('option');o.value=x.target;o.text=x.label;g.appendChild(o);});
-  if(!_aiGroups.length){const o=document.createElement('option');o.value='';o.text='No AI actions';g.appendChild(o);}
+  if(!_aiGroups.length){const o=document.createElement('option');o.value='';o.text=_t('ai.none');g.appendChild(o);}
   if(prev&&[...g.options].some(o=>o.value===prev)) g.value=prev;
   aiGroupChanged();
 }
@@ -20,7 +20,7 @@ function aiGroupChanged(){
   if(prev&&[...a.options].some(o=>o.value===prev)) a.value=prev;
   a.classList.toggle('hidden', acts.length<2);          // one action for this target: the target IS the action
   const btn=document.getElementById('btn_ai_run');
-  if(btn) btn.innerText=acts.length===1?acts[0].label:'Run on this image';
+  if(btn) btn.innerText=acts.length===1?acts[0].label:_t('editor.run_on_this_image');
 }
 /** @brief Apply a run result to the open editor (saved by autosave, like any edit). */
 function applyAiResult(d){
@@ -44,8 +44,8 @@ async function runAiAction(){
   try{
     const d=await fetch('/api/ai/run',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({filename:window.currentFile,action:a})}).then(r=>r.json());
-    if(d.success) applyAiResult(d); else alert('AI failed: '+(d.error||''));
-  }catch(e){ alert('Network error running AI action.'); }
+    if(d.success) applyAiResult(d); else alert(_t('ai.failed',{error:d.error||''}));
+  }catch(e){ alert(_t('ai.network_error')); }
   btn.innerText=og; btn.disabled=false;
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',loadAiActions); else loadAiActions();
@@ -56,25 +56,25 @@ function _boxMethod(){
 async function comicBoxAll(){
   if(!comicState.pages.length) return;
   const bm=_boxMethod();
-  showToast(`Boxing ${comicState.pages.length} page(s)...`);
+  showToast(_tn('ai.boxing_pages',comicState.pages.length));
   let d=await fetch('/api/bulk_box',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:comicState.pages, method:bm.method, model:bm.model})}).then(r=>r.json());
-  d=await awaitBulk(d, j=>showToast(`Boxing ${j.done}/${j.total} page(s)...`));
+  d=await awaitBulk(d, j=>showToast(_t('ai.boxing_progress',{done:j.done,total:j.total})));
   if(d.background) d.boxed=(d.counts||{}).boxed||0;
-  if(d.success) showToast(`Boxed ${d.boxed}/${d.done} page(s). Open a page to confirm boxes.`);
-  else alert('Box all failed: '+(d.error||''));
+  if(d.success) showToast(_t('ai.boxed_pages',{boxed:d.boxed,done:d.done}));
+  else alert(_t('ai.box_failed',{error:d.error||''}));
 }
 async function bulkBox(){
   const files=[...selectedFiles]; if(!files.length) return;
   const bm=_boxMethod();
-  showToast(`Boxing ${files.length} image(s)...`);
+  showToast(_tn('ai.boxing_images',files.length));
   let d=await fetch('/api/bulk_box',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({filenames:files, method:bm.method, model:bm.model})}).then(r=>r.json());
-  d=await awaitBulk(d, j=>showToast(`Boxing ${j.done}/${j.total} image(s)...`));
+  d=await awaitBulk(d, j=>showToast(_t('ai.boxing_progress',{done:j.done,total:j.total})));
   if(d.background) d.boxed=(d.counts||{}).boxed||0;
   if(d.success){
-    showToast(`Boxed ${d.boxed}/${d.done} image(s)${d.errors.length?', '+d.errors.length+' errors':''}.`);
+    showToast(_t('ai.boxed_images',{boxed:d.boxed,done:d.done})+(d.errors.length?' '+_t('ai.errors',{n:d.errors.length}):''));
     if(window.currentFile && files.includes(window.currentFile)) selectFile(window.currentFile);
     loadGallery(); refreshReviewCount();
-  } else alert('AI Box failed: '+(d.error||''));
+  } else alert(_t('ai.box_failed',{error:d.error||''}));
 }

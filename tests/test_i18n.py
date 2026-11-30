@@ -68,3 +68,31 @@ def test_page_and_payloads_use_the_catalog(client, app, monkeypatch):
     fields = {f["key"]: f for f in client.get("/api/user/settings").get_json()["fields"]}
     assert fields["language"]["label"] == "Langue"
     assert {"value": "en", "label": "English"} in fields["language"]["options"]
+
+
+def _flat_keys(d, prefix=""):
+    out = set()
+    for k, v in d.items():
+        if isinstance(v, dict):
+            out |= _flat_keys(v, f"{prefix}{k}.")
+        else:
+            out.add(prefix + k)
+    return out
+
+
+def test_every_key_the_app_uses_is_in_its_catalog():
+    """_t('k') / _tn('k', n) in static/*.js, t('k') in templates and _tr("k") in manager.py
+    name keys of locales/en.json."""
+    import re
+    have = _flat_keys(json.load(open(os.path.join(ROOT, "locales", "en.json"), encoding="utf-8")))
+    missing = []
+    files = glob.glob(os.path.join(ROOT, "static", "*.js")) + glob.glob(os.path.join(ROOT, "templates", "**", "*.html"), recursive=True) \
+        + [os.path.join(ROOT, "manager.py")]
+    for p in files:
+        src = open(p, encoding="utf-8").read()
+        for fn, key in re.findall(r"\b(_tn|_tr|_t|t)\(\s*['\"]([\w.]+)['\"]", src):
+            if key.endswith("."):
+                continue                        # a prefix completed at runtime
+            want = [key + ".one", key + ".other"] if fn == "_tn" else [key]
+            missing += [f"{os.path.relpath(p, ROOT)}: {w}" for w in want if w not in have]
+    assert not missing, "\n".join(sorted(set(missing)))

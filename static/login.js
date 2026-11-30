@@ -14,11 +14,10 @@
     .then(r => r.json())
     .then(c => {
       if (c.needs_bootstrap) {
-        sub.textContent = 'First-run setup';
-        hint.textContent = 'No accounts exist yet. The username and password ' +
-          'you enter now will create the initial administrator account.';
+        sub.textContent = _t('login.first_run');
+        hint.textContent = _t('login.first_run_hint');
       } else {
-        hint.textContent = 'Authentication mode: ' + c.mode;
+        hint.textContent = _t('login.mode', { mode: c.mode });
       }
     })
     .catch(() => {});
@@ -38,19 +37,19 @@
         // a module asked for a second factor: reveal the code field and resend with it
         if (d.second_factor && totpBox) {
           totpBox.classList.remove('hidden');
-          err.textContent = r.status === 403 ? '' : (d.error || 'Login failed');
-          hint.textContent = 'Enter the code from your authenticator app (or a backup code).';
+          err.textContent = r.status === 403 ? '' : (d.error || _t('login.failed'));
+          hint.textContent = _t('login.enter_code');
           btn.disabled = false;
           totp.focus();
           return;
         }
-        err.textContent = d.error || 'Login failed';
+        err.textContent = d.error || _t('login.failed');
         btn.disabled = false;
         return;
       }
       location.href = '/';
     } catch (e) {
-      err.textContent = 'Network error';
+      err.textContent = _t('login.network_error');
       btn.disabled = false;
     }
   }

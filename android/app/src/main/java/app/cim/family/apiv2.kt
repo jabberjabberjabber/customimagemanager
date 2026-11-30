@@ -84,7 +84,7 @@ class ApiV2(private val prefs: Prefs) {
             if (size < 0 || total < 1) throw ApiException("frames: bad size headers")
             val expected = FrameMath.expected(first, n, total)
             if (expected < 1) throw ApiException("frames: frame $first is past the end ($total frames)")
-            val opener = Crypto.Opener(prefs.privateKey, prefs.serverPub ?: throw ApiException("not paired"), JSONObject(env))
+            val opener = Crypto.Opener(prefs.privateKey, prefs.serverPub ?: throw ApiException(prefs.str(R.string.error_not_paired)), JSONObject(env))
             val out = ByteArrayOutputStream(expected * Caps.DEFAULT_CHUNK.coerceAtMost(1 shl 20))
             val body = r.body ?: throw ApiException("frames: empty body")
             body.byteStream().use { input: InputStream -> opener.openFrames(input, out, first, expected, total) }
@@ -115,9 +115,9 @@ class ApiV2(private val prefs: Prefs) {
         } catch (e: Exception) { "" }
         val j: JSONObject? = try { JSONObject(text) } catch (e: Exception) { null }
         val msg = j?.str("error").orEmpty()
-        if (r.code == 401) throw ApiException("server rejected us as '${prefs.deviceName}': that name must match the peer row on the server and the key must be from the server's current pairing code - re-paste it")
-        if (r.code == 403 && j != null && j.str("error_code") in ACCOUNT_CODES) throw AccountException(msg.ifEmpty { "refused by the server" })
-        throw HttpApiException(r.code, msg.ifEmpty { "server answered ${r.code}" }, j)
+        if (r.code == 401) throw ApiException(prefs.str(R.string.error_rejected, prefs.deviceName))
+        if (r.code == 403 && j != null && j.str("error_code") in ACCOUNT_CODES) throw AccountException(msg.ifEmpty { prefs.str(R.string.error_refused) })
+        throw HttpApiException(r.code, msg.ifEmpty { prefs.str(R.string.error_server_code, r.code) }, j)
     }
 
     companion object {

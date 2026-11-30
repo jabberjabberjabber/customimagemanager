@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in &middot; Media Library</title>
+  <title>{{ t('login.sign_in') }} &middot; {{ t('common.app_name') }}</title>
   <script src="/tailwind"></script>
   <script src="/static/tailwind.config.js"></script>
   <link rel="stylesheet" href="/static/app.css">
@@ -17,6 +17,8 @@
     if(s!=="light"&&s!=="dark")s=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
     document.body.dataset.scheme=s;document.documentElement.style.colorScheme=s}catch(e){}})()</script>
   {% include 'partials/login_card.html' %}
+  <script>window.CIM_I18N={{ i18n | tojson }};</script>
+  <script src="/static/i18n.js"></script>
   <script src="/static/login.js"></script>
 </body>
 

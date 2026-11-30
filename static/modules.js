@@ -149,7 +149,7 @@
       input.value = f.value == null ? "" : f.value;
       if (f.default != null) {
         const reset = document.createElement("button");
-        reset.type = "button"; reset.textContent = "reset to default";
+        reset.type = "button"; reset.textContent = _t("user_settings.reset");
         reset.className = "text-[10px] text-sky-400 hover:text-sky-300 ml-2";
         reset.addEventListener("click", () => { input.value = f.default; save(f.key, f.default); });
         wrap.querySelector("div")?.appendChild(reset);
@@ -179,7 +179,7 @@
    *  a x per row and "+ Add". Every edit hands the whole list to save().
    */
   function rowsEditor(f, save) {
-    const cols = f.columns || [{ key: "value", label: "Value" }];
+    const cols = f.columns || [{ key: "value", label: _t("settings.rows.value") }];
     const box = document.createElement("div");
     box.className = "settings-rows";
     const grid = `grid-template-columns: repeat(${cols.length}, minmax(0, 1fr)) 28px`;
@@ -203,14 +203,14 @@
           row.appendChild(inp);
         }
         const del = document.createElement("button");
-        del.type = "button"; del.textContent = "✕"; del.title = "Remove";
+        del.type = "button"; del.textContent = "✕"; del.title = _t("common.remove");
         del.className = "text-red-500 hover:text-red-400 text-xs";
         del.addEventListener("click", () => { rows.splice(i, 1); emit(); render(); });
         row.appendChild(del);
         box.appendChild(row);
       });
       const add = document.createElement("button");
-      add.type = "button"; add.textContent = "+ Add";
+      add.type = "button"; add.textContent = "+ " + _t("common.add");
       add.className = "text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold mt-1";
       add.addEventListener("click", () => {
         const r = { id: String(Date.now()) }; cols.forEach(c => { r[c.key] = ""; });
@@ -238,7 +238,7 @@
   window.persistModuleFields = async function () {
     if (!Object.keys(_pendingFields).length) return { ok: true };
     const res = await window.postSettings(_pendingFields);
-    if (!res.ok) return { ok: false, error: res.error || "Module settings failed to save" };
+    if (!res.ok) return { ok: false, error: res.error || _t("settings.save_failed") };
     _pendingFields = {};
     return { ok: true };
   };
@@ -293,7 +293,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     mount.innerHTML = "";
     // capabilities with a group ("people") go into a collapsible subsection after the
     // main list, closed until opened (the choice is remembered in this browser)
-    const GROUP_LABELS = { people: "People models (faces, bodies, pose)" };
+    const GROUP_LABELS = { people: _t("models.group.people") };
     const groups = {};
     const target = (c) => {
       if (!c.group) return mount;
@@ -337,16 +337,16 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
           background: v.background, classes: v.classes || [], bg: c.bg || null,
           conf: v.conf, ...patch })
         .then(buildModelPicker);
-      grid.appendChild(_cell("Family", _select(
+      grid.appendChild(_cell(_t("models.family"), _select(
         provs.map((x) => ({ value: x.id, title: x.available ? "" : x.reason,
           label: (SPEED_BADGE[x.speed] ? SPEED_BADGE[x.speed] + " " : "") + x.label
                  + (x.family && x.family !== x.label ? ` (${x.family})` : "")
-                 + (x.prompted ? " | prompted" : "")
-                 + (x.checking ? " | checking..." : x.available ? "" : " | unavailable") })),
+                 + (x.prompted ? " | " + _t("models.prompted") : "")
+                 + (x.checking ? " | " + _t("models.checking") : x.available ? "" : " | " + _t("models.unavailable")) })),
         p.id, (id) => pick({ provider: id, size: null, type: null }))));
-      grid.appendChild(_cell("Size", _select(
+      grid.appendChild(_cell(_t("models.size"), _select(
         (p.sizes || []).map((s) => ({ value: s, label: s })), v.size, (s) => pick({ size: s }))));
-      grid.appendChild(_cell("Type", _select(
+      grid.appendChild(_cell(_t("models.type"), _select(
         (p.types || []), v.type, (t) => pick({ type: t }))));
       if (p.supports_conf) {
         const n = document.createElement("input");
@@ -354,7 +354,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         n.value = (v.conf != null ? v.conf : 0.25);
         n.className = "w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white";
         n.addEventListener("change", () => pick({ conf: parseFloat(n.value) }));
-        grid.appendChild(_cell("Min confidence", n));
+        grid.appendChild(_cell(_t("models.min_confidence"), n));
       }
       for (const f of p.settings || []) grid.appendChild(fieldEl(f));
       row.appendChild(grid);
@@ -403,7 +403,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     cb.type = "checkbox"; cb.className = "accent-sky-500"; cb.checked = !!v.background;
     cb.addEventListener("change", () => pick({ background: cb.checked }));
     lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(" Run in background on every image"));
+    lbl.appendChild(document.createTextNode(" " + _t("models.run_background")));
     head.appendChild(lbl);
     const box = document.createElement("div");
     box.className = "hidden mt-1 max-h-32 overflow-y-auto grid grid-cols-4 gap-x-2 gap-y-0.5 " +
@@ -415,20 +415,20 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       tog.type = "button"; tog.className = "text-[10px] text-sky-400 hover:text-sky-300";
       const sel = new Set(v.classes || []);
       tog.textContent = sel.size ? `classes (${sel.size} ticked)` : "classes (all)";
-      tog.title = "Classes the background model was trained on; the whitelist filters the unprompted run.";
+      tog.title = _t("models.classes_title");
       let loaded = false;
       tog.addEventListener("click", async () => {
         const hidden = box.classList.toggle("hidden");
         if (hidden || loaded) return;
-        box.innerHTML = '<span class="text-[10px] text-gray-500 col-span-4">loading class list...</span>';
+        box.innerHTML = `<span class="text-[10px] text-gray-500 col-span-4">${_t("models.classes_loading")}</span>`;
         let classes = [];
         try {
           const d = await fetch("/api/models/classes?capability=" + encodeURIComponent(c.id)).then((r) => r.json());
           classes = d.classes || [];
         } catch (e) { /* fallthrough */ }
         box.innerHTML = "";
-        if (!classes.length) { note.textContent = "No class list (model weights unavailable?)."; return; }
-        note.textContent = "None ticked = keep everything the model finds.";
+        if (!classes.length) { note.textContent = _t("models.no_classes"); return; }
+        note.textContent = _t("models.none_ticked");
         loaded = true;
         for (const name of classes) {
           const l = document.createElement("label");
@@ -461,14 +461,14 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         const next = { ...cur, ...patch };
         return pick({ bg: next.provider ? next : null });
       };
-      grid.appendChild(_cell("Background family", _select(
-        [{ value: "", label: "Same as foreground" }].concat(
+      grid.appendChild(_cell(_t("models.bg_family"), _select(
+        [{ value: "", label: _t("models.same_as_fg") }].concat(
           provs.map((x) => ({ value: x.id, label: x.label + (x.available ? "" : " | unavailable") }))),
         bp ? bp.id : "", (id) => pickBg({ provider: id, size: null, type: null }))));
-      grid.appendChild(_cell("Background size", _select(
+      grid.appendChild(_cell(_t("models.bg_size"), _select(
         bp ? (bp.sizes || []).map((s) => ({ value: s, label: s })) : [],
         c.bg && c.bg.size, (s) => pickBg({ size: s }))));
-      grid.appendChild(_cell("Background type", _select(
+      grid.appendChild(_cell(_t("models.bg_type"), _select(
         bp ? (bp.types || []) : [], c.bg && c.bg.type, (t) => pickBg({ type: t }))));
       wrap.appendChild(grid);
     }
@@ -488,16 +488,16 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     const has = r.total != null && r.done != null;
     const left = has ? Math.max(0, r.total - r.done) : null;
     const pct = has ? (r.total ? Math.min(100, Math.floor((100 * r.done) / r.total)) : 100) : 0;
-    const state = has && !left ? '<span class="text-emerald-400">complete</span>'
-      : !r.enabled ? '<span class="text-gray-500">background off</span>'
-      : r.idle ? '<span class="text-gray-500">waiting</span>'
-      : '<span class="text-sky-400">running</span>';
-    const counts = has ? `${fmt(r.done)} / ${fmt(r.total)} (${pct}%)` : `${fmt(r.session_done)} done this session`;
+    const state = has && !left ? `<span class="text-emerald-400">${_t("models.bg.complete")}</span>`
+      : !r.enabled ? `<span class="text-gray-500">${_t("models.bg.off")}</span>`
+      : r.idle ? `<span class="text-gray-500">${_t("models.bg.waiting")}</span>`
+      : `<span class="text-sky-400">${_t("models.bg.running")}</span>`;
+    const counts = has ? `${fmt(r.done)} / ${fmt(r.total)} (${pct}%)` : _t("models.bg.session_done", { n: fmt(r.session_done) });
     const extra = [];
-    if (has && left) extra.push(`${fmt(left)} left`);
-    if (r.failed) extra.push(`<span class="text-red-400" title="Files that errored this session (see the log); retried after a restart.">${fmt(r.failed)} failed</span>`);
+    if (has && left) extra.push(_t("models.bg.left", { n: fmt(left) }));
+    if (r.failed) extra.push(`<span class="text-red-400" title="${_t("models.bg.failed_title")}">${_t("models.bg.failed", { n: fmt(r.failed) })}</span>`);
     return `<div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="text-gray-400">Background progress: <span class="text-gray-200">${counts}</span></span>
+        <span class="text-gray-400">${_t("models.bg.progress")} <span class="text-gray-200">${counts}</span></span>
         <span class="whitespace-nowrap">${state}</span></div>
       ${has ? `<div class="h-1.5 bg-gray-700 rounded overflow-hidden mt-0.5"><div class="h-full ${left ? "bg-sky-500" : "bg-emerald-500"}" style="width:${pct}%"></div></div>` : ""}
       ${extra.length ? `<div class="text-[10px] text-gray-500 mt-0.5">${extra.join(" | ")}</div>` : ""}`;

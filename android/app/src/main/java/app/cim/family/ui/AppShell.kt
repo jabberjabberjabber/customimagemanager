@@ -35,26 +35,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import app.cim.family.Api
 import app.cim.family.Caps
 import app.cim.family.CapsStore
 import app.cim.family.Db
 import app.cim.family.Prefs
+import app.cim.family.R
 import app.cim.family.UploadWorker
 import app.cim.family.media.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class TabDef(val id: String, val label: String, val icon: ImageVector)
+private data class TabDef(val id: String, val label: Int, val icon: ImageVector)
 
 private fun tabsFor(caps: Caps): List<TabDef> {
     val out = ArrayList<TabDef>()
-    out.add(TabDef("photos", "Photos", Icons.Default.PhotoLibrary))
-    if (caps.v2 && caps.has("music")) out.add(TabDef("music", "Music", Icons.Default.LibraryMusic))
-    if (caps.v2 && (caps.has("tv") || caps.has("movies"))) out.add(TabDef("video", "Video", Icons.Default.Theaters))
-    if (caps.v2 && caps.has("books")) out.add(TabDef("books", "Books", Icons.Default.AutoStories))
-    out.add(TabDef("settings", "Settings", Icons.Default.Settings))
+    out.add(TabDef("photos", R.string.tab_photos, Icons.Default.PhotoLibrary))
+    if (caps.v2 && caps.has("music")) out.add(TabDef("music", R.string.tab_music, Icons.Default.LibraryMusic))
+    if (caps.v2 && (caps.has("tv") || caps.has("movies"))) out.add(TabDef("video", R.string.tab_video, Icons.Default.Theaters))
+    if (caps.v2 && caps.has("books")) out.add(TabDef("books", R.string.tab_books, Icons.Default.AutoStories))
+    out.add(TabDef("settings", R.string.tab_settings, Icons.Default.Settings))
     return out
 }
 
@@ -119,7 +121,7 @@ fun App(prefs: Prefs) {
                         selected = current == t.id,
                         onClick = { tab = t.id; stack.clear() },
                         icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label) },
+                        label = { Text(stringResource(t.label)) },
                     )
                 }
             }

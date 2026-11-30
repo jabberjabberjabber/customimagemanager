@@ -12,7 +12,7 @@
 <div id="{{ pane_id or (p ~ 'image_pane') }}" class="{{ pane_class }}" data-viewer="{{ p }}">
   {% if chrome %}
   <div class="px-3 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 flex-shrink-0">
-    <p id="{{ p }}selected_filename" class="text-xs font-mono text-blue-400 truncate flex-1">No file selected</p>
+    <p id="{{ p }}selected_filename" class="text-xs font-mono text-blue-400 truncate flex-1">{{ t('viewer.no_file_selected') }}</p>
     <span id="{{ p }}save_indicator" class="text-xs font-bold px-2 py-0.5 rounded bg-gray-900 text-gray-500 hidden"></span>
   </div>
   {% endif %}
@@ -38,7 +38,7 @@
         class="flex-1 h-1 accent-blue-500 cursor-pointer">
       <span id="{{ p }}vt_time" class="text-[10px] text-gray-400 tabular-nums w-20 text-right">0:00 / 0:00</span>
       <button id="{{ p }}vt_auto"
-        class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600 text-white">Auto-detect</button>
+        class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600 text-white">{{ t('viewer.auto_detect') }}</button>
     </div>
     <!-- Filmstrip for ANIMATED JXL boxing (approach B). A horizontal row of the
          ~30 sampled keyframe thumbnails. Clicking one loads that frame onto the
@@ -50,12 +50,12 @@
              bg-gray-900/95 border-t border-gray-700">
       <div class="flex items-center gap-2 px-2 h-[26px]">
         <button id="{{ p }}strip_play"
-          class="text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200">▶ Play</button>
-        <span id="{{ p }}strip_pos" class="text-[10px] text-gray-400 tabular-nums">frame 1</span>
+          class="text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200">▶ {{ t('viewer.play') }}</button>
+        <span id="{{ p }}strip_pos" class="text-[10px] text-gray-400 tabular-nums">{{ t('viewer.frame_1') }}</span>
         <span class="flex-1"></span>
         <button id="{{ p }}strip_track"
           class="text-[10px] px-1.5 py-0.5 rounded bg-green-700 hover:bg-green-600 text-white"
-          title="Track every drawn box across all frames with YOLO">Track boxes</button>
+          title="{{ t('viewer.track_title') }}">{{ t('viewer.track_boxes') }}</button>
       </div>
       <div id="{{ p }}strip_thumbs"
         class="flex gap-1 overflow-x-auto px-2 pb-1 h-[56px] items-center"></div>
@@ -63,18 +63,18 @@
   </div>
   {% if chrome %}
   <div class="px-3 py-1 bg-gray-800 border-t border-gray-700 flex justify-between items-center flex-shrink-0">
-    <span class="text-[10px] text-gray-500">Drag: add box | hover to locate</span>
+    <span class="text-[10px] text-gray-500">{{ t('viewer.drag_add_box_hover_to') }}</span>
     <div class="flex items-center gap-2">
-      <button onclick="openPopout()" title="Open in popout for detail labelling"
-        class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">⛶ Popout</button>
+      <button onclick="openPopout()" title="{{ t('viewer.popout_title') }}"
+        class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">⛶ {{ t('viewer.popout') }}</button>
       <label class="text-xs text-gray-300 flex items-center gap-1 cursor-pointer">
         <input type="checkbox" id="{{ p }}toggle_regions" checked onchange="drawCanvas()" class="accent-blue-500">
-        Regions
+        {{ t('viewer.regions') }}
       </label>
       <label class="text-xs text-gray-300 flex items-center gap-1 cursor-pointer"
-        title="Show fine segmentation masks (SVG) on regions that have one">
+        title="{{ t('viewer.masks_title') }}">
         <input type="checkbox" id="{{ p }}toggle_masks" checked onchange="drawCanvas()" class="accent-indigo-500">
-        Masks
+        {{ t('viewer.masks') }}
       </label>
       <!-- Display toggles only (the pose skeleton); actions on the file go in the
            Editor tab's editor_actions area. -->

@@ -19,6 +19,10 @@
     "music_radio_min_stars": {
       "label": "Radio: never play tracks rated below",
       "help": "0 = play everything (unrated tracks always play)."
+    },
+    "music_generate_covers": {
+      "label": "Make a waveform cover for songs without art",
+      "help": "Does not overwrite existing embedded covers."
     }
   }
 }

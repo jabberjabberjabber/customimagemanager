@@ -274,7 +274,7 @@ async function toggleModule(id, enabled, el) {
       body: JSON.stringify({ id, enabled }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'toggle failed');
+    if (!res.ok) throw new Error(data.error || _t('modules.toggle_failed'));
     renderModules(data.modules || []);
   } catch (e) {
     // Revert the checkbox and re-enable on failure.

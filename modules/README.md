@@ -780,7 +780,8 @@ fills in any key a language leaves out. `{name}` is replaced by a parameter.
   `options.<value>`) replace what `add_settings_field` / `add_user_setting` passed;
   `tabs.<id>` replaces an `add_settings_tab` label. The literals in code stay as the
   fallback, so keep them in step with `en.json`.
-- JS: `_t("my_module.greeting", {name})`. Templates: `{{ t("my_module.greeting", name=n) }}`.
+- JS: `_t("my_module.greeting", {name})`; a count: `_tn("my_module.files", n)` reads
+  `files.one` / `files.other` with `{n}`. Templates: `{{ t("my_module.greeting", name=n) }}`.
   Python: `host.core.t("my_module.greeting", name=n)` (the request's language).
 - A new language is one file per catalog: copy `en.json` to `<lang>.json`, set
   `"_language"` in `locales/<lang>.json` to its display name, translate. It shows up in

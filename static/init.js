@@ -53,7 +53,7 @@ function clearBrandLogo(){
   const fi=document.getElementById('cfg_brand_logo_file');
   if(fi) fi.value='';
   const st=document.getElementById('cfg_brand_status');
-  if(st) st.textContent='Logo will be removed on save.';
+  if(st) st.textContent=_t('settings.branding.logo_removed');
 }
 
 /** @brief Persist branding (multipart: name + optional logo file). Returns {ok} /
@@ -75,7 +75,7 @@ async function persistBranding(){
   try{
     const r=await fetch('/api/branding',{method:'POST',body:fd,headers});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok) return {ok:false, error:d.error||'Branding save failed'};
+    if(!r.ok) return {ok:false, error:d.error||_t('settings.branding.save_failed')};
     _brandClearLogo=false;
     const st=document.getElementById('cfg_brand_status');
     if(st) st.textContent='';
@@ -84,5 +84,5 @@ async function persistBranding(){
     if(bp){ if(d.brand_logo){ bp.src=d.brand_logo; bp.classList.remove('hidden'); }
             else bp.classList.add('hidden'); }
     return {ok:true};
-  }catch(e){ return {ok:false, error:'Branding save failed'}; }
+  }catch(e){ return {ok:false, error:_t('settings.branding.save_failed')}; }
 }

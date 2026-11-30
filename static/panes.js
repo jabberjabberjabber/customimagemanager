@@ -151,7 +151,7 @@ function _layoutLeftTabs() {
     item.addEventListener('click', () => { _toggleLeftTabMenu(false); b.click(); });
     menu.appendChild(item);
   }
-  const label = (active ? (active.textContent || '').trim() + ' ' : 'More ') + '\u25BE';
+  const label = (active ? (active.textContent || '').trim() : _t('tabs.more')) + ' \u25BE';
   if (moreBtn.textContent !== label) moreBtn.textContent = label;
   const cls = 'px-3 py-2 border-b-2 whitespace-nowrap ' + (active
     ? 'border-blue-500 text-blue-400 bg-gray-750'

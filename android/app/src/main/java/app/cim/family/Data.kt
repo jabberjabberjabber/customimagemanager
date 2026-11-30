@@ -23,6 +23,9 @@ import java.util.concurrent.TimeUnit
 /** @brief Keys and settings. The private key never leaves the hardware-backed
  *  EncryptedSharedPreferences; a device backup does not carry it. */
 class Prefs(ctx: Context) {
+    private val appCtx: Context = ctx.applicationContext
+    /** @brief A string resource in the phone's language (for code with no Context of its own). */
+    fun str(id: Int, vararg args: Any?): String = appCtx.getString(id, *args)
     private val p = EncryptedSharedPreferences.create(
         ctx, "cim_family_secure",
         MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
@@ -89,8 +92,9 @@ class Prefs(ctx: Context) {
     var embedChargingOnly: Boolean get() = p.getBoolean("od_charging", true); set(v) = p.edit().putBoolean("od_charging", v).apply()
 
     fun applyPairing(code: String) {
-        val d = Crypto.parsePairingCode(code)
-        if (d.pub.contentEquals(publicKey)) throw IllegalArgumentException("that is this phone's own pairing code")
+        val d = try { Crypto.parsePairingCode(code) }
+            catch (e: IllegalArgumentException) { throw IllegalArgumentException(str(R.string.pairing_bad_code, e.message)) }
+        if (d.pub.contentEquals(publicKey)) throw IllegalArgumentException(str(R.string.pairing_own_code))
         serverName = d.name; serverUrl = d.url; serverPub = d.pub; serverKey = d.key; serverId = d.id
         // How the server asked to be reached. "remote": its gateways / the DHT when the
         // URL doesn't answer (or there is no URL); "lan": this address only, no link.
@@ -234,23 +238,23 @@ class Api(private val prefs: Prefs, private val baseOverride: String? = null) {
     internal fun req(path: String): Request.Builder = Request.Builder().url(base + path)
         .header("X-Family-Peer", prefs.deviceName).header("X-Family-Key", prefs.serverKey)
 
-    internal fun sealer() = Crypto.Sealer(prefs.privateKey, prefs.serverPub ?: throw ApiException("not paired"))
+    internal fun sealer() = Crypto.Sealer(prefs.privateKey, prefs.serverPub ?: throw ApiException(prefs.str(R.string.error_not_paired)))
 
     internal fun inner(extra: JSONObject): JSONObject = extra
         .put("ts", System.currentTimeMillis() / 1000.0).put("to", prefs.serverId).put("from", prefs.deviceId)
 
     private fun check(r: okhttp3.Response): okhttp3.Response {
-        if (r.code == 401) throw ApiException("server rejected us as '${prefs.deviceName}': that name must match the peer row on the server and the key must be from the server's current pairing code - re-paste it")
-        if (r.code == 404) throw ApiException("server has no family_share endpoint (module off?)")
+        if (r.code == 401) throw ApiException(prefs.str(R.string.error_rejected, prefs.deviceName))
+        if (r.code == 404) throw ApiException(prefs.str(R.string.error_no_endpoint))
         if (r.code == 403) {
             val j = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
-            val msg = j.optString("error", "refused by the server")
+            val msg = j.optString("error", prefs.str(R.string.error_refused))
             if (j.optString("error_code") in ACCOUNT_CODES) throw AccountException(msg)
-            throw ApiException("server answered 403: $msg")
+            throw ApiException(prefs.str(R.string.error_server_answered, 403, msg))
         }
         if (r.code >= 400) {
             val body = try { JSONObject(r.body?.string() ?: "").optString("error") } catch (e: Exception) { "" }
-            throw ApiException("server answered ${r.code}: $body")
+            throw ApiException(prefs.str(R.string.error_server_answered, r.code, body))
         }
         return r
     }

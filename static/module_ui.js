@@ -36,14 +36,14 @@
   async function runButton(b, el) {
     const body = {};
     if (b.needs === "file") {
-      if (!window.currentFile) { alert("Select an image first."); return; }
+      if (!window.currentFile) { alert(_t("module_ui.select_image")); return; }
       body.filename = window.currentFile;
     } else if (b.needs === "selection") {
       body.filenames = [...(window.selectedFiles || [])];
-      if (!body.filenames.length) { alert("Select some files first."); return; }
+      if (!body.filenames.length) { alert(_t("albums.select_first")); return; }
     } else if (b.needs === "album") {
       body.album = (typeof currentAlbum !== "undefined" && currentAlbum) || "";
-      if (!body.album) { alert("Open an album first."); return; }
+      if (!body.album) { alert(_t("module_ui.open_album")); return; }
     }
     if (b.options && b.options.length && el) {
       const sel = el.parentElement && el.parentElement.querySelector("select[data-ui-option]");
@@ -54,7 +54,7 @@
     if (el) { el.disabled = true; el.textContent = b.busy || (b.label + "..."); }
     try {
       const d = await post(b.url, body);
-      if (!d.success) { alert((b.label || "Action") + " failed: " + (d.error || "")); return; }
+      if (!d.success) { alert(_t("module_ui.action_failed", { action: b.label || _t("module_ui.action"), error: d.error || "" })); return; }
       if (b.on_done === "apply" && window.applyAiResult) applyAiResult(d);
       if (d.message || d.note) showToast(d.message || d.note);
       if (b.on_done === "refile" && window.currentFile && window.selectFile) selectFile(window.currentFile);
@@ -63,7 +63,7 @@
         if (window.currentFile && window.selectFile && body.filenames && body.filenames.includes(window.currentFile)) selectFile(window.currentFile);
       }
     } catch (e) {
-      alert("Network error: " + (b.label || ""));
+      alert(_t("module_ui.network_error", { action: b.label || "" }));
     } finally {
       if (el) { el.disabled = false; el.textContent = og; }
     }
@@ -103,7 +103,7 @@
     if (d.list && d.list.length) h += `<ul class="mt-1">${d.list.map(i => `<li class="${TONE[i.tone] || ""}">${esc(i.text)}</li>`).join("")}</ul>`;
     if (d.table) h += `<table class="w-full text-[11px] mt-1">${d.table.head ? `<thead><tr>${d.table.head.map(c => `<th class="text-left text-gray-500 font-normal">${esc(c)}</th>`).join("")}</tr></thead>` : ""}<tbody>${(d.table.rows || []).map(r =>
       `<tr class="${TONE[r.tone] || ""}">${(r.cells || r).map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-    if (d.log && d.log.length) h += `<div class="mt-2 text-gray-500">Log</div><ul class="text-[11px] text-gray-400">${d.log.map(l =>
+    if (d.log && d.log.length) h += `<div class="mt-2 text-gray-500">${_t("module_ui.log")}</div><ul class="text-[11px] text-gray-400">${d.log.map(l =>
       `<li>${esc(when(l.at))}${l.at ? " - " : ""}${esc(l.text)}</li>`).join("")}</ul>`;
     if (d.note) h += `<div class="text-[10px] text-gray-500 mt-1">${esc(d.note)}</div>`;
     const box = el.closest("[data-ui-section]");
@@ -201,8 +201,8 @@
           const sel = box.querySelector(`select[data-ui-for="${a.id}"]`);
           try {
             const d = await post(a.url, sel ? { option: sel.value } : {});
-            msg.textContent = d.success ? (d.message || d.note || "Done.") : "Failed: " + (d.error || "");
-          } catch (e) { msg.textContent = "Failed: " + e; }
+            msg.textContent = d.success ? (d.message || d.note || _t("module_ui.done")) : _t("module_ui.failed", { error: d.error || "" });
+          } catch (e) { msg.textContent = _t("module_ui.failed", { error: e }); }
           refresh(sec);
         });
       }

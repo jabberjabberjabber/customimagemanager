@@ -49,7 +49,7 @@ object Remote {
         val now = System.currentTimeMillis()
         // paired for remote access without a URL: there is nothing to try directly
         if (url.isEmpty()) {
-            if (!prefs.remoteEnabled) throw ApiException("no server address: re-pair with a code that has a URL or remote access")
+            if (!prefs.remoteEnabled) throw ApiException(prefs.str(R.string.remote_no_address))
             return "http://127.0.0.1:" + ensureLink(prefs).localPort
         }
         if (!prefs.remoteEnabled) {
@@ -60,7 +60,7 @@ object Remote {
         if (now - directAt > DIRECT_TTL_MS) { directOk = reachable(url); directAt = now }
         if (directOk) {
             if (now - prefs.remoteConfigAt > configTtl(prefs)) fetchConfig(prefs, url)
-            prefs.linkStatus = "Direct: $url answers"
+            prefs.linkStatus = prefs.str(R.string.remote_direct, url)
             return url
         }
         return "http://127.0.0.1:" + ensureLink(prefs).localPort
@@ -69,25 +69,26 @@ object Remote {
     /** @brief Forget the direct-reachability verdict (the network changed, a request failed). */
     @Synchronized fun recheck() { directAt = 0L }
 
-    /** @brief Settings -> "Test remote link": build the link even at home and ping through it. */
-    fun test(prefs: Prefs): String {
+    /** @brief Settings -> "Test remote link": build the link even at home and ping through it.
+     *  @return the message to show, and whether it is an error */
+    fun test(ctx: android.content.Context, prefs: Prefs): Pair<String, Boolean> {
         // re-read the server's gateways / DHT setting first (when its URL answers), so a
         // change made at the server is what gets tested
         val url = prefs.serverUrl.trimEnd('/')
         if (url.isNotEmpty() && reachable(url)) fetchConfig(prefs, url)
         val l = synchronized(this) { ensureLink(prefs) }
         val j = Api(prefs, "http://127.0.0.1:" + l.localPort).ping()
-        return "Linked via ${l.pathNote}; reached ${j.optString("name")}"
+        return ctx.getString(R.string.remote_linked, l.pathNote, j.optString("name")) to false
     }
 
     private fun ensureLink(prefs: Prefs): Link {
         link?.let { if (it.alive) return it; it.close() }
         link = null
         if (lines(prefs.remoteGateways).isEmpty() && !prefs.remoteDht) {
-            prefs.linkStatus = "No link: the server has no gateway and the DHT is off (Settings -> Remote access on the server)"
-            throw ApiException("can't reach the server: ${prefs.serverUrl.ifEmpty { "it" }} doesn't answer from here and no remote-access gateway is set up")
+            prefs.linkStatus = prefs.str(R.string.remote_no_link, prefs.str(R.string.remote_no_gateway))
+            throw ApiException(prefs.str(R.string.remote_unreachable_no_gateway))
         }
-        val cfg = LinkConfig(prefs.privateKey, prefs.serverPub ?: throw ApiException("not paired"),
+        val cfg = LinkConfig(prefs.privateKey, prefs.serverPub ?: throw ApiException(prefs.str(R.string.error_not_paired)),
             gateways = lines(prefs.remoteGateways), stun = lines(prefs.remoteStun), dht = prefs.remoteDht,
             dhtState = prefs.dhtState)
         val l = Link(cfg)
@@ -98,10 +99,10 @@ object Remote {
             l.serveLocal()
         } catch (e: Exception) {
             l.close()
-            prefs.linkStatus = "No link: ${e.message}"
-            throw ApiException("can't reach the server: ${prefs.serverUrl.ifEmpty { "it" }} doesn't answer from here and the remote link failed (${e.message})")
+            prefs.linkStatus = prefs.str(R.string.remote_no_link, e.message)
+            throw ApiException(prefs.str(R.string.remote_unreachable_failed, e.message))
         }
-        prefs.linkStatus = "Remote link: ${l.pathNote}"
+        prefs.linkStatus = prefs.str(R.string.remote_link, l.pathNote)
         link = l
         return l
     }

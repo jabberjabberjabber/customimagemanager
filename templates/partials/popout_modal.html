@@ -5,15 +5,14 @@
       <span data-ext-area="popout_tools" class="contents"></span>
       <label class="text-xs text-gray-300 flex items-center gap-1 cursor-pointer" data-feature="annot.boxes">
         <input type="checkbox" id="popout_toggle_regions" checked onchange="drawPopout()" class="accent-blue-500">
-        Regions
+        {{ t('viewer.regions') }}
       </label>
       <label class="text-xs text-gray-300 flex items-center gap-1 cursor-pointer"
-        title="Show fine segmentation masks on regions that have one">
+        title="{{ t('viewer.masks_title') }}">
         <input type="checkbox" id="popout_toggle_masks" checked onchange="drawPopout()" class="accent-indigo-500">
-        Masks
+        {{ t('viewer.masks') }}
       </label>
-      <span class="text-[10px] text-gray-500 hidden sm:inline" id="popout_hint">Drag:Add | Mid:Rename | Right:Delete | Scroll:Zoom |
-        Click+drag canvas:Pan</span>
+      <span class="text-[10px] text-gray-500 hidden sm:inline" id="popout_hint">{{ t('viewer.drag_add_mid_rename_right') }}</span>
       <button onclick="closePopout()" class="text-gray-400 hover:text-white text-lg leading-none ml-2">✕</button>
     </div>
     <!-- Canvas fills remaining space -->

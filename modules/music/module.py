@@ -236,9 +236,7 @@ def register(host):
                         validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
     host.add_settings_field(key="music_generate_covers", label="Make a waveform cover for songs without art",
                             kind="toggle", pane="media", section="audio",
-                            help="The song's waveform, written into its own cover slot (MP3, FLAC, M4A, "
-                                 "Ogg, Opus, WAV, AIFF) and shown in the gallery as a short strip. A song's "
-                                 "own art, or a cover image in its folder, is never replaced.")
+                            help="Written into the file. Existing art is kept.")
 
     def _enc():
         return host.get_service("encoding")

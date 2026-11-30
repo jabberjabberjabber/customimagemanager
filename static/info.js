@@ -27,7 +27,7 @@
     const extra = m[2] ? ' <span class="text-gray-500">' + esc(m[2]) + '</span>' : '';
     return '<div class="flex flex-wrap gap-x-3 gap-y-1 items-baseline py-1 border-b border-gray-800">' +
       '<code class="px-1.5 py-0.5 rounded bg-gray-800 text-blue-300 text-xs whitespace-nowrap">' + esc(row.token) + '</code>' +
-      '<span class="text-gray-300">sort:&lt;key&gt; ascending, sort:-&lt;key&gt; descending; keys:</span>' +
+      '<span class="text-gray-300">' + esc(_t('info.sort_help')) + '</span>' +
       '<span class="flex flex-wrap gap-1">' +
       keys.map((k) => '<code class="px-1 rounded bg-gray-800 text-gray-200 text-[11px]">' + esc(k) + '</code>').join('') +
       '</span>' + extra +
@@ -75,17 +75,17 @@
   async function loadInfoTab() {
     const mount = document.getElementById('info_sections');
     if (!mount) return;
-    mount.innerHTML = '<p class="text-xs text-gray-500">Loading...</p>';
+    mount.innerHTML = '<p class="text-xs text-gray-500">' + _t('common.loading') + '</p>';
     let data = null;
     try {
       data = await fetch('/api/info').then((r) => r.json());
     } catch (e) {
-      mount.innerHTML = '<p class="text-xs text-red-400">Could not load /api/info: ' + esc(e) + '</p>';
+      mount.innerHTML = '<p class="text-xs text-red-400">' + esc(_t('info.load_failed', { error: e })) + '</p>';
       return;
     }
     const sections = orderSections((data && data.sections) || []);
     if (!sections.length) {
-      mount.innerHTML = '<p class="text-xs text-gray-500">Nothing to show.</p>';
+      mount.innerHTML = '<p class="text-xs text-gray-500">' + _t('info.empty') + '</p>';
       return;
     }
     mount.innerHTML = sections.map(renderSection).join('');

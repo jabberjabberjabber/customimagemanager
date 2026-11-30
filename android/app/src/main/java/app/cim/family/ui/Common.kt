@@ -42,12 +42,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cim.family.Images
+import app.cim.family.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,7 +88,7 @@ fun Spinner(modifier: Modifier = Modifier) {
 @Composable
 fun BackHeader(title: String, subtitle: String = "", onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(4.dp, 4.dp, 12.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "back") }
+        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.common_back)) }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -156,8 +159,8 @@ fun <T> Loader(key: Any?, load: suspend () -> T, content: @Composable (T) -> Uni
         r == null -> Spinner()
         r.isFailure -> Column(Modifier.fillMaxWidth().padding(12.dp)) {
             val e = r.exceptionOrNull()
-            ErrorText(e?.message ?: e?.toString() ?: "failed")
-            Button(onClick = { attempt++ }) { Text("Retry") }
+            ErrorText(e?.message ?: e?.toString() ?: stringResource(R.string.common_failed_plain))
+            Button(onClick = { attempt++ }) { Text(stringResource(R.string.common_retry)) }
         }
         else -> {
             @Suppress("UNCHECKED_CAST")
@@ -171,4 +174,12 @@ fun formatBytes(n: Long): String = when {
     n >= 1L shl 20 -> "%.0f MB".format(n / (1024.0 * 1024))
     n >= 1L shl 10 -> "%.0f KB".format(n / 1024.0)
     else -> "$n B"
+}
+
+/** @brief A count from res/values/strings.xml <plurals>, with the count as its %1$d.
+ *  (Plain resources rather than pluralStringResource, which older Compose marks experimental.) */
+@Composable
+fun pluralRes(id: Int, n: Int): String {
+    LocalConfiguration.current   // read so a language change recomposes this
+    return LocalContext.current.resources.getQuantityString(id, n, n)
 }

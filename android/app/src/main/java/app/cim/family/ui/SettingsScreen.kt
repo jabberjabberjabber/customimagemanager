@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import app.cim.family.LocalIndex
 import app.cim.family.OnDevice
 import app.cim.family.Images
 import app.cim.family.Prefs
+import app.cim.family.R
 import app.cim.family.Remote
 import app.cim.family.UploadWorker
 import app.cim.family.media.Downloads
@@ -73,6 +75,7 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
     var paused by remember { mutableStateOf(prefs.paused) }
     var tick by remember { mutableStateOf(0) }
     var pingMsg by remember { mutableStateOf("") }
+    var pingBad by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf(prefs.accountLabel()) }
     val caps by CapsStore.flow.collectAsState()
     val capsError by CapsStore.error.collectAsState()
@@ -80,7 +83,7 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
     LaunchedEffect(Unit) {
         val err = withContext(Dispatchers.IO) { runCatching { Api(prefs).ping() }.exceptionOrNull() }
         account = prefs.accountLabel()
-        if (err is AccountException) pingMsg = "Failed: ${err.message}"
+        if (err is AccountException) { pingMsg = ctx.getString(R.string.common_failed, err.message); pingBad = true }
     }
     val counts = remember(tick) { db.counts() }
     val purgeable = remember(tick) { db.purgeCandidates() }
@@ -90,32 +93,34 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
         pendingPurge = emptyList()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Server", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("${prefs.serverName} | ${prefs.serverUrl}\nThis phone is peer \"${prefs.deviceName}\" there", color = Color.LightGray)
+        Text(stringResource(R.string.settings_server), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_server_line, prefs.serverName, prefs.serverUrl, prefs.deviceName), color = Color.LightGray)
         if (account.isNotEmpty()) Text(account, color = Color.LightGray)
         val c = caps
         if (c != null) {
             val mods = c.modules.filterValues { it }.keys.sorted().joinToString(", ")
             val known = CapsStore.known(ctx)
             Text(when {
-                    c.v2 -> "Phone API v${c.api}: $mods"
-                    known -> "Older server (photos only) - update it for music, video and books."
-                    else -> "Couldn't ask the server what it offers" +
-                        (if (capsError.isNotEmpty()) ": $capsError" else "") + ". Photos only until it answers."
+                    c.v2 -> stringResource(R.string.settings_caps, c.api, mods)
+                    known -> stringResource(R.string.settings_caps_old)
+                    capsError.isNotEmpty() -> stringResource(R.string.settings_caps_unknown_reason, capsError)
+                    else -> stringResource(R.string.settings_caps_unknown)
                 }, color = if (c.v2 || known) Color.Gray else MaterialTheme.colorScheme.error, fontSize = 12.sp)
         }
-        Text("Server key ${Crypto.fingerprint(prefs.serverPub ?: ByteArray(32))}\nThis phone ${Crypto.fingerprint(prefs.publicKey)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color.Gray)
+        Text(stringResource(R.string.settings_keys, Crypto.fingerprint(prefs.serverPub ?: ByteArray(32)), Crypto.fingerprint(prefs.publicKey)), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color.Gray)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { scope.launch { pingMsg = withContext(Dispatchers.IO) { runCatching {
+            OutlinedButton(onClick = { scope.launch { val (msg, bad) = withContext(Dispatchers.IO) { runCatching {
                 val j = Api(prefs).ping()
                 runCatching { CapsStore.refresh(ctx) }
                 val pub = j.optString("pub_key")
-                if (pub.isNotEmpty() && !Crypto.b64d(pub).contentEquals(prefs.serverPub ?: ByteArray(0))) "KEY MISMATCH: server at that URL has ${j.optString("fingerprint")}. Re-pair before trusting it."
-                else "Reached ${j.optString("name")} | key matches"
-            }.getOrElse { "Failed: ${it.message}" } }; account = prefs.accountLabel() } }) { Text("Test connection") }
-            OutlinedButton(onClick = onUnpair, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Unpair") }
+                if (pub.isNotEmpty() && !Crypto.b64d(pub).contentEquals(prefs.serverPub ?: ByteArray(0)))
+                    ctx.getString(R.string.settings_key_mismatch, j.optString("fingerprint")) to true
+                else ctx.getString(R.string.settings_reached, j.optString("name")) to false
+            }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
+                pingMsg = msg; pingBad = bad; account = prefs.accountLabel() } }) { Text(stringResource(R.string.settings_test_connection)) }
+            OutlinedButton(onClick = onUnpair, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.settings_unpair)) }
         }
-        if (pingMsg.isNotEmpty()) Text(pingMsg, color = if (pingMsg.startsWith("KEY") || pingMsg.startsWith("Failed")) MaterialTheme.colorScheme.error else Ok, fontSize = 13.sp)
+        if (pingMsg.isNotEmpty()) Text(pingMsg, color = if (pingBad) MaterialTheme.colorScheme.error else Ok, fontSize = 13.sp)
 
         if (c != null && c.v2) {
             HorizontalDivider()
@@ -123,55 +128,56 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
         }
 
         HorizontalDivider()
-        Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_backup), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         val reverify = remember(tick) { db.unverifiedCount() }
-        if (reverify > 0) Text("$reverify earlier upload(s) queued to be re-checked against the original " +
-            "(older versions of this app could upload an altered copy; mismatches are re-sent and replace the server's copy).",
+        if (reverify > 0) Text(pluralRes(R.plurals.settings_reverify, reverify),
             color = Warn, fontSize = 12.sp)
-        Text("${counts.first} uploaded | ${counts.second} failing | last run ${if (prefs.lastRun > 0) SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(prefs.lastRun)) else "never"}", color = Color.LightGray, fontSize = 13.sp)
+        Text(stringResource(R.string.settings_backup_status, counts.first, counts.second,
+            if (prefs.lastRun > 0) SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(prefs.lastRun)) else stringResource(R.string.settings_never)), color = Color.LightGray, fontSize = 13.sp)
         if (prefs.lastError.isNotEmpty()) Text(prefs.lastError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-        ToggleRow("Only on Wi-Fi", wifi) { wifi = it; prefs.wifiOnly = it; UploadWorker.schedule(ctx, prefs) }
-        ToggleRow("Only while charging", charging) { charging = it; prefs.chargingOnly = it; UploadWorker.schedule(ctx, prefs) }
-        ToggleRow("Include videos", videos) { videos = it; prefs.uploadVideos = it }
-        ToggleRow("Pause backup", paused) { paused = it; prefs.paused = it }
+        ToggleRow(stringResource(R.string.settings_wifi_only), wifi) { wifi = it; prefs.wifiOnly = it; UploadWorker.schedule(ctx, prefs) }
+        ToggleRow(stringResource(R.string.settings_charging_only), charging) { charging = it; prefs.chargingOnly = it; UploadWorker.schedule(ctx, prefs) }
+        ToggleRow(stringResource(R.string.settings_include_videos), videos) { videos = it; prefs.uploadVideos = it }
+        ToggleRow(stringResource(R.string.settings_pause_backup), paused) { paused = it; prefs.paused = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { UploadWorker.runNow(ctx); tick++ }) { Text("Back up now") }
+            Button(onClick = { UploadWorker.runNow(ctx); tick++ }) { Text(stringResource(R.string.settings_back_up_now)) }
             Button(onClick = {
                 pendingPurge = purgeable
                 val pi = UploadWorker.purgeIntent(ctx, purgeable)
                 if (pi != null) purgeLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) else { db.markPurged(purgeable); tick++ }
-            }, enabled = purgeable.isNotEmpty()) { Text("Free up space (${purgeable.size})") }
+            }, enabled = purgeable.isNotEmpty()) { Text(stringResource(R.string.settings_free_up, purgeable.size)) }
         }
-        Text("Free up space removes photos from THIS PHONE that are already safely on the server, from folders set to \"Upload & purge\". Android asks you to confirm the batch.", color = Color.Gray, fontSize = 12.sp)
+        Text(stringResource(R.string.settings_free_up_help), color = Color.Gray, fontSize = 12.sp)
         val fails = remember(tick) { db.failures() }
         if (fails.isNotEmpty()) {
-            Text("Failing items", fontWeight = FontWeight.SemiBold)
-            fails.forEach { (id, n, e) -> Text("#$id | $n attempts | $e", fontSize = 11.sp, color = Color.Gray) }
+            Text(stringResource(R.string.settings_failing), fontWeight = FontWeight.SemiBold)
+            fails.forEach { (id, n, e) -> Text(stringResource(R.string.settings_failing_item, id, n, e), fontSize = 11.sp, color = Color.Gray) }
         }
 
         HorizontalDivider()
-        Text("Away from home", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_away), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         var remote by remember { mutableStateOf(prefs.remoteEnabled) }
         var linkMsg by remember { mutableStateOf(prefs.linkStatus) }
-        Text("When ${prefs.serverUrl} doesn't answer, the app finds the server through its gateways and the BitTorrent DHT " +
-             "and connects to it directly, end-to-end encrypted. Nothing passes through anyone else's server. " +
-             "Needs the Remote access module on the server; turn off \"Only on Wi-Fi\" to back up over mobile data.",
-            color = Color.Gray, fontSize = 12.sp)
-        ToggleRow("Reach the server from anywhere", remote) { remote = it; prefs.remoteEnabled = it; Remote.recheck() }
-        if (linkMsg.isNotEmpty()) Text(linkMsg, color = if (linkMsg.startsWith("No link") || linkMsg.startsWith("Failed")) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
-        OutlinedButton(onClick = { scope.launch { linkMsg = "Connecting..."; linkMsg = withContext(Dispatchers.IO) {
-            runCatching { Remote.test(prefs) }.getOrElse { "Failed: ${it.message}" } } } }, enabled = remote) { Text("Test remote link") }
+        var linkBad by remember { mutableStateOf(false) }
+        Text(stringResource(R.string.settings_away_help, prefs.serverUrl), color = Color.Gray, fontSize = 12.sp)
+        ToggleRow(stringResource(R.string.settings_remote), remote) { remote = it; prefs.remoteEnabled = it; Remote.recheck() }
+        if (linkMsg.isNotEmpty()) Text(linkMsg, color = if (linkBad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
+        OutlinedButton(onClick = { scope.launch {
+            linkMsg = ctx.getString(R.string.settings_connecting); linkBad = false
+            val (msg, bad) = withContext(Dispatchers.IO) {
+                runCatching { Remote.test(ctx, prefs) }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
+            linkMsg = msg; linkBad = bad } }, enabled = remote) { Text(stringResource(R.string.settings_test_remote)) }
 
         HorizontalDivider()
         OnDeviceSearchSettings(prefs)
 
         HorizontalDivider()
-        Text("This phone's pairing code", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Paste on the server if you ever need to re-pair (rotating the server's key, a restored server).", color = Color.Gray, fontSize = 12.sp)
+        Text(stringResource(R.string.settings_pairing_code), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_pairing_help), color = Color.Gray, fontSize = 12.sp)
         SelectionContainer { Text(prefs.myPairingCode(), fontFamily = FontFamily.Monospace, fontSize = 9.sp) }
         OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, prefs.myPairingCode()), "Send pairing code")) }) { Text("Share code") }
-        OutlinedButton(onClick = { ThumbCache.clear(ctx); Images.clear(ctx) }) { Text("Clear cached thumbnails / covers / media") }
+            .putExtra(Intent.EXTRA_TEXT, prefs.myPairingCode()), ctx.getString(R.string.settings_send_code))) }) { Text(stringResource(R.string.settings_share_code)) }
+        OutlinedButton(onClick = { ThumbCache.clear(ctx); Images.clear(ctx) }) { Text(stringResource(R.string.settings_clear_cached)) }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -185,58 +191,62 @@ private fun OnDeviceSearchSettings(prefs: Prefs) {
     var charging by remember { mutableStateOf(prefs.embedChargingOnly) }
     var url by remember { mutableStateOf(prefs.embedModelUrl) }
     var msg by remember { mutableStateOf("") }
+    var msgBad by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     val installed = remember(tick) { OnDevice.installed(ctx) }
     // the first size() reads the whole index file: not on the main thread
     val indexed by produceState(0, tick) { value = if (installed) withContext(Dispatchers.IO) { LocalIndex.size(ctx) } else 0 }
-    Text("On-device search", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    Text("Optional. Searches photos by what's in them (\"red car at the beach\") with a small model on the phone, " +
-         "so it works offline: the photos on this phone and the library thumbnails cached here. " +
-         "When the server answers, Photos search asks the server instead (its model, the whole library). " +
-         "Downloads the model once (tens of MB).", color = Color.Gray, fontSize = 12.sp)
-    ToggleRow("Search on this phone when the server can't be reached", on) {
+    Text(stringResource(R.string.ondevice_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.ondevice_help), color = Color.Gray, fontSize = 12.sp)
+    ToggleRow(stringResource(R.string.ondevice_toggle), on) {
         on = it; prefs.onDeviceSearch = it; EmbedWorker.schedule(ctx, prefs)
     }
     if (on) {
-        ToggleRow("Index only while charging", charging) { charging = it; prefs.embedChargingOnly = it; EmbedWorker.schedule(ctx, prefs) }
+        ToggleRow(stringResource(R.string.ondevice_charging_only), charging) { charging = it; prefs.embedChargingOnly = it; EmbedWorker.schedule(ctx, prefs) }
         androidx.compose.material3.OutlinedTextField(url, { url = it; prefs.embedModelUrl = it.trim() },
-            label = { Text("Model (Hugging Face repo URL, MobileCLIP-style ONNX)") }, singleLine = true,
+            label = { Text(stringResource(R.string.ondevice_model_url)) }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
-        Text(if (installed) "Model on the phone (${OnDevice.sizeOnDisk(ctx) / 1048576} MB); $indexed images indexed."
-             else "Model not downloaded yet.", color = Color.LightGray, fontSize = 12.sp)
-        if (msg.isNotEmpty()) Text(msg, color = if (msg.startsWith("Failed")) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
+        Text(if (installed) stringResource(R.string.ondevice_installed, OnDevice.sizeOnDisk(ctx) / 1048576, indexed)
+             else stringResource(R.string.ondevice_not_installed), color = Color.LightGray, fontSize = 12.sp)
+        if (msg.isNotEmpty()) Text(msg, color = if (msgBad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!installed) Button(onClick = {
                 busy = true
                 scope.launch {
-                    msg = withContext(Dispatchers.IO) {
+                    msgBad = false
+                    val (m, bad) = withContext(Dispatchers.IO) {
                         runCatching {
-                            OnDevice.download(ctx, prefs.embedModelUrl) { f, n -> msg = "Downloading $f: ${n / 1048576} MB" }
-                            "Downloaded. Indexing runs in the background."
-                        }.getOrElse { "Failed: ${it.message}" }
+                            OnDevice.download(ctx, prefs.embedModelUrl) { f, n -> msg = ctx.getString(R.string.ondevice_downloading, f, n / 1048576) }
+                            ctx.getString(R.string.ondevice_downloaded) to false
+                        }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true }
                     }
+                    msg = m; msgBad = bad
                     busy = false; tick++
                     if (OnDevice.installed(ctx)) EmbedWorker.runNow(ctx)
                 }
-            }, enabled = !busy) { Text("Download model") }
+            }, enabled = !busy) { Text(stringResource(R.string.ondevice_download)) }
             else OutlinedButton(onClick = {
                 busy = true
                 scope.launch {
-                    msg = withContext(Dispatchers.IO) {
-                        runCatching { "Indexed ${LocalIndex.update(ctx) { d, t -> msg = "Indexing $d / $t" }} new images." }
-                            .getOrElse { "Failed: ${it.message}" }
+                    msgBad = false
+                    val (m, bad) = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val n = LocalIndex.update(ctx) { d, t -> msg = ctx.getString(R.string.ondevice_indexing, d, t) }
+                            ctx.resources.getQuantityString(R.plurals.ondevice_indexed, n, n) to false
+                        }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true }
                     }
+                    msg = m; msgBad = bad
                     busy = false; tick++
                 }
-            }, enabled = !busy) { Text("Index now") }
+            }, enabled = !busy) { Text(stringResource(R.string.ondevice_index_now)) }
             if (installed) OutlinedButton(onClick = {
                 busy = true
                 scope.launch {
                     withContext(Dispatchers.IO) { OnDevice.delete(ctx) }
-                    msg = "Model and index deleted."; busy = false; tick++
+                    msg = ctx.getString(R.string.ondevice_deleted); msgBad = false; busy = false; tick++
                 }
-            }, enabled = !busy) { Text("Delete model") }
+            }, enabled = !busy) { Text(stringResource(R.string.ondevice_delete)) }
         }
     }
 }
@@ -256,26 +266,26 @@ private fun MediaSettings(prefs: Prefs) {
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(tick) {
         usage = withContext(Dispatchers.IO) {
-            try { "Streaming cache ${formatBytes(MediaCache.lruBytes(ctx))} | downloads ${formatBytes(MediaCache.offlineBytes(ctx))}" }
+            try { ctx.getString(R.string.media_usage, formatBytes(MediaCache.lruBytes(ctx)), formatBytes(MediaCache.offlineBytes(ctx))) }
             catch (e: Exception) { "" }
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Music & video", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Read ahead: music ${audioMin.toInt()} min", fontSize = 14.sp)
+        Text(stringResource(R.string.media_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.media_ahead_music, audioMin.toInt()), fontSize = 14.sp)
         Slider(value = audioMin, onValueChange = { audioMin = it }, valueRange = 0f..120f, steps = 23,
             onValueChangeFinished = { prefs.audioAheadMin = audioMin.toInt() })
-        Text("Read ahead: video ${videoMin.toInt()} min", fontSize = 14.sp)
+        Text(stringResource(R.string.media_ahead_video, videoMin.toInt()), fontSize = 14.sp)
         Slider(value = videoMin, onValueChange = { videoMin = it }, valueRange = 0f..60f, steps = 11,
             onValueChangeFinished = { prefs.videoAheadMin = videoMin.toInt() })
-        Text("The queue (music) or the rest of the video is fetched ahead into the cache, so playback rides out " +
-            "gaps in the connection.", color = Color.Gray, fontSize = 12.sp)
-        Text("Cache size (applies after restarting the app)", fontSize = 14.sp)
-        ChipRow(listOf(256, 512, 1024, 2048, 4096).map { it.toString() to (if (it >= 1024) "${it / 1024} GB" else "$it MB") },
+        Text(stringResource(R.string.media_ahead_help), color = Color.Gray, fontSize = 12.sp)
+        Text(stringResource(R.string.media_cache_size), fontSize = 14.sp)
+        val gb = stringResource(R.string.unit_gb); val mb = stringResource(R.string.unit_mb)
+        ChipRow(listOf(256, 512, 1024, 2048, 4096).map { it.toString() to (if (it >= 1024) gb.format(it / 1024) else mb.format(it)) },
             cacheMb.toString()) { v -> val n = v.toIntOrNull() ?: 1024; cacheMb = n; prefs.cacheMb = n }
-        ToggleRow("Stream over mobile data", cellStream) { cellStream = it; prefs.cellularStreaming = it }
-        ToggleRow("Read ahead over mobile data", cellPrefetch) { cellPrefetch = it; prefs.cellularPrefetch = it }
-        ToggleRow("Downloads only on Wi-Fi", dlWifi) { dlWifi = it; prefs.downloadsWifiOnly = it; Downloads.start(ctx, replace = true) }
+        ToggleRow(stringResource(R.string.media_stream_cellular), cellStream) { cellStream = it; prefs.cellularStreaming = it }
+        ToggleRow(stringResource(R.string.media_ahead_cellular), cellPrefetch) { cellPrefetch = it; prefs.cellularPrefetch = it }
+        ToggleRow(stringResource(R.string.media_downloads_wifi), dlWifi) { dlWifi = it; prefs.downloadsWifiOnly = it; Downloads.start(ctx, replace = true) }
         if (usage.isNotEmpty()) Text(usage, color = Color.LightGray, fontSize = 12.sp)
         OutlinedButton(onClick = {
             scope.launch {
@@ -283,6 +293,6 @@ private fun MediaSettings(prefs: Prefs) {
                 Images.clear(ctx)
                 tick++
             }
-        }) { Text("Clear cache (downloads stay)") }
+        }) { Text(stringResource(R.string.media_clear_cache)) }
     }
 }
