@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "MusicBrainz (music)",
+    "description": "Track metadata from musicbrainz.org: title, artist, album, year, track/disc number, genre tags."
+  }
+}

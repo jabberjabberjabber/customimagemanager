@@ -36,8 +36,8 @@ MANIFEST = {
     "id":          "webcomic",
     "name":        "Webcomics",
     "version":     "1.0.0",
-    "description": "Follow webcomics (webtoons, full-page comics, newspaper-style strips) and keep them "
-                   "downloaded as .cbz comics or .epub books that grow as new pages come out.",
+    "description": "Follow webcomics and keep them downloaded as .cbz or .epub that grow with new "
+                   "pages.",
     "core":        False,
     "requires":    ["fetch", "books", "comics"],
     "pip":         ["requests", "beautifulsoup4:bs4"],

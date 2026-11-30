@@ -1,0 +1,28 @@
+{
+  "module": {
+    "name": "Image Embeddings",
+    "description": "Whole-image embeddings, clustering, concept maps, and semantic search. Adds the Review tab."
+  },
+  "fields": {
+    "semantic_relative_cutoff": {
+      "label": "Semantic search: keep hits within this fraction of the best",
+      "help": "0 = no cutoff."
+    },
+    "semantic_min_score": {
+      "label": "Semantic search: absolute minimum score",
+      "help": "Extra floor on the raw cosine score. Model-specific; 0 = off."
+    },
+    "semantic_negative_weight": {
+      "label": "Semantic search: weight of -negative terms",
+      "help": "'sem:man -woman' subtracts this x the similarity to 'woman'."
+    },
+    "semantic_filter_threshold": {
+      "label": "about: filter: minimum similarity",
+      "help": "0 = automatic."
+    },
+    "semantic_filter_top": {
+      "label": "about: filter: keep at most N files",
+      "help": "Cap on how many files about: keeps (the best scoring ones); 0 = no cap."
+    }
+  }
+}

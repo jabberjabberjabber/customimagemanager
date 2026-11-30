@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "EmbeddingGemma 2",
+    "description": "google/embeddinggemma-2: text, image and audio embeddings in one space (740M, 768-d, MRL). No remote code."
+  }
+}

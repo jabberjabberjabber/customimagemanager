@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Open Library (books)",
+    "description": "Book metadata from openlibrary.org: title, authors, ISBN, publisher, subjects, description, cover."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "module": {
+    "name": "Shared links",
+    "description": "Public links to an album or a set of files, with optional password, expiry, download / upload / metadata switches and a QR code."
+  },
+  "fields": {
+    "shared_links_base": {
+      "label": "Shared link base URL",
+      "help": "Blank = this page's address."
+    }
+  },
+  "tabs": {
+    "sharing": "Account & sharing"
+  }
+}

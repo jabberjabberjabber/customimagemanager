@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "Discogs (music)",
+    "description": "Release metadata from discogs.com: album, artist, year, genre, label. Needs a Discogs personal access token."
+  },
+  "fields": {
+    "metasrc_discogs_token": {
+      "label": "Discogs personal access token"
+    }
+  }
+}

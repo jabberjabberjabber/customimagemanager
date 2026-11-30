@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Version & updates",
+    "description": "Shows the installed version and changelog, publishes the `about` service and checks GitHub for a newer release."
+  },
+  "fields": {
+    "version_check_enabled": {
+      "label": "Check for updates",
+      "help": "Ask GitHub for a newer release in the background."
+    },
+    "version_check_hours": {
+      "label": "Check every (hours)"
+    },
+    "version_repo": {
+      "label": "GitHub repository",
+      "help": "owner/name of the repository to check."
+    }
+  }
+}

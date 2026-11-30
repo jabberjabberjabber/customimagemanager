@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Pipeline graph editor",
+    "description": "Node-based (ComfyUI-style) visual editor for the Smart Tag pipeline, on the vendored Drawflow library."
+  }
+}

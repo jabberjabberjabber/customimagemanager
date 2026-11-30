@@ -124,14 +124,10 @@ def register(host, tab, deep):
         host.add_config_key(key, default=dflt, validate=_bool, tab=TAB)
     host.add_settings_field(key="corrupt_strip_audio", label="Turn audio-only videos into audio files",
                             kind="toggle", pane=TAB,
-                            help="A video file with no video in it (a song saved as a music video) has its "
-                                 "audio copied out as is (.m4a / .mp3 / .opus / ...) with its tags and cover, "
-                                 "and the audio file replaces it, keeping its tags, albums and history.")
+                            help="Keeps tags, albums and history.")
     host.add_settings_field(key="corrupt_meta_check", label="Check size metadata against the pixels",
                             kind="toggle", pane=TAB,
-                            help="EXIF / XMP width and height tags (not the thumbnail's) that disagree with "
-                                 "the real image are listed in Review -> Wrong metadata, where they can be "
-                                 "fixed. A library row whose stored size is wrong (e.g. 0x0) is re-indexed.")
+                            help="Mismatches show in Review -> Wrong metadata.")
 
     def cfg(key):
         """! @brief A setting as bool, default when unset."""

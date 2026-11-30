@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Library pipeline (automatic albums)",
+    "description": "Groups trips, events, places and people, names them with the LLM, and creates albums, tags and folders from them."
+  },
+  "fields": {
+    "library_pipeline_auto": {
+      "label": "Run automatically",
+      "help": "Re-plans the library on the interval while the server is idle."
+    },
+    "library_pipeline_interval_h": {
+      "label": "Every (hours)"
+    },
+    "library_pipeline_allow_moves": {
+      "label": "Allow moving files into folders",
+      "help": "Off: 'Move into folders' entries are planned but never applied."
+    }
+  }
+}

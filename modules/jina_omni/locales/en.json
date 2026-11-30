@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Jina omni embeddings",
+    "description": "jina-embeddings-v5-omni: one model for image, text and audio embeddings in one space (small / base)."
+  }
+}

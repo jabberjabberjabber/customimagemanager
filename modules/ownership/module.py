@@ -78,11 +78,8 @@ MANIFEST = {
     "id":          "ownership",
     "name":        "Ownership & sharing",
     "version":     "2.0.0",
-    "description": "Public library with optional personal (users/<name>/) folders, "
-                   "partner sharing, private / public / shared albums, file owners, "
-                   "NFSv4 / NTFS-style ACLs on folders and files (Owner tab), a "
-                   "permission audit log; profile pictures and change-password in "
-                   "Settings -> Account & sharing.",
+    "description": "Personal folders, sharing, album privacy, file owners, folder and file ACLs, "
+                   "and a permission audit log.",
     "core":        False,
     "requires":    ["auth"],
     "pip":         [],

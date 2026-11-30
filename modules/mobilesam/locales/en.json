@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "MobileSAM",
+    "description": "Lightweight distilled SAM: box-promptable masks and segment-everything on CPU-class hardware."
+  }
+}

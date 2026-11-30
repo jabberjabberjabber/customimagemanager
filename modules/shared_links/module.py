@@ -297,8 +297,7 @@ def register(host):
     host.add_config_key("shared_links_secret", default="")
     host.add_settings_field(key="shared_links_base", label="Shared link base URL", kind="text",
                             pane="module",
-                            help="Blank uses this page's address. Set it when visitors reach the "
-                                 "server by another name (https://photos.example.com).")
+                            help="Blank = this page's address.")
     # Shared with ownership: one "Account & sharing" tab, a section per module.
     host.add_settings_tab("sharing", "Account & sharing", icon="🔗", group="you")
 

@@ -34,8 +34,7 @@ MANIFEST = {
     "id":          "movies",
     "name":        "Movies",
     "version":     "1.0.0",
-    "description": "Movie library: the movies section laid out Title (Year)/Title (Year).mkv "
-                   "with posters, fanart, .nfo metadata and subtitles; Movies tab.",
+    "description": "Movie library with posters, fanart, .nfo metadata and subtitles; Movies tab.",
     "core":        False,
     "requires":    [],
     "pip":         [],

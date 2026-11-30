@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Notifications",
+    "description": "In-app notifications with a bell in the header; other modules post comments, shared-link uploads and storage alerts to it."
+  },
+  "fields": {
+    "notifications_keep_days": {
+      "label": "Keep read notifications (days)",
+      "help": "Read items and broadcasts older than this are deleted daily."
+    },
+    "notifications_poll_seconds": {
+      "label": "Check for new every (seconds)"
+    },
+    "notifications_dedupe_minutes": {
+      "label": "Suppress repeats for (minutes)",
+      "help": "0 = never."
+    }
+  }
+}

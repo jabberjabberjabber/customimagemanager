@@ -15,6 +15,17 @@ let currentTags=[];
 let PAGE=200;
 let _brandClearLogo = false;
 
+// -- Translations --------------------------------------------------------------
+// window.CIM_I18N holds the page language's strings (locales/<lang>.json, and each
+// module's under "<module id>."), English where a translation has none.
+/** @brief The text for `key` with {name} replaced from `params`; `fallback` (else the key)
+ *  when no catalog has it. */
+function _t(key, params, fallback){
+  const s = (window.CIM_I18N || {})[key];
+  if (s == null) return fallback != null ? fallback : key;
+  return params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s;
+}
+
 // -- Canvas overlay hooks -----------------------------------------------------
 // Modules register a draw function here to paint on top of the image canvas
 // (e.g. the pose module's skeleton). The core render loop (viewer.js, editor.js

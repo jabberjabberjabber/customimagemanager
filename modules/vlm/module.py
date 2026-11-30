@@ -85,9 +85,7 @@ def register(host):
                         validate=lambda v: max(1, min(32, int(v or 1))))
     host.add_settings_field(key="oai_concurrency", label="Parallel background requests",
                             kind="number", pane="module",
-                            help="Max requests in flight to the endpoint at once, from every "
-                                 "capability, bulk run and pipeline fan-out together. Set it to the "
-                                 "server's parallel slots (llama-server -np N) so they are batched.")
+                            help="Match the server's parallel slots (llama-server -np N).")
     # Confirming model: the main model answers, this one checks (OK or a fix).
     host.add_config_key("oai_verify_mode", default="off",
                         validate=lambda v: v if v in client.VERIFY_MODES else "off")
@@ -102,9 +100,7 @@ def register(host):
                             kind="select", pane="module",
                             options=[{"value": "off", "label": "Off"},
                                      {"value": "flagged", "label": "Only flagged answers (malformed, cut off, unsure)"},
-                                     {"value": "always", "label": "Every answer"}],
-                            help="The chat model answers first; the confirming model sees the same image, "
-                                 "the question and that answer, and replies OK or a correction.")
+                                     {"value": "always", "label": "Every answer"}])
     host.add_settings_field(key="oai_verify_endpoint", label="Confirming endpoint", kind="text",
                             pane="module", help="Blank = the endpoint above (another model on the same server).")
     host.add_settings_field(key="oai_verify_key", label="Confirming API key", kind="text", pane="module",

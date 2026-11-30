@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Duplicate detection",
+    "description": "Naive duplicate detection (sha256 + perceptual hash) and a pair-scorer registry that heuristic/CNN modules refine. Owns the dedup panel."
+  }
+}

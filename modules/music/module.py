@@ -1007,8 +1007,7 @@ def register(host):
                             help="Comma-separated. Matched against title / album / genre / tags / comment.")
     host.add_settings_field(key="music_radio_seasonal_cutoff", label="Radio: semantic seasonal cutoff",
                             kind="number", pane="module",
-                            help="0 = off. With a text-capable audio model, tracks whose similarity to any "
-                                 "seasonal term is above this are left out too (model-specific; try 0.3).")
+                            help="0 = off (try 0.3).")
     host.add_settings_field(key="music_radio_min_stars", label="Radio: never play tracks rated below",
                             kind="number", pane="module", help="0 = play everything (unrated tracks always play).")
     host.add_table("""

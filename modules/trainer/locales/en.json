@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Trainer",
+    "description": "Build image sets, edit boxes, validate, and train YOLO / Mayaku models locally or on a remote worker."
+  }
+}

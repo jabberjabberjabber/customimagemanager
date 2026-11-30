@@ -32,9 +32,8 @@ MANIFEST = {
     "id":          "faces",
     "name":        "Faces (detect, identify, shape)",
     "version":     "1.0.0",
-    "description": "Face detection (SCRFD / YuNet / YOLO-face), cheetah people, ArcFace identity "
-                   "embeddings and gender / age via insightface, 3D face shape and the "
-                   "drawn-face filter.",
+    "description": "Face detection, identity embeddings, gender / age, 3D face shape and the drawn-"
+                   "face filter.",
     "core":        False,
     "requires":    [],
     "pip":         ["insightface"],  # recognition is insightface; YOLO face detectors need ultralytics
@@ -128,8 +127,7 @@ def register(host):
                             options=[{"value": "auto", "label": "Auto (torch on AMD / ROCm, else onnxruntime)"},
                                      {"value": "onnx", "label": "onnxruntime (the app's providers: MIGraphX / CUDA / CPU)"},
                                      {"value": "torch", "label": "torch (needs onnx2torch; the app's torch device)"}],
-                            help="insightface's own runner allows only CPU and CUDA; this one runs "
-                                 "the same models on whatever the app runs on.")
+                            help="Use the app's runtime instead of insightface's (CPU / CUDA only).")
 
     def _cheetah_faces(img):
         """! @brief Faces for cheetah's face-body binding when no face list is handed in:

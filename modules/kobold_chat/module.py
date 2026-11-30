@@ -43,8 +43,8 @@ MANIFEST = {
     "id":          "kobold_chat",
     "name":        "Library chat (KoboldCpp)",
     "version":     "1.0.0",
-    "description": "Chat with the library at /chat (llama.cpp UI) and /chatk (KoboldAI Lite): the "
-                   "model searches, views and reads the user's files with tools; edits need approval.",
+    "description": "Chat with the library at /chat and /chatk; the model can search, view and read "
+                   "files. Edits need approval.",
     "core":        False,
     "requires":    ["kobold"],
     "pip":         [],

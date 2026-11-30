@@ -23,8 +23,8 @@ MANIFEST = {
     "id":          "panorama",
     "name":        "Panorama (360 viewer)",
     "version":     "1.0.0",
-    "description": "360 / equirectangular viewer for photo spheres and 360 video; detects "
-                   "GPano (pictures) and Spherical Video metadata (videos) and badges the tiles.",
+    "description": "360 viewer for photo spheres and 360 video; detects GPano and Spherical Video "
+                   "metadata.",
     "core":        False,
     "requires":    ["metadata"],
     "pip":         [],
@@ -119,9 +119,7 @@ def register(host):
     host.add_config_key("pano_auto_detect", default=False, validate=lambda v: bool(v))
     host.add_config_key("pano_auto_open", default=False, validate=lambda v: bool(v))
     host.add_settings_field(key="pano_auto_detect", label="Also treat exact 2:1 pictures without GPano as spheres",
-                            kind="toggle", pane="module",
-                            help="Off: only the standards count (GPano XMP on pictures, Spherical Video "
-                                 "metadata on videos). On: a picture at exactly 2:1 is shown on a sphere too.")
+                            kind="toggle", pane="module")
     host.add_settings_field(key="pano_auto_open", label="Open panoramas in the 360 viewer automatically",
                             kind="toggle", pane="module")
 

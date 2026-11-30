@@ -67,8 +67,7 @@ def register(host):
     host.add_config_key("semantic_negative_weight", default=0.7, validate=_clamp(0.0, 2.0, 0.7))
     host.add_settings_field(key="semantic_relative_cutoff", label="Semantic search: keep hits within this fraction of the best",
                             kind="number", pane="module",
-                            help="0.75 keeps everything scoring at least 75% of the top hit. Lower = more, "
-                                 "looser results; 0 = no cutoff (ranked list of everything).")
+                            help="0 = no cutoff.")
     host.add_settings_field(key="semantic_min_score", label="Semantic search: absolute minimum score",
                             kind="number", pane="module",
                             help="Extra floor on the raw cosine score. Model-specific; 0 = off.")
@@ -80,9 +79,7 @@ def register(host):
                         validate=lambda v: max(0, int(float(v if v not in (None, "") else 0))))
     host.add_settings_field(key="semantic_filter_threshold", label="about: filter: minimum similarity",
                             kind="number", pane="module",
-                            help="The about:<text> token keeps files scoring at least this (raw cosine). "
-                                 "0 = auto per query: within the relative cutoff of the best hit and at "
-                                 "least one standard deviation above the library's mean score.")
+                            help="0 = automatic.")
     host.add_settings_field(key="semantic_filter_top", label="about: filter: keep at most N files",
                             kind="number", pane="module",
                             help="Cap on how many files about: keeps (the best scoring ones); 0 = no cap.")

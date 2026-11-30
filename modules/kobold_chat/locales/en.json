@@ -1,0 +1,15 @@
+{
+  "module": {
+    "name": "Library chat (KoboldCpp)",
+    "description": "Chat with the library at /chat and /chatk; the model can search, view and read files. Edits need approval."
+  },
+  "fields": {
+    "kobold_chat_rounds": {
+      "label": "Tool rounds per message",
+      "help": "1-20."
+    },
+    "kobold_chat_prompt": {
+      "label": "Extra instructions"
+    }
+  }
+}

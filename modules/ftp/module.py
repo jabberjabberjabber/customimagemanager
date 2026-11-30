@@ -34,8 +34,8 @@ MANIFEST = {
     "id":          "ftp",
     "name":        "FTP server",
     "version":     "1.0.0",
-    "description": "Browse, download and upload the library over FTP / FTPS with the app's accounts "
-                   "(cameras and scanners that upload over FTP included).",
+    "description": "Browse, download and upload the library over FTP / FTPS with the app's "
+                   "accounts.",
     "core":        False,
     "requires":    ["auth"],
     "pip":         ["pyftpdlib"],

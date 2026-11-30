@@ -46,9 +46,8 @@ MANIFEST = {
     "id":          "library_pipeline",
     "name":        "Library pipeline (automatic albums)",
     "version":     "1.0.0",
-    "description": "Organises the whole library: groups trips, events, places, people and look-alikes, "
-                   "lets the LLM judge and name them, and creates albums, tags, folders and per-photo "
-                   "pipeline runs that know the group - previewed, or automatic on a schedule.",
+    "description": "Groups trips, events, places and people, names them with the LLM, and creates "
+                   "albums, tags and folders from them.",
     "core":        False,
     "requires":    ["pipeline"],
     "pip":         [],

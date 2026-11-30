@@ -1,0 +1,23 @@
+{
+  "module": {
+    "name": "Reorganize (storage template)",
+    "description": "Move files to a unified path built from a template (date, album, people, camera, artist...) with preview, batches and undo."
+  },
+  "fields": {
+    "reorganize_skip_folders": {
+      "label": "Never touch these top-level folders",
+      "help": "Comma separated. Dot folders (.trash, .archive) are always skipped."
+    },
+    "reorganize_dry_run_default": {
+      "label": "Dry run by default"
+    },
+    "reorganize_keep_owner_tree": {
+      "label": "Keep personal files in users/<name>/",
+      "help": "A file of a personal tree stays in it even if the template drops the prefix."
+    },
+    "reorganize_date_fallback_mtime": {
+      "label": "Use the file date when nothing was taken",
+      "help": "Off: {year} {month} {day} {date} stay empty without a taken date."
+    }
+  }
+}

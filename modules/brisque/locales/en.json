@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "BRISQUE (legacy IQA)",
+    "description": "CPU-only no-reference image-quality metric (opencv-contrib BRISQUE). No torch. The lightweight default quality model."
+  }
+}

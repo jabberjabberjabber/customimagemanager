@@ -76,10 +76,7 @@ def register(host):
     media_dir = host.media_dir
     host.add_config_key("public_library_arrange", default=True, validate=bool)
     host.add_settings_field(key="public_library_arrange", label="Arrange public libraries for Plex / Jellyfin",
-                            kind="toggle", pane="media", section="libraries",
-                            help="Files moved into the public movies, tv, music or books folder are renamed "
-                                 "into the layout Plex and Jellyfin read (Title (Year)/..., Show/Season 01/..., "
-                                 "Artist/Album/..., Author/Title/...), with their subtitles, art and lyrics.")
+                            kind="toggle", pane="media", section="libraries")
     roles = set(getattr(core.features, "ROLE_LEVELS", {}) or {}) | {"viewer", "uploader", "custom"}
     host.register_feature(FEATURE, "Publish to the public libraries", section="library",
                           section_label="Library", default="block",

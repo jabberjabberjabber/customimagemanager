@@ -1,0 +1,20 @@
+{
+  "module": {
+    "name": "Stacks",
+    "description": "Stacks raws with their JPEGs and burst shots into one tile; merge and split stacks."
+  },
+  "fields": {
+    "stacks_burst": {
+      "label": "Stack burst shots",
+      "help": "Needs Dedup."
+    },
+    "stacks_burst_drift": {
+      "label": "Burst max drift (seconds)",
+      "help": "Largest gap between two consecutive shots of one burst."
+    },
+    "stacks_burst_similarity": {
+      "label": "Burst min similarity (%)",
+      "help": "Shots less similar than this to the dedup reference stay out of the burst."
+    }
+  }
+}

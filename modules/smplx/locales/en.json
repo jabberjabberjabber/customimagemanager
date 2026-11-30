@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "SMPL-X body model",
+    "description": "Shape parameters -> neutral-pose body mesh via SMPL-X."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Metadata editor: location, dates, rotate, crop",
+    "description": "Edit GPS and dates (one file or many), rotate losslessly and crop non-destructively."
+  }
+}

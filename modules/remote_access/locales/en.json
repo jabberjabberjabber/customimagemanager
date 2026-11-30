@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Remote access",
+    "description": "Reach this server from paired phones anywhere, without port forwarding. End-to-end encrypted."
+  }
+}

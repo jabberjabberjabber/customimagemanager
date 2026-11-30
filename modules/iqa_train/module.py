@@ -36,8 +36,7 @@ def register(host):
     host.add_config_key("iqa_train_datasets", default="", validate=lambda v: str(v or ""))
     host.add_settings_field(key="iqa_train_datasets", label="Datasets (one per line: folder labels_file)",
                             kind="textarea", pane="module",
-                            help="Folder of images plus its labels file (AVA.txt or a name,score CSV). "
-                                 "Labels file optional when the folder holds labels.csv or AVA.txt.")
+                            help="Labels: AVA.txt or a name,score CSV.")
 
     svc = lambda: host.get_service("personal_iqa")
 

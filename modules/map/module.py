@@ -155,14 +155,10 @@ def register(host):
     host.add_settings_field(key="map_max_zoom", label="Max zoom", kind="number", pane="map")
     host.add_settings_field(key="map_write_places", label="Write place names into files", kind="toggle",
                             pane="map",
-                            help="Fill photoshop:City / State / Country and Iptc4xmpCore:CountryCode "
-                                 "from GPS when the file leaves them empty. Values already in a "
-                                 "file are never overwritten.")
+                            help="Only empty fields.")
     host.add_settings_field(key="map_approx_places", label="Place files without GPS from their city",
                             kind="toggle", pane="map",
-                            help="A file whose City (and State / Country) is filled in but that has no "
-                                 "GPS gets an approximate marker from the offline city table. Only "
-                                 "unambiguous matches; nothing is written into the file.")
+                            help="Nothing is written to the file.")
     host.add_settings_field(key="map_location_aliases", label="location: aliases", kind="rows", pane="map",
                             columns=[{"key": "alias", "label": "Alias", "placeholder": "NYC"},
                                      {"key": "expansion", "label": "Means", "placeholder": "New York City"}],

@@ -16,6 +16,7 @@ modules/
   my_module/
     module.py         # required: MANIFEST + register(host)   (or __init__.py)
     static/           # optional: JS/CSS served at /modules/<id>/static/<file>
+    locales/en.json   # your strings; other languages beside it (de.json, ...)
     templates/        # optional: Jinja partials (panes, modals) on the search path
 ```
 
@@ -758,6 +759,34 @@ A theme is presentation. It may hide controls a user is allowed to use; it must 
 - never call an endpoint on the user's behalf that the visible UI would not have offered.
 
 The core re-runs `CIMFeatures.apply(document)` after every theme switch, picking a theme requires `theme.choose`, and an id no module registered is refused.
+
+## Translations
+
+The app's strings live in `locales/<lang>.json`; a module's live in
+`modules/<id>/locales/<lang>.json` and are read under `<id>.`, so `"module.name"`
+in `faces/locales/en.json` is `faces.module.name`. Keys nest or use dots; English
+fills in any key a language leaves out. `{name}` is replaced by a parameter.
+
+```json
+{ "module": { "name": "My Module", "description": "One line." },
+  "fields": { "my_key": { "label": "Label", "help": "One short sentence." } },
+  "user_fields": { "my_pref": { "label": "Label" } },
+  "tabs": { "my_tab": "My tab" },
+  "greeting": "Hello {name}" }
+```
+
+- `module.name` / `module.description` replace the MANIFEST's in Settings > Modules.
+- `fields.<key>` and `user_fields.<key>` (`label`, `help`, `columns.<col>`,
+  `options.<value>`) replace what `add_settings_field` / `add_user_setting` passed;
+  `tabs.<id>` replaces an `add_settings_tab` label. The literals in code stay as the
+  fallback, so keep them in step with `en.json`.
+- JS: `_t("my_module.greeting", {name})`. Templates: `{{ t("my_module.greeting", name=n) }}`.
+  Python: `host.core.t("my_module.greeting", name=n)` (the request's language).
+- A new language is one file per catalog: copy `en.json` to `<lang>.json`, set
+  `"_language"` in `locales/<lang>.json` to its display name, translate. It shows up in
+  Settings > User settings > Language.
+
+Write UI text short: say what the setting does, not how it works inside.
 
 ## Enable / disable
 

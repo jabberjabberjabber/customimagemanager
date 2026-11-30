@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Hello (example)",
+    "description": "Reference plugin. Adds /api/hello, a Modules-demo settings tab, and a front-end asset. Safe to disable or delete."
+  },
+  "tabs": {
+    "example_hello": "Hello"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "SAM 2 (Segment Anything 2 / 2.1)",
+    "description": "Box-promptable masks and segment-everything; text prompts route through the vision LLM for seed boxes."
+  }
+}

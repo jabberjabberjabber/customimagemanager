@@ -37,9 +37,8 @@ MANIFEST = {
     "id":          "clap_embed",
     "name":        "CLAP audio embeddings",
     "version":     "1.0.0",
-    "description": "Audio embeddings with a joint text space: LAION CLAP (music / "
-                   "music+speech / general) and Microsoft CLAP (2023 / 2022). "
-                   "Enables text search and similar-track search over music.",
+    "description": "CLAP audio embeddings (LAION, Microsoft) for text and similar-track search over"
+                   " music.",
     "core":        False,
     "requires":    [],
     "pip":         ["torch", "librosa", "transformers"],

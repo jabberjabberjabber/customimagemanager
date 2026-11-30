@@ -1,0 +1,24 @@
+{
+  "module": {
+    "name": "Slideshow",
+    "description": "Automatic full-screen slideshow over the gallery, a search or a selection; per-user interval, shuffle, loop and transition."
+  },
+  "user_fields": {
+    "slideshow_interval": {
+      "label": "Slideshow: seconds per picture",
+      "help": "How long a still picture stays on screen."
+    },
+    "slideshow_shuffle": {
+      "label": "Slideshow: shuffle"
+    },
+    "slideshow_loop": {
+      "label": "Slideshow: loop at the end"
+    },
+    "slideshow_transition": {
+      "label": "Slideshow: transition"
+    },
+    "slideshow_videos": {
+      "label": "Slideshow: videos"
+    }
+  }
+}

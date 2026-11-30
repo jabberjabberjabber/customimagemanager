@@ -1,0 +1,23 @@
+{
+  "module": {
+    "name": "Faces (detect, identify, shape)",
+    "description": "Face detection, identity embeddings, gender / age, 3D face shape and the drawn-face filter."
+  },
+  "fields": {
+    "face_reject_drawn": {
+      "label": "Reject drawn/cartoon faces",
+      "help": "Illustrated faces never cluster to a stable identity."
+    },
+    "face_drawn_thresh": {
+      "label": "Drawn-face threshold (0-1)"
+    },
+    "cheetah_pack": {
+      "label": "Cheetah package (insightface 2.x people)",
+      "help": "Person detector + body ReID behind the cheetah providers and the person pipeline's cheetah backend."
+    },
+    "cheetah_runtime": {
+      "label": "Cheetah runtime",
+      "help": "Use the app's runtime instead of insightface's (CPU / CUDA only)."
+    }
+  }
+}

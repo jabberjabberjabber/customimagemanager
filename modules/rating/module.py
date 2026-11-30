@@ -34,9 +34,8 @@ MANIFEST = {
     "id":          "rating",
     "name":        "Rating & quality",
     "version":     "1.0.0",
-    "description": "Star ratings and image-quality (IQA) scoring: the star "
-                   "control, per-image and bulk rating, and the 'rate library' "
-                   "scan. Uses the selected IQA model provider.",
+    "description": "Star ratings and image-quality scoring, per image, in bulk, or over the whole "
+                   "library.",
     "core":        False,
     "requires":    [],          # soft-needs an 'iqa' provider; degrades if none
     "pip":         [],

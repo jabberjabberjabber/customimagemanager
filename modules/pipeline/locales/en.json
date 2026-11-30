@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Smart Tag pipeline",
+    "description": "The AI decision tree: tags, description, boxes and flags per image, in the editor, in bulk, and as the auto-tag background worker."
+  },
+  "fields": {
+    "autotag_enabled": {
+      "label": "Auto-tag new images in the background",
+      "help": "Adds unconfirmed boxes from the personal (trained) box model as the library is scanned."
+    },
+    "panel_model": {
+      "label": "Comic panel detector (.pt)",
+      "help": "Optional OBB/box weights for the pipeline's panel node."
+    }
+  },
+  "tabs": {
+    "pipeline": "Pipeline"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Rating & quality",
+    "description": "Star ratings and image-quality scoring, per image, in bulk, or over the whole library."
+  }
+}

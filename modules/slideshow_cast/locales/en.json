@@ -1,0 +1,16 @@
+{
+  "module": {
+    "name": "Slideshow: cast to another screen",
+    "description": "Play the slideshow on another screen: cast, a second window, or a link / QR code."
+  },
+  "fields": {
+    "cast_session_hours": {
+      "label": "Cast session lifetime (hours)",
+      "help": "A receiver link stops working this long after the show was last driven."
+    },
+    "cast_public_base": {
+      "label": "Receiver link base URL",
+      "help": "Blank = this page's address."
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "module": {
+    "name": "Map",
+    "description": "World map of geotagged photos and videos, offline place names, plus gps:/near:/bbox:/location: search."
+  },
+  "tabs": {
+    "map": "Map"
+  },
+  "fields": {
+    "map_tile_url": {
+      "label": "Tile URL ({z}/{x}/{y})",
+      "help": "Any XYZ raster tile server. Default is OpenStreetMap."
+    },
+    "map_tile_attribution": {
+      "label": "Tile attribution (HTML)"
+    },
+    "map_max_zoom": {
+      "label": "Max zoom"
+    },
+    "map_write_places": {
+      "label": "Write place names into files",
+      "help": "Only empty fields."
+    },
+    "map_approx_places": {
+      "label": "Place files without GPS from their city",
+      "help": "Nothing is written to the file."
+    },
+    "map_location_aliases": {
+      "label": "location: aliases",
+      "help": "location:<alias> searches for what it means: a place name, a country code (UK -> GB) or a country name."
+    }
+  }
+}

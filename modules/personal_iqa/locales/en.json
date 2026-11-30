@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Personal IQA (learned taste)",
+    "description": "Quality scorer trained on your star ratings. Needs torch."
+  },
+  "tabs": {
+    "personal_iqa": "Personal IQA"
+  },
+  "fields": {
+    "personal_iqa_required": {
+      "label": "Required data per training image",
+      "help": "Comma list: embed, iqa, face, pose, tags, detect, segment, depth."
+    },
+    "personal_iqa_sizes": {
+      "label": "Personal IQA size table",
+      "help": "One per line: name width depth (width a multiple of 8)."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "ViTPose++",
+    "description": "ViTPose++ (plain ViT top-down pose): 17-pt body via transformers, 133-pt whole-body via easy_ViTPose ONNX. Sizes s/b/l/h."
+  }
+}

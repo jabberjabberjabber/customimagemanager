@@ -1,0 +1,10 @@
+{
+  "module": {
+    "name": "Ownership & sharing",
+    "description": "Personal folders, sharing, album privacy, file owners, folder and file ACLs, and a permission audit log."
+  },
+  "tabs": {
+    "permissions": "Permissions & audit",
+    "sharing": "Account & sharing"
+  }
+}

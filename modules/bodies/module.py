@@ -26,9 +26,8 @@ MANIFEST = {
     "id":          "bodies",
     "name":        "Bodies (re-id, face↔body, shape)",
     "version":     "1.0.0",
-    "description": "Body identity embeddings (DINOv2/v3) that extend a face "
-                   "cluster to photos where the face isn't usable; optional "
-                   "SMPL body-shape estimation.",
+    "description": "Body embeddings (DINOv2/v3) that extend a person to photos without a usable "
+                   "face; optional SMPL body shape.",
     "core":        False,
     "requires":    ["faces"],
     "pip":         [],          # torch/transformers optional per provider

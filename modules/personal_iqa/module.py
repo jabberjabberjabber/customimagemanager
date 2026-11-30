@@ -72,9 +72,7 @@ MANIFEST = {
     "id":          "personal_iqa",
     "name":        "Personal IQA (learned taste)",
     "version":     "1.0.0",
-    "description": "Transformer scorer trained on YOUR star ratings from image/tile/object/"
-                   "region embeddings, facial geometry, pose, depth, style, EXIF, base IQA "
-                   "and text-embedded tags. Needs torch.",
+    "description": "Quality scorer trained on your star ratings. Needs torch.",
     "core":        False,
     "requires":    ["rating"],
     "pip":         ["torch"],
@@ -143,8 +141,7 @@ def register(host):
     host.add_config_key("personal_iqa_required", default=REQUIRED_DEFAULT, validate=lambda v: str(v or ""))
     host.add_settings_field(key="personal_iqa_required", label="Required data per training image",
                             kind="text", pane="module",
-                            help="Comma list of embed, iqa, face, pose, tags, detect, segment, depth. Images missing any of these are "
-                                 "left out of training (personal Retrain and Trainer > IQA alike).")
+                            help="Comma list: embed, iqa, face, pose, tags, detect, segment, depth.")
     # personal_iqa_cache.extra: faces + pose for images OUTSIDE the library
     # (iqa_train datasets), which have no face_regions rows or sidecar.
     host.on_startup(lambda: _migrate())
@@ -162,9 +159,7 @@ def register(host):
     host.add_config_key("personal_iqa_sizes", default=net.sizes_text() if _HAVE_TORCH else "",
                         validate=lambda v: str(v or ""))
     host.add_settings_field(key="personal_iqa_sizes", label="Personal IQA size table", kind="textarea",
-                            pane="module", help="One size per line: name d depth (d = transformer width, "
-                                                "multiple of 8; depth = encoder blocks). Trainer > IQA "
-                                                "pretrains and benchmarks these from dataset folders.")
+                            pane="module", help="One per line: name width depth (width a multiple of 8).")
 
     ckpt_path = os.path.join(model_registry.model_dir("personal_iqa", "iqa"), "scorer.pt")
     state = {"busy": False, "text": "", "last": None, "metrics": None}

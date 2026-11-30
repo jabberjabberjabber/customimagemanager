@@ -71,9 +71,8 @@ MANIFEST = {
     "id":          "family_share",
     "name":        "Peer share",
     "version":     "1.0.0",
-    "description": "Share chosen folders / albums / tags with other instances (other people's "
-                   "servers, your own boxes, Raspberry Pis at a site) and pair devices that browse "
-                   "and upload as an account. End-to-end encrypted, with block rules, preview and revoke.",
+    "description": "Share folders, albums and tags with other instances and paired devices. End-to-"
+                   "end encrypted.",
     "core":        False,
     "requires":    [],
     "pip":         ["requests", "cryptography"],

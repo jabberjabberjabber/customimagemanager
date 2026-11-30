@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "TV",
+    "description": "TV library with posters, fanart, .nfo metadata and subtitles; TV tab."
+  }
+}

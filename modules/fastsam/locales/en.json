@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "FastSAM",
+    "description": "Real-time segment-everything with CLIP text filtering."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Revision history",
+    "description": "Versions of documents and media: upload a new version of a file, see who changed it when, download or restore any earlier version."
+  }
+}

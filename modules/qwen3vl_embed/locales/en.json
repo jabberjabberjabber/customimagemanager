@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Qwen3-VL-Embedding",
+    "description": "Qwen3-VL-Embedding (2B / 8B) multimodal embeddings: images and text in one space, so text search works locally."
+  }
+}

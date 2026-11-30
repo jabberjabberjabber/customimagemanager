@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Motion & live photos",
+    "description": "Plays motion photos and Live Photos, keeps their video through conversion and hides it from the gallery."
+  },
+  "fields": {
+    "motion_extract_on_upload": {
+      "label": "Keep a motion photo's video on upload",
+      "help": "Saved next to the still."
+    },
+    "motion_hide_paired_videos": {
+      "label": "Hide live-photo videos from the gallery",
+      "help": "The MOV of an Apple Live Photo stays on disk and plays from its still."
+    },
+    "motion_hover_play": {
+      "label": "Play motion photos on hover in the gallery"
+    }
+  }
+}

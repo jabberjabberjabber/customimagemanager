@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Personal box detector",
+    "description": "Run the box model you trained (Trainer output) as its own detector, in the pipeline and on the background scan."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "module": {
+    "name": "IQA train (pretrain Personal IQA)",
+    "description": "Pretrain the Personal IQA scorer sizes from labelled datasets on disk (AVA etc.). Project tooling; off by default."
+  },
+  "fields": {
+    "iqa_train_datasets": {
+      "label": "Datasets (one per line: folder labels_file)",
+      "help": "Labels: AVA.txt or a name,score CSV."
+    }
+  }
+}

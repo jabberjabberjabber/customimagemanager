@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Advanced heuristic duplicates (CNN)",
+    "description": "Learned CNN duplicate scorers for images and video. Higher accuracy on hard near-dupes; needs torch."
+  }
+}

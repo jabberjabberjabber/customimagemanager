@@ -1,0 +1,28 @@
+{
+  "module": {
+    "name": "Database backups",
+    "description": "Verified periodic copies of the library database while the server is idle, with list / verify / restore / delete in Settings."
+  },
+  "fields": {
+    "backup_enabled": {
+      "label": "Back up the database automatically"
+    },
+    "backup_interval_hours": {
+      "label": "Hours between backups"
+    },
+    "backup_keep": {
+      "label": "Backups to keep",
+      "help": "The oldest copies beyond this many are deleted (at least 1)."
+    },
+    "backup_dir": {
+      "label": "Backup folder",
+      "help": "Blank: .backups in the media folder. Relative paths are under the media folder."
+    },
+    "backup_max_wait_hours": {
+      "label": "Run anyway after waiting (hours)"
+    },
+    "backup_idle_seconds": {
+      "label": "Wait for this many idle seconds"
+    }
+  }
+}

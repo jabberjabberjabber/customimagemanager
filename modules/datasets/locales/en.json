@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Datasets fetcher",
+    "description": "Download training datasets (pyiqa, ultralytics, Hugging Face, Kaggle, Zenodo, URLs) for the dedup and IQA trainers."
+  },
+  "tabs": {
+    "datasets": "Datasets"
+  }
+}

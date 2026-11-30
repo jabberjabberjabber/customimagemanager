@@ -192,15 +192,11 @@ def register(host):
     host.add_config_key("face_hide_drawn", default=0.55,
                         validate=lambda v: max(0.0, min(1.0, float(v if v not in (None, "") else 0.55))))
     host.add_settings_field(key="face_hide_drawn", label="Hide drawn-looking clusters above (0-1, 1 = never)",
-                            kind="number", pane="module",
-                            help="Clusters whose average drawn score is at or above this are folded "
-                                 "away in the People tab (a toggle shows them). Tune without rescanning.")
+                            kind="number", pane="module")
     host.add_config_key("person_gender_min_share", default=0.8,
                         validate=lambda v: max(0.5, min(1.0, float(v if v not in (None, "") else 0.8))))
     host.add_settings_field(key="person_gender_min_share", label="Show a person's gender when this share of faces agrees (0.5-1)",
-                            kind="number", pane="module",
-                            help="Faces vote only when the model is sure of them (p >= 0.75 either way). "
-                                 "Below this agreement the card says '?' with the lean.")
+                            kind="number", pane="module")
     host.add_config_key("person_gender_min_faces", default=3,
                         validate=lambda v: max(1, int(float(v or 3))))
     host.add_settings_field(key="person_gender_min_faces", label="...and at least this many confident faces",
@@ -211,18 +207,13 @@ def register(host):
     host.on_startup(_detach_later)      # covers clustered before the switch existed
     host.add_settings_field(key="face_skip_artwork", label="Keep covers and posters out of People",
                             kind="toggle", pane="module",
-                            help="Album covers, movie and TV posters, book covers and fan art are still scanned "
-                                 "and tagged, but their faces don't become people: every picture in the Music, "
-                                 "Movies, TV and Books folders, and pictures named like artwork (cover.jpg, "
-                                 "folder.jpg, poster.jpg, ...-fanart.jpg).")
+                            help="Music, Movies, TV and Books folders, and files like cover.jpg or poster.jpg.")
     host.add_config_key("face_skip_folders", default="", on_change=_detach_later,
                         validate=lambda v: "\n".join(f.strip() for f in str(v or "").replace(",", "\n").split("\n")
                                                      if f.strip()))
     host.add_settings_field(key="face_skip_folders", label="Keep these folders out of People",
                             kind="textarea", pane="module",
-                            help="One folder per line, e.g. wallpapers or scans/receipts; * works too "
-                                 "(*/covers). Pictures there are still scanned and tagged; their faces just "
-                                 "don't become people.")
+                            help="* works.")
     host.add_config_key("face_skip_ai_generated", default=False, validate=bool)
     host.add_settings_field(key="face_skip_ai_generated", label="Skip face scan on AI-generated images",
                             kind="toggle", pane="module",

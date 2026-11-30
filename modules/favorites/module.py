@@ -42,9 +42,8 @@ MANIFEST = {
     "id":          "favorites",
     "name":        "Favorites",
     "version":     "1.0.0",
-    "description": "Per-user favorites: a heart on tiles and in the viewer, bulk "
-                   "favorite / unfavorite, a Favorites gallery view, the fav: "
-                   "search token and an optional tag mirror in the file.",
+    "description": "Per-user favorites: hearts on tiles and in the viewer, bulk favorite, a "
+                   "Favorites view and the fav: search token.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -82,10 +81,7 @@ def register(host):
                         validate=lambda v: str(v or "").strip().lstrip("?"))
     host.add_settings_field(key="favorites_tag", label="Mirror favorites as tag", kind="text",
                             pane="module",
-                            help="A favorite also adds this tag to the file so it survives a "
-                                 "database rebuild; the importers write 'favorite' for Immich / "
-                                 "Google Photos favorites. Empty = keep favorites in the "
-                                 "database only.")
+                            help="Survives a database rebuild. Empty = off.")
 
     def _tag():
         """! @brief The mirror tag, or '' when the mirror is off."""

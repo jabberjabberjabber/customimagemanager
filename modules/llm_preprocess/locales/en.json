@@ -1,0 +1,26 @@
+{
+  "module": {
+    "name": "LLM image preprocessing",
+    "description": "Compress and/or pad images to model-friendly sizes and aspect ratios before they go to the vision LLM."
+  },
+  "fields": {
+    "llm_pp_compress": {
+      "label": "Compress (downscale)"
+    },
+    "llm_pp_max_side": {
+      "label": "Max longest side (px)"
+    },
+    "llm_pp_interp": {
+      "label": "Interpolation"
+    },
+    "llm_pp_pad": {
+      "label": "Pad to an allowed aspect ratio"
+    },
+    "llm_pp_fill": {
+      "label": "Pad fill"
+    },
+    "llm_pp_ratios": {
+      "label": "Allowed ratios (comma list)"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "RapidOCR",
+    "description": "RapidOCR (PaddleOCR models on ONNX Runtime) as an OCR provider."
+  }
+}

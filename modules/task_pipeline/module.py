@@ -29,8 +29,7 @@ MANIFEST = {
     "id":          "task_pipeline",
     "name":        "Task pipelines",
     "version":     "2.0.0",
-    "description": "Editable step graphs (the person pipeline and others) that modules run "
-                   "over batches of files, on the pipeline graph editor.",
+    "description": "Editable step graphs that modules run over batches of files.",
     "core":        False,
     "requires":    ["pipeline"],
     "pip":         [],

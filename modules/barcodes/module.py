@@ -21,9 +21,7 @@ MANIFEST = {
     "id":          "barcodes",
     "name":        "Barcodes (scan + decode)",
     "version":     "1.0.0",
-    "description": "Detect barcodes/QR codes (optional YOLO model, built-in "
-                   "gradient detector fallback), decode them and mark each as "
-                   "an MWG BarCode region with its payload.",
+    "description": "Detect and decode barcodes and QR codes and save each as a BarCode region.",
     "core":        False,
     "requires":    [],
     "pip":         [],  # zxing-cpp decodes more formats; the OpenCV path always works

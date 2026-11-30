@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Google Photos import",
+    "description": "Import Google Takeout exports (once, or from a watched folder) with dates, GPS, people, favorites and albums."
+  }
+}

@@ -39,6 +39,7 @@ modules.config.declare("filename_cleanup", default=dict(mt.DEFAULT_FILENAME_PREF
 import video_tracks as vt
 import tiering
 import assets as _assets
+import i18n
 
 def _read_bytes_loose(path):
     try:
@@ -4571,7 +4572,8 @@ def api_workers():
 def api_modules():
     """! @brief Every module's descriptor and on/off state (Settings > Modules)."""
     # tabs of enabled modules only
-    tabs = [t for t in getattr(module_host, "settings_tabs", [])
+    tabs = [dict(t, label=_tr(f"{_module_ns(t['module_id'])}tabs.{t['id']}", t["label"]))
+            for t in getattr(module_host, "settings_tabs", [])
             if module_registry.is_enabled(t["module_id"])]
     # pipeline stages of enabled modules only
     stages = [{"name": name, "label": s["label"], "editor": s["editor"]}
@@ -4588,12 +4590,16 @@ def api_modules():
                 opts = opts()
             except Exception:
                 opts = []
-        fields.append({"key": f["key"], "label": f["label"], "kind": f["kind"],
+        fields.append(_tr_entry({"key": f["key"], "label": f["label"], "kind": f["kind"],
                        "pane": f["pane"], "tab": f["tab"], "options": opts,
                        "help": f["help"], "admin_only": f["admin_only"],
                        "section": f.get("section"), "columns": f.get("columns"),
-                       "module_id": f["module_id"], "value": state.get(f["key"])})
-    return jsonify({"modules": module_registry.status(),
+                       "module_id": f["module_id"], "value": state.get(f["key"])},
+                       f"{_module_ns(f['module_id'])}fields.{f['key']}."))
+    mods = [dict(m, name=_tr(f"{m['id']}.module.name", m["name"]),
+                 description=_tr(f"{m['id']}.module.description", m["description"]))
+            for m in module_registry.status()]
+    return jsonify({"modules": mods,
                     "settings_tabs": tabs,
                     "pipeline_stages": stages,
                     "settings_fields": fields,
@@ -4788,6 +4794,50 @@ def _user_setting(key, username=None):
     dflt = spec["default"]
     return dflt(g.get("user") or {}) if callable(dflt) else dflt
 
+# -- translations: locales/<lang>.json, plus modules/<id>/locales/<lang>.json under "<id>." --
+catalog = i18n.Catalog()
+for _mid, _folder in module_registry.folders().items():
+    catalog.add_module(_mid, _folder)
+
+def _lang():
+    """! @brief The request's language: the user's pick, else the browser's best match."""
+    if not has_request_context():
+        return i18n.DEFAULT
+    if "lang" not in g:
+        picked = _user_setting("language") if "language" in module_host.user_settings else None
+        codes = {c["code"] for c in catalog.languages()}
+        g.lang = picked if picked in codes else catalog.best_match(request.accept_languages.values())
+    return g.lang
+
+def _tr(key, default=None, **params):
+    """! @brief `key` in the request's language; `default` (else the key) when no catalog has it."""
+    return catalog.t(key, _lang(), default, **params)
+
+def _tr_entry(entry, ns):
+    """! @brief A settings field / user setting with label, help, column and option labels
+    looked up under `ns` ("fields.<key>." or "<module>.fields.<key>.")."""
+    out = dict(entry)
+    out["label"] = _tr(ns + "label", entry.get("label"))
+    if entry.get("help"):
+        out["help"] = _tr(ns + "help", entry["help"])
+    if entry.get("columns"):
+        out["columns"] = [dict(c, label=_tr(f"{ns}columns.{c.get('key')}", c.get("label")))
+                          for c in entry["columns"]]
+    if isinstance(entry.get("options"), list):
+        out["options"] = [dict(o, label=_tr(f"{ns}options.{o.get('value')}", o.get("label")))
+                          if isinstance(o, dict) else o for o in entry["options"]]
+    return out
+
+def _module_ns(module_id):
+    return f"{module_id}." if module_id else ""
+
+app.jinja_env.globals["t"] = _tr
+
+@app.context_processor
+def _inject_i18n():
+    """! @brief The page's language and its strings (globals.js _t() reads CIM_I18N)."""
+    return {"lang": _lang(), "i18n": catalog.strings(_lang())}
+
 def _user_setting_is_set(key):
     r = _db().execute("SELECT 1 FROM user_prefs WHERE username=? AND key=?",
                       (_user_name(), key)).fetchone()
@@ -4812,11 +4862,12 @@ def _user_settings_payload():
                 opts = opts()
             except Exception:
                 opts = []
-        out.append({"key": spec["key"], "label": spec["label"], "kind": spec["kind"],
+        out.append(_tr_entry({"key": spec["key"], "label": spec["label"], "kind": spec["kind"],
                     "options": opts, "columns": spec.get("columns"), "help": spec.get("help"),
                     "module_id": spec["module_id"], "value": _user_setting(spec["key"]),
                     "is_set": _user_setting_is_set(spec["key"]),
-                    "editable": _user_can_write_setting(spec)})
+                    "editable": _user_can_write_setting(spec)},
+                    f"{_module_ns(spec['module_id'])}user_fields.{spec['key']}."))
     return out
 
 @app.route("/api/user/settings", methods=["GET"])
@@ -8706,6 +8757,7 @@ def _inject_tailwind():
 # Everything a module needs from the core, as one namespace handed over on
 # host.core. Add here instead of letting modules import manager.
 _core_api = SimpleNamespace(
+    t=_tr, lang=_lang,
     run_bulk=run_bulk, resolve_bulk=_resolve_bulk, bulk_reply=_bulk_reply,
     detect_boxes=_detect_obb_or_box, refresh_model_groups=populate_model_selector,
     meta_cache_drop=_meta_cache_drop, folder_scope_clause=_folder_scope_clause,
@@ -8816,16 +8868,12 @@ modules.config.declare("upload_session_hours", default=24, owner="core",
 modules.config.declare("upload_janitor_minutes", default=60, owner="core",
                        validate=lambda v: max(5, min(24 * 60, int(float(v)))))
 module_host.add_settings_field(
-    key="upload_validate", label="Verify uploads (sha256)", kind="toggle", section="system",
-    help="The web uploader and upload.py send each file's sha256 and the server refuses "
-         "a file whose bytes differ (the client sends it again).")
+    key="upload_validate", label="Verify uploads (sha256)", kind="toggle", section="system")
 module_host.add_settings_field(
-    key="upload_session_hours", label="Resume uploads for (hours)", kind="number", section="system",
-    help="An interrupted chunked upload can resume this long; then its partial bytes are deleted.")
+    key="upload_session_hours", label="Resume uploads for (hours)", kind="number", section="system")
 module_host.add_settings_field(
     key="upload_janitor_minutes", label="Upload spool clean-up (minutes)", kind="number",
-    section="system",
-    help="How often failed uploads are retried, finished ones removed and expired sessions dropped.")
+    section="system")
 # storage limits (Settings -> Storage, "Limits"): what this app may hold in total, and the free
 # space downloads keep on the drive. Both stop new data coming in (fetch, browser uploads);
 # the upload spool keeps ingesting, since its files are already here.
@@ -8837,13 +8885,10 @@ modules.config.declare("library_max_gb", default=0, owner="core",
                        validate=lambda v: max(0.0, float(v or 0)))
 module_host.add_settings_field(
     key="library_max_gb", label="Max total size (GB)", kind="number", pane="storage", section="limits",
-    help="Everything this app stores: library files (media and tiers), database, thumbnails, video copies, "
-         "re-encode backups, trash. When reached, fetch pauses and browser uploads wait until space is "
-         "freed. 0 = no limit.")
+    help="0 = no limit.")
 module_host.add_settings_field(
     key="min_free_gb", label="Keep free on the drive (GB)", kind="number", pane="storage", section="limits",
-    help="Fetch and model downloads pause while the drive has less free space than this "
-         "(the whole drive, other programs included). 0 = automatic: 10 GB on drives over 1 TB, else 1 GB.")
+    help="0 = automatic.")
 module_host.on_startup(lambda: _set_min_free(state.get("min_free_gb")))
 
 def _storage_limit_reason(max_age=60.0) -> str:
@@ -8858,8 +8903,8 @@ def _storage_limit_reason(max_age=60.0) -> str:
         access_logger.error(f"storage usage: {e}")
         return ""
     if used >= cap * (1 << 30):
-        return (f"storage limit reached: this app holds {used / (1 << 30):.1f} GB of its "
-                f"{cap:g} GB maximum (Settings > Storage)")
+        return _tr("storage.errors.limit_reached", "storage limit reached ({used} of {cap} GB)",
+                   used=f"{used / (1 << 30):.1f}", cap=f"{cap:g}")
     return ""
 
 def _storage_full_reply(reason):
@@ -8894,15 +8939,23 @@ modules.config.declare("search_quick_filters", default=state["search_quick_filte
 _QF_COLUMNS = [{"key": "label", "label": "Label", "placeholder": "Untagged"},
                {"key": "query", "label": "Query", "placeholder": "is:untagged"}]
 module_host.add_settings_field(
-    key="search_quick_filters", label="Search quick-filters (default for users who haven't set their own)",
+    key="search_quick_filters", label="Search quick-filters (default)",
     kind="rows", columns=_QF_COLUMNS, section="defaults",
-    help="Chips shown when the search box is focused. Query is any search expression "
-         "(line:failure, is:untagged, date:2026).")
+    help="Query is any search, e.g. is:untagged.")
 module_host.add_user_setting(
     "search_quick_filters", label="Search quick-filters", kind="rows", columns=_QF_COLUMNS,
     default=lambda _u: state.get("search_quick_filters") or [], validate=_clean_quick_filters,
-    help="Chips shown when the search box is focused. Reset to go back to the default list.",
     order=50)
+def _clean_language(v):
+    v = str(v or "").strip()
+    if v not in {c["code"] for c in catalog.languages()}:
+        raise ValueError(f"no translation for {v!r}")
+    return v
+module_host.add_user_setting(
+    "language", label="Language", kind="select", order=10, validate=_clean_language,
+    options=lambda: [{"value": c["code"], "label": c["name"]} for c in catalog.languages()],
+    default=lambda _u: catalog.best_match(request.accept_languages.values()) if has_request_context()
+    else i18n.DEFAULT)
 module_registry.register_all(module_host)
 
 @app.after_request

@@ -15,8 +15,7 @@ MANIFEST = {
     "id":          "simple_theme",
     "name":        "Layout: Simple",
     "version":     "1.1.0",
-    "description": "Timeline + albums fill the screen; a picture opens full screen with "
-                   "people, a Meta button and prev / next. For someone who just wants to look.",
+    "description": "Timeline and albums fill the screen; pictures open full screen.",
     "core":        False,
     "requires":    ["theming", "timeline"],
     "pip":         [],

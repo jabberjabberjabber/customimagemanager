@@ -1,0 +1,24 @@
+{
+  "module": {
+    "name": "Music",
+    "description": "Music library: artists/albums/songs, player, tag editor, audio similarity (embeddings, clustering, shuffle-by)."
+  },
+  "fields": {
+    "music_radio_min_gap_hours": {
+      "label": "Radio: hours of playback before a track may repeat",
+      "help": "Applies to repeats within and across rounds."
+    },
+    "music_radio_seasonal_terms": {
+      "label": "Radio: seasonal terms to leave out",
+      "help": "Comma-separated. Matched against title / album / genre / tags / comment."
+    },
+    "music_radio_seasonal_cutoff": {
+      "label": "Radio: semantic seasonal cutoff",
+      "help": "0 = off (try 0.3)."
+    },
+    "music_radio_min_stars": {
+      "label": "Radio: never play tracks rated below",
+      "help": "0 = play everything (unrated tracks always play)."
+    }
+  }
+}

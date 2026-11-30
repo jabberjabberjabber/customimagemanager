@@ -143,8 +143,7 @@ def register(host):
         key="trash_backend", label="Trash backend", kind="select", pane="module",
         options=[{"value": "internal", "label": "Internal bin (media/.trash)"},
                  {"value": "os", "label": "OS recycle bin (send2trash)"}],
-        help="Where deleted files go. The OS bin needs the send2trash package; "
-             "without it the internal bin is used.")
+        help="The OS bin needs send2trash.")
     host.add_settings_field(
         key="trash_retention_days", label="Keep deleted files for (days)", kind="number",
         pane="module", help="0 keeps them until purged by hand.")

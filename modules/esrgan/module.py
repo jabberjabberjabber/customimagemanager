@@ -47,8 +47,8 @@ MANIFEST = {
     "id":          "upscale",
     "name":        "Upscale (ESRGAN)",
     "version":     "1.0.0",
-    "description": "AI upscaling of pictures with ESRGAN / Real-ESRGAN models (stock or your own "
-                   "weights): an Upscale button in the viewer and the gallery bulk bar.",
+    "description": "AI upscaling with ESRGAN / Real-ESRGAN models, from the viewer and the bulk "
+                   "bar.",
     "core":        False,
     "requires":    [],
     "pip":         ["torch"],

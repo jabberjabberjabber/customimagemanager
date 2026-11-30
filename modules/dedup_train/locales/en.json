@@ -1,0 +1,12 @@
+{
+  "module": {
+    "name": "Dedup train (build shipped models)",
+    "description": "Train the duplicate-detector CNN from this library and your dedup feedback. Off by default."
+  },
+  "fields": {
+    "dedup_train_folders": {
+      "label": "Extra dataset folders (one per line)",
+      "help": "Scanned recursively."
+    }
+  }
+}

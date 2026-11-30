@@ -52,8 +52,8 @@ MANIFEST = {
     "id":          "remote_access",
     "name":        "Remote access",
     "version":     "1.0.0",
-    "description": "Paired phones reach this server from anywhere without port forwarding: a direct, "
-                   "end-to-end encrypted link found through rendezvous gateways or the BitTorrent DHT.",
+    "description": "Reach this server from paired phones anywhere, without port forwarding. End-to-"
+                   "end encrypted.",
     "core":        False,
     "requires":    ["family_share"],
     "pip":         ["cryptography"],

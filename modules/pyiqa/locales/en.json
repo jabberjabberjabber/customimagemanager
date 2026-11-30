@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "pyiqa quality models",
+    "description": "Torch-based quality metrics (NIQE, NIMA, MUSIQ, TOPIQ, ...). Needs pyiqa and torch."
+  }
+}

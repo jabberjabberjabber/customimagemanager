@@ -23,8 +23,8 @@ MANIFEST = {
     "id":          "dedup_train",
     "name":        "Dedup train (build shipped models)",
     "version":     "1.1.0",
-    "description": "Train the duplicate-detector CNN sizes from this library, your dedup "
-                   "feedback, and optional dataset folders. Project tooling; off by default.",
+    "description": "Train the duplicate-detector CNN from this library and your dedup feedback. Off"
+                   " by default.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -43,8 +43,7 @@ def register(host):
     host.add_config_key("dup_cnn_sizes", default=bd.dc.sizes_text(), validate=lambda v: str(v or ""))
     host.add_settings_field(key="dedup_train_folders", label="Extra dataset folders (one per line)",
                             kind="textarea", pane="module",
-                            help="Optional folders of images to train the duplicate detectors from, "
-                                 "on top of the library (AVA, booru dumps...). Scanned recursively.")
+                            help="Scanned recursively.")
 
     def _sizes(text=None):
         return bd.dc.parse_sizes(text if text is not None else host.config.get("dup_cnn_sizes"))

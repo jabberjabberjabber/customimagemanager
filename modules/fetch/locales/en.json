@@ -1,0 +1,16 @@
+{
+  "module": {
+    "name": "Fetch (download queue)",
+    "description": "Download queue and worker that fetchers (gallery-dl, yt-dlp, ...) plug into."
+  },
+  "fields": {
+    "import_root": {
+      "label": "Import folder",
+      "help": "For Takeout and Apple export zips."
+    }
+  },
+  "tabs": {
+    "fetch_watch": "Watched fetches",
+    "fetch_defaults": "Fetch defaults"
+  }
+}

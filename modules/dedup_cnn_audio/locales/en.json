@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Audio duplicates (HEARDU)",
+    "description": "Learned duplicate scorer for audio: the same song across codecs, bitrates, loudness and cuts. Needs torch."
+  }
+}

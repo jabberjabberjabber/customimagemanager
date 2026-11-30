@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Encoding",
+    "description": "Storage format, codecs, quality and thumbnails per media kind (Settings -> Media)."
+  }
+}

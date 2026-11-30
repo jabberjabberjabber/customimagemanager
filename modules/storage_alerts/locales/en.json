@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Storage alerts (email)",
+    "description": "Email notifications when a disk runs low, the library passes a size cap, or a storage tier is over its budget."
+  }
+}

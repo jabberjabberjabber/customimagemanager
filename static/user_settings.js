@@ -26,7 +26,7 @@
       const d = await fetch("/api/user/settings").then(r => r.json());
       fields = (d && d.success && d.fields) || [];
     } catch (e) {
-      mount.innerHTML = '<p class="text-xs text-red-400">Could not load your settings.</p>';
+      mount.innerHTML = `<p class="text-xs text-red-400">${_t("user_settings.load_failed")}</p>`;
       return;
     }
     pending = {};
@@ -37,7 +37,7 @@
   function render(mount, fields) {
     mount.innerHTML = "";
     if (!fields.length) {
-      mount.innerHTML = '<p class="text-xs text-gray-500">Nothing to set here yet.</p>';
+      mount.innerHTML = `<p class="text-xs text-gray-500">${_t("user_settings.empty")}</p>`;
       return;
     }
     for (const f of fields) {
@@ -51,20 +51,20 @@
       const foot = document.createElement("div");
       foot.className = "flex items-center gap-2 mt-1 text-[10px] text-gray-500";
       if (!f.editable) {
-        foot.innerHTML = "<span>Set by your administrator.</span>";
+        foot.innerHTML = `<span>${_t("user_settings.locked")}</span>`;
         el.querySelectorAll && el.querySelectorAll("input, select, textarea").forEach(i => {
           if (i.tagName === "SELECT" || i.type === "checkbox") i.disabled = true; else i.readOnly = true;
         });
         el.querySelectorAll && el.querySelectorAll("button").forEach(b => b.classList.add("hidden"));
       } else {
-        foot.innerHTML = `<span>${f.is_set ? "Your own setting." : "Using the default."}</span>`;
+        foot.innerHTML = `<span>${_t(f.is_set ? "user_settings.is_set" : "user_settings.is_default")}</span>`;
         if (f.is_set) {
           const reset = document.createElement("button");
-          reset.type = "button"; reset.textContent = "Reset to default";
+          reset.type = "button"; reset.textContent = _t("user_settings.reset");
           reset.className = "text-sky-400 hover:text-sky-300";
           reset.addEventListener("click", () => {
             pending[f.key] = null; markDirty();
-            foot.innerHTML = "<span>Will use the default after Save.</span>";
+            foot.innerHTML = `<span>${_t("user_settings.reset_pending")}</span>`;
           });
           foot.appendChild(reset);
         }
@@ -76,7 +76,7 @@
 
   function markDirty() {
     const b = document.getElementById("user_settings_dirty");
-    if (b) b.textContent = Object.keys(pending).length ? "Unsaved changes - click Save below." : "";
+    if (b) b.textContent = Object.keys(pending).length ? _t("user_settings.unsaved") : "";
   }
 
   async function persistUserSettings() {
@@ -88,11 +88,13 @@
         body: JSON.stringify(pending),
       });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok || !d.success) return { ok: false, error: d.error || "Your settings failed to save" };
-    } catch (e) { return { ok: false, error: "Your settings failed to save" }; }
+      if (!r.ok || !d.success) return { ok: false, error: d.error || _t("user_settings.save_failed") };
+    } catch (e) { return { ok: false, error: _t("user_settings.save_failed") }; }
     pending = {};
     window._userSettingsLoaded = false;
     window.dispatchEvent(new CustomEvent("cim:user-settings", { detail: { keys } }));
+    // the page's strings are rendered in the old language: load it again
+    if (keys.includes("language")) setTimeout(() => location.reload(), 300);
     return { ok: true };
   }
 

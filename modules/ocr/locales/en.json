@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "OCR (text in images)",
+    "description": "Detect text lines as regions and append them to the description, with whichever OCR model is picked (RapidOCR, EasyOCR, vision LLM)."
+  }
+}

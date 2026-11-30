@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Upscale (ESRGAN)",
+    "description": "AI upscaling with ESRGAN / Real-ESRGAN models, from the viewer and the bulk bar."
+  }
+}

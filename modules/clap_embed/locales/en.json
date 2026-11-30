@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "CLAP audio embeddings",
+    "description": "CLAP audio embeddings (LAION, Microsoft) for text and similar-track search over music."
+  }
+}

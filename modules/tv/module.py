@@ -33,8 +33,7 @@ MANIFEST = {
     "id":          "tv",
     "name":        "TV",
     "version":     "1.0.0",
-    "description": "TV library: the tv section laid out Show (Year)/Season 01/Show - s01e01 - "
-                   "Title.mkv with posters, fanart, .nfo metadata and subtitles; TV tab.",
+    "description": "TV library with posters, fanart, .nfo metadata and subtitles; TV tab.",
     "core":        False,
     "requires":    [],
     "pip":         [],

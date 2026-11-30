@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Task pipelines",
+    "description": "Editable step graphs that modules run over batches of files."
+  }
+}

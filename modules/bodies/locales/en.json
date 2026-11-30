@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "Bodies (re-id, face↔body, shape)",
+    "description": "Body embeddings (DINOv2/v3) that extend a person to photos without a usable face; optional SMPL body shape."
+  },
+  "fields": {
+    "body_cluster_eps": {
+      "label": "Body cluster distance (0 = auto)"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Deezer (music)",
+    "description": "Track metadata from api.deezer.com: title, artist, album, track/disc number, release year, genre."
+  }
+}

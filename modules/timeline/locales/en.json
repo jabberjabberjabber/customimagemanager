@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Timeline",
+    "description": "Gallery timeline view: zoom from a collage per year down to individual days."
+  }
+}

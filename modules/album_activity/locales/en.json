@@ -1,0 +1,12 @@
+{
+  "module": {
+    "name": "Album activity",
+    "description": "Comments and likes on albums and on the files inside them, with an activity drawer in the album view."
+  },
+  "fields": {
+    "album_activity_max_comment": {
+      "label": "Max comment length",
+      "help": "Longest comment accepted, in characters."
+    }
+  }
+}

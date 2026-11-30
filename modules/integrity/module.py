@@ -25,9 +25,8 @@ MANIFEST = {
     "id":          "integrity",
     "name":        "Integrity checks",
     "version":     "1.0.0",
-    "description": "Background checks for missing, changed, damaged and silently corrupted "
-                   "files, wrong size metadata and broken sidecars, without pressing Sync; "
-                   "findings are listed in the Review tab.",
+    "description": "Background checks for missing, changed and corrupted files, wrong size metadata"
+                   " and broken sidecars. Findings show in Review.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -150,9 +149,7 @@ def register(host):
                             kind="toggle", pane=TAB)
     host.add_settings_field(key="integrity_cheap_minutes", label="Quick check: minutes per full cycle",
                             kind="number", pane=TAB,
-                            help="Stats every file and sidecar: files deleted or moved outside the app "
-                                 "leave the library, unreachable ones are reported, changed "
-                                 "ones re-indexed. A cycle starts at most this often.")
+                            help="Finds deleted, moved and changed files.")
     host.add_settings_field(key="integrity_cheap_batch", label="Quick check: files per step",
                             kind="number", pane=TAB)
     host.add_settings_field(key="integrity_deep_enabled", label="Deep check (re-hash files while idle)",
@@ -167,9 +164,7 @@ def register(host):
                             kind="toggle", pane=TAB)
     host.add_settings_field(key="integrity_auto_purge", label="Auto purge leftovers",
                             kind="toggle", pane=TAB,
-                            help="Partial / temp downloads, empty files and orphan .xmp sidecars that "
-                                 "are not in the library and untouched for 7 days go to the trash bin "
-                                 "(or .cim/quarantine). Everything else is only reported.")
+                            help="Temp files, empty files and orphan sidecars older than 7 days go to the trash.")
 
     def cfg(key):
         """! @brief A setting through its validator, falling back to the default."""

@@ -1,0 +1,16 @@
+{
+  "module": {
+    "name": "Trash bin",
+    "description": "Deleted files go to a recycle bin (the app's own, or the OS one) and can be restored or purged from the Trash view."
+  },
+  "fields": {
+    "trash_backend": {
+      "label": "Trash backend",
+      "help": "The OS bin needs send2trash."
+    },
+    "trash_retention_days": {
+      "label": "Keep deleted files for (days)",
+      "help": "0 keeps them until purged by hand."
+    }
+  }
+}

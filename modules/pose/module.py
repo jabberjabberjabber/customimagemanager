@@ -35,9 +35,7 @@ MANIFEST = {
     "id":          "pose",
     "name":        "Pose (skeleton)",
     "version":     "1.0.0",
-    "description": "Estimate body-pose skeletons (YOLO) and wholebody (RTMPose) "
-                   "on images, draw them on the canvas, and run pose over a "
-                   "bulk selection. Uses the selected 'pose' capability provider.",
+    "description": "Body and whole-body pose estimation, drawn on the canvas and runnable in bulk.",
     "core":        False,          # ultralight ships without it
     "requires":    [],             # soft-needs a 'pose' provider; degrades if none
     "pip":         [],  # hosts the pose sweep; its own RTMPose provider needs rtmlib, other providers ship their deps

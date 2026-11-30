@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "iTunes (music)",
+    "description": "Track metadata from the iTunes Search API: title, artist, album, track/disc number, year, genre."
+  }
+}

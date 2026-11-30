@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "DINO (v2 / v3 backbones)",
+    "description": "DINOv2/DINOv3 ViT embeddings for whole-image similarity and person-box re-id."
+  }
+}

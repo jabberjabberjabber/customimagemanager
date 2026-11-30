@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "Public libraries (Plex / Jellyfin layout)",
+    "description": "Keeps the public movies, TV, music and books folders in the layout Plex and Jellyfin read, and publishes private items into them."
+  },
+  "fields": {
+    "public_library_arrange": {
+      "label": "Arrange public libraries for Plex / Jellyfin"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "module": {
+    "name": "Panorama (360 viewer)",
+    "description": "360 viewer for photo spheres and 360 video; detects GPano and Spherical Video metadata."
+  },
+  "fields": {
+    "pano_auto_detect": {
+      "label": "Also treat exact 2:1 pictures without GPano as spheres"
+    },
+    "pano_auto_open": {
+      "label": "Open panoramas in the 360 viewer automatically"
+    }
+  }
+}

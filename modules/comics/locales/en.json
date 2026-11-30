@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Comics",
+    "description": "Folder comics (comic.json, reader modal, page pipeline) and comic archive (cbz/cbr/cb7) page rendering for the books shelf."
+  }
+}

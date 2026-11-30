@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Two-factor authentication (TOTP)",
+    "description": "Authenticator-app (TOTP) second factor at login, with single-use backup codes."
+  },
+  "tabs": {
+    "twofactor": "Two-factor auth"
+  }
+}

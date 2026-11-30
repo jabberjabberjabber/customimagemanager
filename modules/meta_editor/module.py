@@ -38,9 +38,8 @@ MANIFEST = {
     "id":          "meta_editor",
     "name":        "Metadata editor: location, dates, rotate, crop",
     "version":     "1.0.0",
-    "description": "Edit GPS location and capture dates (one file or many), "
-                   "rotate losslessly via EXIF Orientation and crop "
-                   "non-destructively (XMP crs:Crop*).",
+    "description": "Edit GPS and dates (one file or many), rotate losslessly and crop non-"
+                   "destructively.",
     "core":        False,
     "requires":    ["metadata"],
     "pip":         [],

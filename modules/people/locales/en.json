@@ -1,0 +1,40 @@
+{
+  "module": {
+    "name": "People (faces tab, person records, meshes)",
+    "description": "Scans the library for faces/bodies, clusters them into people, and provides the People tab, person editor and 3D views."
+  },
+  "fields": {
+    "appearance_eps": {
+      "label": "Appearance split (eps)",
+      "help": "Groups a person's photos into life-eras by face-embedding drift; lower = more, tighter eras."
+    },
+    "face_cluster_eps": {
+      "label": "Face cluster distance (0 = auto)"
+    },
+    "face_hide_drawn": {
+      "label": "Hide drawn-looking clusters above (0-1, 1 = never)"
+    },
+    "person_gender_min_share": {
+      "label": "Show a person's gender when this share of faces agrees (0.5-1)"
+    },
+    "person_gender_min_faces": {
+      "label": "...and at least this many confident faces"
+    },
+    "face_skip_artwork": {
+      "label": "Keep covers and posters out of People",
+      "help": "Music, Movies, TV and Books folders, and files like cover.jpg or poster.jpg."
+    },
+    "face_skip_folders": {
+      "label": "Keep these folders out of People",
+      "help": "* works."
+    },
+    "face_skip_ai_generated": {
+      "label": "Skip face scan on AI-generated images",
+      "help": "Images whose metadata marks them AI-generated get no face/body scan."
+    },
+    "face_skip_tags": {
+      "label": "Skip face scan on images tagged (comma list)",
+      "help": "e.g. anime, illustration, drawing, cartoon, statue, doll, render"
+    }
+  }
+}

@@ -117,8 +117,7 @@ MANIFEST = {
     "id":          "fetch",
     "name":        "Fetch (download queue)",
     "version":     "1.0.0",
-    "description": "Reusable download queue + worker + fetcher registry. Hosts "
-                   "gallery-dl / yt-dlp / other fetchers, which register into it.",
+    "description": "Download queue and worker that fetchers (gallery-dl, yt-dlp, ...) plug into.",
     "core":        False,
     "requires":    [],
     "pip":         [],

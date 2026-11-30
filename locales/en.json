@@ -1,0 +1,209 @@
+{
+  "_language": "English",
+  "common": {
+    "loading": "Loading...",
+    "close": "Close",
+    "off": "Off"
+  },
+  "settings": {
+    "save": "Save",
+    "saving": "Saving...",
+    "saved": "Settings saved.",
+    "save_failed": "Save failed.",
+    "save_failed_status": "Save failed ({status}).",
+    "groups": {
+      "you": "You",
+      "server": "Server",
+      "admin": "Admin",
+      "modules": "Modules"
+    },
+    "tabs": {
+      "user": "User settings",
+      "general": "General",
+      "media": "Media",
+      "storage": "Storage",
+      "models": "Models",
+      "info": "Info",
+      "users": "Users",
+      "modules": "Modules"
+    },
+    "user": {
+      "intro": "Saved to your account."
+    },
+    "branding": {
+      "title": "Branding",
+      "name": "App name",
+      "name_placeholder": "Media Library",
+      "logo": "Logo",
+      "clear": "clear"
+    },
+    "general": {
+      "defaults": "Defaults for users"
+    },
+    "models": {
+      "intro": "Pick a model for each job."
+    },
+    "media": {
+      "no_encoding": "Enable the encoding module for media settings.",
+      "filename_cleanup": "Filename cleanup",
+      "clean_bad": "Remove bad characters",
+      "clean_bad_hint": "(control characters, extra spaces)",
+      "clean_web": "Replace web-unsafe characters",
+      "clean_web_hint": "(space # % & + ? -> _)",
+      "storage_safe": "Safe filenames for",
+      "libraries": "Libraries",
+      "books": "Books"
+    }
+  },
+  "modules": {
+    "load_failed": "Failed to load modules.",
+    "count": "{on} of {total} on",
+    "filter": "Filter modules",
+    "core_locked": "Core modules can't be disabled.",
+    "select": "Select a module.",
+    "has_settings": "Has settings",
+    "restart_needed": "Restart the server to apply.",
+    "requires": "Requires",
+    "pip": "Python packages",
+    "pip_optional": "Optional packages",
+    "settings": "Settings",
+    "state": {
+      "core": "core",
+      "error": "error",
+      "restart": "restart",
+      "on": "on",
+      "off": "off"
+    }
+  },
+  "storage": {
+    "save_error": "Storage: {error}",
+    "save_failed_status": "Storage save failed ({status}).",
+    "save_failed_network": "Storage save failed (network).",
+    "file_count_one": "{n} file",
+    "file_count": "{n} files",
+    "tiers": {
+      "title": "Tiers",
+      "enabled": "Automatic tiering",
+      "rebalance": "Rebalance now",
+      "cancel_run": "Cancel run",
+      "name": "Name",
+      "path": "Path",
+      "ratio": "Ratio %",
+      "speed": "Speed MB/s",
+      "add": "Add tier",
+      "remove": "Remove tier",
+      "headroom": "Video headroom x",
+      "headroom_help": "Free space kept for videos, as a multiple of the largest one",
+      "interval": "Rebalance every (min)",
+      "throttle": "Copy throttle MB/s"
+    },
+    "worker": {
+      "label": "Worker:",
+      "progress": "{done}/{planned} moves, {moved} moved",
+      "errors": "{n} errors",
+      "phase": {
+        "idle": "idle",
+        "planning": "planning",
+        "restore": "restoring",
+        "disabled": "disabled",
+        "moving": "moving",
+        "cancelled": "cancelled",
+        "waiting for idle": "waiting for idle",
+        "gc": "cleaning up"
+      }
+    },
+    "usage": {
+      "title": "Usage",
+      "total": "Total",
+      "target": "target {size}",
+      "no_tiers": "No tiers configured.",
+      "unavailable": "Status unavailable.",
+      "drive": "{used} used of {total} total, {free} free",
+      "limit": "Limit: {size}",
+      "limit_reached": "reached",
+      "counting": "Counting...",
+      "remeasuring": "Measuring...",
+      "measured": "Measured {when}"
+    },
+    "limits": {
+      "title": "Limits",
+      "note": "Fetch and uploads pause while a limit is hit."
+    },
+    "alerts": {
+      "title": "Alerts"
+    },
+    "errors": {
+      "limit_reached": "storage limit reached ({used} of {cap} GB)"
+    },
+    "recover": {
+      "failed": "Recovery failed.",
+      "nothing": "Nothing to recover ({ambiguous} ambiguous, {unmatched} unmatched).",
+      "confirm": "Relink {n} lost file(s)? {ambiguous} ambiguous and {unmatched} unmatched stay put.",
+      "done": "Relinked {n} file(s)."
+    },
+    "parts": {
+      "library": "Library files",
+      "app_other": "Other app data",
+      "database": "Database",
+      "thumbnails": "Thumbnails",
+      "video_copies": "Browser video copies",
+      "reencode_backups": "Re-encode backups",
+      "trash": "Trash",
+      "upload_spool": "Upload spool",
+      "raw_originals": "Raw originals",
+      "db_backups": "Database backups",
+      "archive": "Archive",
+      "quarantine": "Quarantine"
+    }
+  },
+  "fields": {
+    "upload_validate": {
+      "label": "Verify uploads (sha256)"
+    },
+    "upload_session_hours": {
+      "label": "Resume uploads for (hours)"
+    },
+    "upload_janitor_minutes": {
+      "label": "Upload spool clean-up (minutes)"
+    },
+    "library_max_gb": {
+      "label": "Max total size (GB)",
+      "help": "0 = no limit."
+    },
+    "min_free_gb": {
+      "label": "Keep free on the drive (GB)",
+      "help": "0 = automatic."
+    },
+    "search_quick_filters": {
+      "label": "Search quick-filters (default)",
+      "help": "Query is any search, e.g. is:untagged.",
+      "columns": {
+        "label": "Label",
+        "query": "Query"
+      }
+    }
+  },
+  "user_fields": {
+    "language": {
+      "label": "Language"
+    },
+    "search_quick_filters": {
+      "label": "Search quick-filters",
+      "columns": {
+        "label": "Label",
+        "query": "Query"
+      }
+    }
+  },
+  "user_settings": {
+    "load_failed": "Could not load your settings.",
+    "empty": "Nothing to set here yet.",
+    "locked": "Set by your administrator.",
+    "is_set": "Your setting.",
+    "is_default": "Default.",
+    "reset": "Reset to default",
+    "reset_pending": "Resets on Save.",
+    "unsaved": "Unsaved changes.",
+    "save_failed": "Your settings failed to save."
+  }
+}

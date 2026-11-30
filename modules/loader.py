@@ -664,6 +664,10 @@ class ModuleRegistry:
             return reason
         return None
 
+    def folders(self):
+        """! @brief {id: folder} of every discovered plugin."""
+        return {pid: lm.path for pid, lm in self._plugins.items()}
+
     def status(self):
         """! @brief Module descriptors for /api/modules."""
         out = []

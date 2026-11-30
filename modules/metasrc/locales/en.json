@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Metadata sources",
+    "description": "Look up photo / music / book metadata from external sources (Open Library, MusicBrainz, Danbooru, ...). Source modules register into this one."
+  }
+}

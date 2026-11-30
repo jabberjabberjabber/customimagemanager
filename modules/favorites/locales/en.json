@@ -1,0 +1,12 @@
+{
+  "module": {
+    "name": "Favorites",
+    "description": "Per-user favorites: hearts on tiles and in the viewer, bulk favorite, a Favorites view and the fav: search token."
+  },
+  "fields": {
+    "favorites_tag": {
+      "label": "Mirror favorites as tag",
+      "help": "Survives a database rebuild. Empty = off."
+    }
+  }
+}

@@ -72,9 +72,8 @@ MANIFEST = {
     "id":          "stacks",
     "name":        "Stacks",
     "version":     "1.0.0",
-    "description": "Groups a raw with its camera JPEG (at upload and retroactively), "
-                   "optionally stacks burst shots from dedup results (when dedup is on), shows a stack as one "
-                   "gallery tile, and merges / splits stacks and animations.",
+    "description": "Stacks raws with their JPEGs and burst shots into one tile; merge and split "
+                   "stacks.",
     "core":        False,
     "requires":    [],
     "pip":         ["numpy", "Pillow:PIL"],
@@ -168,9 +167,7 @@ def register(host):
     host.add_config_key("stacks_burst_similarity", default=90,
                         validate=lambda v: max(50, min(100, int(round(float(v))))))
     host.add_settings_field(key="stacks_burst", label="Stack burst shots", kind="toggle", pane="module",
-                            help="Group near-identical shots taken in quick succession, from the "
-                                 "dedup scan's similar groups. Needs the Dedup module enabled; runs "
-                                 "after every dedup scan.")
+                            help="Needs Dedup.")
     host.add_settings_field(key="stacks_burst_drift", label="Burst max drift (seconds)", kind="number",
                             pane="module",
                             help="Largest gap between two consecutive shots of one burst.")

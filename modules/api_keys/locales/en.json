@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "API keys",
+    "description": "Bearer keys for other apps, each carrying at most its owner's permissions."
+  },
+  "tabs": {
+    "api_keys": "API keys"
+  }
+}

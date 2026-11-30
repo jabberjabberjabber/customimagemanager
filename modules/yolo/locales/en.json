@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "YOLO (Ultralytics)",
+    "description": "Ultralytics YOLO models for face/object detection, segmentation and pose. Provides the default model for each of those capabilities."
+  }
+}

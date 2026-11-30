@@ -37,8 +37,8 @@ MANIFEST = {
     "id":          "model_share",
     "name":        "Model share",
     "version":     "1.0.0",
-    "description": "Lets devices (a Raspberry Pi, a camera box, the phone app) download a YOLO box model "
-                   "by its name or by a class it can box, optionally exported to ONNX / NCNN / TFLite.",
+    "description": "Lets devices download a YOLO box model by name or class, optionally as ONNX / "
+                   "NCNN / TFLite.",
     "core":        False,
     "requires":    [],
     "pip":         [],

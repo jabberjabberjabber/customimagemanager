@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Email (SMTP)",
+    "description": "A generic SMTP account other modules send mail through: storage alerts and anything else that needs to reach an admin."
+  }
+}

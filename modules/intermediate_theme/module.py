@@ -12,8 +12,8 @@ MANIFEST = {
     "id":          "intermediate_theme",
     "name":        "Layout: Intermediate",
     "version":     "1.1.1",
-    "description": "Timeline / Albums / People / Music / Books tabs down the left; pictures open "
-                   "full screen with the editor and metadata tabs behind a Meta button.",
+    "description": "Timeline, Albums, People, Music and Books tabs on the left; pictures open full "
+                   "screen.",
     "core":        False,
     "requires":    ["theming", "simple_theme"],
     "pip":         [],

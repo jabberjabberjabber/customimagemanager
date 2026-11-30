@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Sessions & devices",
+    "description": "List the browsers and apps signed in to an account, log one out, or log out everywhere else."
+  },
+  "tabs": {
+    "sessions": "Sessions & devices"
+  }
+}

@@ -25,8 +25,8 @@ MANIFEST = {
     "id":          "google_photos_import",
     "name":        "Google Photos import",
     "version":     "1.1.0",
-    "description": "Import Google Photos from Google Takeout (once, or by watching a folder new Takeouts land "
-                   "in): dates, GPS, descriptions, people, favourites and albums from the JSON sidecars.",
+    "description": "Import Google Takeout exports (once, or from a watched folder) with dates, GPS,"
+                   " people, favorites and albums.",
     "core":        False,
     "requires":    ["fetch"],
     "pip":         [],

@@ -1,0 +1,43 @@
+{
+  "module": {
+    "name": "Integrity checks",
+    "description": "Background checks for missing, changed and corrupted files, wrong size metadata and broken sidecars. Findings show in Review."
+  },
+  "fields": {
+    "corrupt_strip_audio": {
+      "label": "Turn audio-only videos into audio files",
+      "help": "Keeps tags, albums and history."
+    },
+    "corrupt_meta_check": {
+      "label": "Check size metadata against the pixels",
+      "help": "Mismatches show in Review -> Wrong metadata."
+    },
+    "integrity_enabled": {
+      "label": "Check the library in the background"
+    },
+    "integrity_cheap_minutes": {
+      "label": "Quick check: minutes per full cycle",
+      "help": "Finds deleted, moved and changed files."
+    },
+    "integrity_cheap_batch": {
+      "label": "Quick check: files per step"
+    },
+    "integrity_deep_enabled": {
+      "label": "Deep check (re-hash files while idle)"
+    },
+    "integrity_deep_days": {
+      "label": "Deep check: days per full cycle",
+      "help": "Every file is re-read and its hash compared with the indexed one; only while nobody uses the server."
+    },
+    "integrity_deep_mb_per_s": {
+      "label": "Deep check: read limit (MB/s, 0 = none)"
+    },
+    "integrity_notify": {
+      "label": "Notify admins about new issues"
+    },
+    "integrity_auto_purge": {
+      "label": "Auto purge leftovers",
+      "help": "Temp files, empty files and orphan sidecars older than 7 days go to the trash."
+    }
+  }
+}

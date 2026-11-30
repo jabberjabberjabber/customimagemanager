@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Segmentation (masks)",
+    "description": "Turns segmenter output into region masks for the Segment buttons, the pipeline and the background sweep."
+  }
+}

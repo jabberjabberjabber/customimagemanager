@@ -378,9 +378,7 @@ def register(host):
                             options=[{"value": "listed", "label": "Only the hosts above"},
                                      {"value": "all", "label": "Every site yt-dlp supports "
                                                               "(after gallery-dl)"}],
-                            help="With every site, a URL no other fetcher claims goes to yt-dlp "
-                                 "when it has an extractor for it (Vimeo, Twitch, SoundCloud, "
-                                 "Bandcamp, news sites...). The Fetch dialog can pick yt-dlp for any URL.")
+                            help="URLs no other fetcher handles go to yt-dlp.")
     _ARCHIVE = os.path.join(os.path.dirname(host.media_dir), "ytdlp_archive.txt")
 
     def _carry_old_settings():

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Pose (skeleton)",
+    "description": "Body and whole-body pose estimation, drawn on the canvas and runnable in bulk."
+  }
+}

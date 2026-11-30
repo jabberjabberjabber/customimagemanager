@@ -31,8 +31,8 @@ MANIFEST = {
     "id":          "apple_photos_import",
     "name":        "Apple Photos import",
     "version":     "1.1.0",
-    "description": "Import from iCloud Photos - live and periodic via the iCloud web API, with optional purge "
-                   "from iCloud once safely imported - or from Apple's data export.",
+    "description": "Import from iCloud Photos (live, periodic, optional purge) or from Apple's data"
+                   " export.",
     "core":        False,
     "requires":    ["fetch"],
     "pip":         ["pyicloud", "rich"],

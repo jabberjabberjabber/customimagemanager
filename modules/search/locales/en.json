@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Search & Sort",
+    "description": "Gallery filters (ratio, tags:+a,-b, person name, counts, rating, ext, text fields) and sort: keys."
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "module": {
+    "name": "Vision LLM (OpenAI-compatible)",
+    "description": "Uses the configured vision-capable chat model for detection, classification, tagging, description and quality judgement."
+  },
+  "fields": {
+    "vlm_prompt_book_tag": {
+      "label": "Book tags prompt",
+      "help": "The book's text (or first page) and its existing shelf tags are added to it."
+    },
+    "vlm_prompt_book_describe": {
+      "label": "Book blurb prompt"
+    },
+    "oai_endpoint": {
+      "label": "OpenAI-compatible endpoint",
+      "help": "Base URL or /v1/chat/completions."
+    },
+    "oai_key": {
+      "label": "API key"
+    },
+    "oai_model": {
+      "label": "Chat model",
+      "help": "Pick from what the endpoint reports, or type a name if it lists none."
+    },
+    "oai_system_prompt": {
+      "label": "System prompt"
+    },
+    "oai_concurrency": {
+      "label": "Parallel background requests",
+      "help": "Match the server's parallel slots (llama-server -np N)."
+    },
+    "oai_verify_mode": {
+      "label": "Confirm answers with a second model"
+    },
+    "oai_verify_endpoint": {
+      "label": "Confirming endpoint",
+      "help": "Blank = the endpoint above (another model on the same server)."
+    },
+    "oai_verify_key": {
+      "label": "Confirming API key",
+      "help": "Blank = the key above, only when the endpoint is blank too."
+    },
+    "oai_verify_model": {
+      "label": "Confirming model"
+    },
+    "oai_verify_concurrency": {
+      "label": "Confirming parallel requests"
+    },
+    "oai_verify_min_prob": {
+      "label": "Flag yes/no and choice answers under this probability",
+      "help": "0 = off. Needs a server that returns logprobs."
+    },
+    "image_categories": {
+      "label": "Image categories (classify)",
+      "help": "Comma-separated. Classification picks exactly one; it becomes the image's Type in the AI analysis."
+    }
+  },
+  "tabs": {
+    "vlm": "AI actions"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "module": {
+    "name": "yt-dlp fetcher",
+    "description": "Fetch videos, songs, playlists and whole channels from YouTube and the other sites yt-dlp supports into the download queue."
+  },
+  "fields": {
+    "ytdlp_hosts": {
+      "label": "yt-dlp hosts",
+      "help": "Comma-separated hostnames always fetched with yt-dlp (subdomains included), ahead of gallery-dl."
+    },
+    "ytdlp_sites": {
+      "label": "yt-dlp: other sites",
+      "help": "URLs no other fetcher handles go to yt-dlp."
+    }
+  }
+}

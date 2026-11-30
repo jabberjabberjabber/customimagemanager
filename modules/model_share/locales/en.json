@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Model share",
+    "description": "Lets devices download a YOLO box model by name or class, optionally as ONNX / NCNN / TFLite."
+  }
+}

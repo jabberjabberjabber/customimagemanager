@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Archive",
+    "description": "Archive files out of the library (Immich-style), auto-archive by age / rating / tags, and an optional compressed cold store."
+  },
+  "tabs": {
+    "archive": "Archive"
+  }
+}

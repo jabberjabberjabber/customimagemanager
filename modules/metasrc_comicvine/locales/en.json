@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "Comic Vine (comics)",
+    "description": "Comic volume metadata from comicvine.gamespot.com (publisher, year, description). Needs a Comic Vine API key."
+  },
+  "fields": {
+    "metasrc_comicvine_key": {
+      "label": "Comic Vine API key"
+    }
+  }
+}

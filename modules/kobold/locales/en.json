@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "KoboldCpp",
+    "description": "Run a local koboldcpp server (GGUF, HuggingFace auto-download) and feed it to the vision-LLM module as its endpoint."
+  },
+  "tabs": {
+    "kobold": "Kobold"
+  }
+}

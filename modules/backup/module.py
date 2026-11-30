@@ -355,13 +355,9 @@ def register(host):
     host.add_settings_field(key="backup_dir", label="Backup folder", kind="text", pane=TAB,
                             help="Blank: .backups in the media folder. Relative paths are under the media folder.")
     host.add_settings_field(key="backup_max_wait_hours", label="Run anyway after waiting (hours)",
-                            kind="number", pane=TAB,
-                            help="A due backup that found no idle moment for this long runs while the "
-                                 "server works (one-step copy, safe under live writes).")
+                            kind="number", pane=TAB)
     host.add_settings_field(key="backup_idle_seconds", label="Wait for this many idle seconds",
-                            kind="number", pane=TAB,
-                            help="A scheduled backup only starts after the server has been quiet this long: "
-                                 "no requests, no writes to the database and no background jobs.")
+                            kind="number", pane=TAB)
 
     roles = set(getattr(core.features, "ROLE_LEVELS", {}) or {}) | {"viewer", "uploader", "custom"}
     host.register_feature(FEATURE, "Database backups", section="admin", section_label="Admin",

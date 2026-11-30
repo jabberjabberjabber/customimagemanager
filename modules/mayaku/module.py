@@ -46,9 +46,8 @@ MANIFEST = {
     "id":          "mayaku",
     "name":        "Mayaku (UniQuery / ConvNeXt)",
     "version":     "1.1.0",
-    "description": "Mayaku detection / instance-segmentation / keypoint "
-                   "models (Objects365-pretrained zoo, or your own .pth). "
-                   "Provides detect, segment, pose and path-dispatched box.",
+    "description": "Mayaku detection, segmentation and keypoint models (Objects365 zoo or your own "
+                   ".pth).",
     "core":        False,
     "requires":    [],
     "pip":         ["mayaku"],

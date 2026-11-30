@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Memories",
+    "description": "On this day: files taken on the same day in earlier years, as a gallery view and a strip above the grid."
+  },
+  "fields": {
+    "memories_window_days": {
+      "label": "Memories: days either side (0 = exact day)",
+      "help": "1-3 widens 'on this day' to nearby days; 0 matches the exact month and day."
+    },
+    "memories_min_files": {
+      "label": "Memories: minimum files per year",
+      "help": "A year needs at least this many files on the day to become a memory."
+    },
+    "memories_show_on_start": {
+      "label": "Memories: show 'On this day' when the app loads"
+    }
+  }
+}

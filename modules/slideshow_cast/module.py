@@ -36,9 +36,8 @@ MANIFEST = {
     "id":          "slideshow_cast",
     "name":        "Slideshow: cast to another screen",
     "version":     "1.0.0",
-    "description": "Play the slideshow on a second screen: the browser's cast picker (Chromecast, "
-                   "Miracast, AirPlay), a window on another monitor, or a link / QR code for "
-                   "any TV browser.",
+    "description": "Play the slideshow on another screen: cast, a second window, or a link / QR "
+                   "code.",
     "core":        False,
     "requires":    ["slideshow"],
     "pip":         ["qrcode"],
@@ -161,8 +160,7 @@ def register(host):
                             help="A receiver link stops working this long after the show was last driven.")
     host.add_settings_field(key="cast_public_base", label="Receiver link base URL",
                             kind="text", pane="module",
-                            help="Blank uses this page's address. Set it when the TV reaches the server "
-                                 "by another name (https://photos.example.lan).")
+                            help="Blank = this page's address.")
     host.on_startup(lambda: setattr(sessions, "ttl_hours", float(host.config.get("cast_session_hours") or 12)))
 
     def _base():

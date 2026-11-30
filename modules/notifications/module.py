@@ -272,8 +272,7 @@ def register(host):
                             kind="number", pane="module")
     host.add_settings_field(key="notifications_dedupe_minutes", label="Suppress repeats for (minutes)",
                             kind="number", pane="module",
-                            help="A producer's repeat of the same alert to the same person within "
-                                 "this window is dropped. 0 = never suppress.")
+                            help="0 = never.")
 
     host.provide_service("notifications", notes)
 

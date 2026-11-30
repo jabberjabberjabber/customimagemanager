@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Danbooru (photos)",
+    "description": "Tags, artist and source URL for an image found on danbooru.donmai.us by md5; the search box doubles as a Danbooru tag query."
+  }
+}

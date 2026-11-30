@@ -126,6 +126,9 @@ function boot(opts = {}) {
   const ctx = dom.getInternalVMContext();
   const run = (code, name = "inline") => vm.runInContext(code, ctx, { filename: name });
   const errors = [];
+  // the page's strings (inline scripts don't run here): what globals.js _t() reads
+  const i18n = html.match(/window\.CIM_I18N=(\{.*?\});window\.CIM_MODULE_ASSETS=/s);
+  window.CIM_I18N = i18n ? JSON.parse(i18n[1]) : {};
   for (const s of scripts) {
     const p = path.join(ROOT, s);
     try { run(fs.readFileSync(p, "utf8"), s); }

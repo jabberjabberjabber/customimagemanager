@@ -1,0 +1,9 @@
+{
+  "module": {
+    "name": "Peer share",
+    "description": "Share folders, albums and tags with other instances and paired devices. End-to-end encrypted."
+  },
+  "tabs": {
+    "family_share": "Peer share"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "FTP server",
+    "description": "Browse, download and upload the library over FTP / FTPS with the app's accounts."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Barcodes (scan + decode)",
+    "description": "Detect and decode barcodes and QR codes and save each as a BarCode region."
+  }
+}

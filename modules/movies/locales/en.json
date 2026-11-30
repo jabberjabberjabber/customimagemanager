@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Movies",
+    "description": "Movie library with posters, fanart, .nfo metadata and subtitles; Movies tab."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "module": {
+    "name": "Gelbooru (photos)",
+    "description": "Tags and source URL for an image found on gelbooru.com by md5; the search box doubles as a tag query. API key + user id optional."
+  },
+  "fields": {
+    "metasrc_gelbooru_key": {
+      "label": "Gelbooru API key (optional)"
+    },
+    "metasrc_gelbooru_user": {
+      "label": "Gelbooru user id (optional)"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "MediaPipe pose",
+    "description": "MediaPipe BlazePose (33 pts) and Holistic (543 pts: body + face mesh + hands) as pose providers. CPU-friendly."
+  }
+}

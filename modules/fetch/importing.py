@@ -477,8 +477,7 @@ def _register_shared(host):
                         validate=lambda v: str(v or "imports").strip() or "imports")
     host.add_settings_field(key="import_root", label="Import folder", kind="text",
                             pane="general", tab="general", section="system",
-                            help="Takeout / Apple export zips or folders go here (relative to the app, or "
-                                 "absolute). In Docker, ./imports is mounted there.")
+                            help="For Takeout and Apple export zips.")
 
 
 # -- items and the one delivery loop every importer uses --------------------

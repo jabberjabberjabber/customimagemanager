@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Immich import",
+    "description": "Import a whole Immich library (originals, albums, tags, people, dates, GPS) with an API key."
+  }
+}
