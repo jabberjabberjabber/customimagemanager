@@ -29,6 +29,13 @@ dep won't install just reports it and stays off.
 
 Windows: use docker, or WSL.
 
+Desktop app (a native window onto the same server; starts a private one when
+none is running, see [desktop/README.md](desktop/README.md)):
+
+```
+./run_desktop.sh
+```
+
 alternatively:
 
 ```

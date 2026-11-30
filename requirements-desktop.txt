@@ -1,0 +1,5 @@
+# The desktop app (python -m desktop / run_desktop.sh). It only needs these on the
+# machine that shows the window; the server it starts or connects to has its own deps.
+dearpygui>=2.0
+pillow
+numpy

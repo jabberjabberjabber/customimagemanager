@@ -9087,6 +9087,23 @@ def _inject_page_assets():
     return {"core_js_urls": core, "module_assets": _page_module_assets(), "module_ui": _module_ui()}
 
 
+def _listen_address(argv, env):
+    """! @brief (host, port) to serve on: --host / --port, else CIM_HOST / CIM_PORT,
+    else 0.0.0.0:8000. Both `--port 8001` and `--port=8001` are accepted."""
+    opts = {"host": env.get("CIM_HOST") or "0.0.0.0", "port": env.get("CIM_PORT") or "8000"}
+    for i, a in enumerate(argv):
+        for k in ("host", "port"):
+            if a == f"--{k}" and i + 1 < len(argv):
+                opts[k] = argv[i + 1]
+            elif a.startswith(f"--{k}="):
+                opts[k] = a.split("=", 1)[1]
+    try:
+        port = int(opts["port"])
+    except ValueError:
+        port = 8000
+    return opts["host"], port
+
+
 if __name__=='__main__':
     from waitress import serve
     thread_manager.set_activity_source(lambda: _last_activity)
@@ -9135,6 +9152,9 @@ if __name__=='__main__':
         _start_upload_workers()
         thread_manager.wake()
     threading.Thread(target=_boot_tiering_then_workers, daemon=True, name="cim-boot").start()
-    access_logger.info("Serving on :8000")
-    serve(app, host='0.0.0.0', port=8000, threads=state["wsgi_threads"], connection_limit=1000,
+    # --host / --port (or CIM_HOST / CIM_PORT): the desktop app runs a private server on
+    # 127.0.0.1; the default stays every interface on 8000
+    _host, _port = _listen_address(sys.argv[1:], os.environ)
+    access_logger.info(f"Serving on {_host}:{_port}")
+    serve(app, host=_host, port=_port, threads=state["wsgi_threads"], connection_limit=1000,
     channel_timeout=300, channel_request_lookahead=1)
