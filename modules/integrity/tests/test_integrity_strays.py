@@ -323,14 +323,21 @@ def test_dismissed_issue_stays_dismissed_and_any_row_can_be_deleted(host, client
     assert _issue(host, side)["resolved"]
     open_ = [i["rel_path"] for i in client.get("/api/integrity/issues").get_json()["issues"]]
     assert side not in open_
-    # a missing file's issue: Delete drops its rows
+    # a file gone from disk: the check itself drops its rows (no issue left to purge)
     pic = _put(stray_dir, "gone.jpg", _jpeg(9))
     _svc(host)["scan"](stray_dir)
     os.remove(media_path(pic))
     client.post("/api/integrity/recheck", json={"rel_path": pic})
+    assert _row(host, pic) is None and _issue(host, pic) is None
+    # an unreachable file's issue (a dangling link): Delete drops its rows
+    pic = _put(stray_dir, "offline.jpg", _jpeg(11))
+    _svc(host)["scan"](stray_dir)
+    os.remove(media_path(pic))
+    os.symlink(media_path(pic) + ".nowhere", media_path(pic))
+    client.post("/api/integrity/recheck", json={"rel_path": pic})
     assert _issue(host, pic)["kind"] == "missing"
     r = client.post("/api/integrity/purge", json={"rel_paths": [pic]}).get_json()
-    assert r["purged"] == [{"rel_path": pic, "to": "gone"}] and _row(host, pic) is None
+    assert r["success"] and _row(host, pic) is None
 
 
 def test_broken_sidecar_fixed(host, client, stray_dir):

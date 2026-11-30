@@ -414,29 +414,6 @@ what the `albums` / `album_members` rows lack from them. An album's `sort`
 (`/api/albums/sort`) is a `sort:` key, `added` or `manual`, and orders `/api/list?album=`
 unless the query has its own `sort:`.
 
-**Sync.** `POST /api/sync {mode: "quick" | "full"}` (the Sync button;
-shift-click = full) runs one background job, followed with `GET /api/sync/status`:
-purge rows of deleted files; push (rewrite files whose last metadata write
-failed, then `library.sync` push); pull (quick: re-index files whose file or
-sidecar changed; full: every file; then `library.sync` pull). `/api/reconcile`
-is an alias of a quick sync.
-
-**Integrity checks.** Between syncs the `integrity` module walks the `files`
-rows in the background: a quick pass re-indexes files whose size, mtime or
-sidecar changed outside the app and reports missing ones (rows stay; purging is
-Sync's job); a deep pass, only while idle, re-hashes files against
-`files.sha256` (same size and mtime, different hash = corruption) and checks
-that images decode and sidecars parse. Results are in `integrity_issues`;
-broken sidecars are reported, never rewritten. It skips the file a tier
-rebalance is moving (`core.tiering.moving()` -> `{active, rel}`).
-The quick cycle then walks the media tree (resumable, a budget per tick): a
-readable image / video with no row - put there outside the app - is indexed in
-place and counted as adopted; anything else is an `invalid` issue with a reason
-(unsupported, zero-byte, mislabeled, undecodable, temp / partial leftover,
-orphan .xmp, no decoder), and rows of files that are no library kind any more
-or indexed as 0x0 are `invalid_row`. Purge (manual, or `integrity_auto_purge`
-for old leftovers only) moves files to the trash bin via `file.trash`, else to
-`<media>/.cim/quarantine/<date>/`.
 
 **What the library indexes.** `media_types.is_library_file` /
 `LIBRARY_EXTS_now()` accept every readable kind on disk

@@ -130,6 +130,13 @@ def missing_detail(path):
     return "file not found"
 
 
+def entry_gone(path, media_dir):
+    """! @brief A library path that no longer exists at all (deleted, or its folder moved
+    or renamed outside the app), as opposed to one that is only unreachable: a dangling
+    tier link (lexists) or a library that is not mounted right now (no media_dir)."""
+    return os.path.isdir(media_dir) and not os.path.lexists(path)
+
+
 def sidecar_needs_index(side_mtime, row_mtime, seen_side_mtime, last_sync):
     """! @brief The sidecar changed outside the app since we last saw it.
     @param seen_side_mtime  the sidecar mtime recorded at the last check or in-app

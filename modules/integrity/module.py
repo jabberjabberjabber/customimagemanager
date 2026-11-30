@@ -150,7 +150,8 @@ def register(host):
                             kind="toggle", pane=TAB)
     host.add_settings_field(key="integrity_cheap_minutes", label="Quick check: minutes per full cycle",
                             kind="number", pane=TAB,
-                            help="Stats every file and sidecar: missing files are reported, changed "
+                            help="Stats every file and sidecar: files deleted or moved outside the app "
+                                 "leave the library, unreachable ones are reported, changed "
                                  "ones re-indexed. A cycle starts at most this often.")
     host.add_settings_field(key="integrity_cheap_batch", label="Quick check: files per step",
                             kind="number", pane=TAB)
@@ -611,7 +612,7 @@ def register(host):
     def check_cheap(rel, row, new, now, since):
         """! @brief Stat one file and its sidecar; report missing, re-index changed.
         @param row    its files row; @param new {kind: [rel]} collects new issues.
-        @return "missing" | "reindexed" | "sidecar" | "ok" | "skipped".
+        @return "missing" | "purged" | "reindexed" | "sidecar" | "ok" | "skipped".
         """
         fp = host.safe_path(host.media_dir, rel)
         if not fp:
@@ -622,6 +623,13 @@ def register(host):
             mv = tier_moving()
             if mv["active"] and mv["rel"] == rel:
                 return "skipped"  # being relinked right now; the next cycle looks again
+            if checks.entry_gone(fp, host.media_dir):
+                # deleted or moved away outside the app (the walk adopts it at its new
+                # place): its rows go now rather than waiting for a Sync
+                core.thumb_drop(rel)
+                core.purge_file_everywhere(rel)  # file.deleted drops its issue rows
+                return "purged"
+            # a dangling tier link or an unmounted library: report, keep the rows
             if flag(rel, "missing", checks.missing_detail(fp), now):
                 new.setdefault("missing", []).append(rel)
             return "missing"
@@ -986,7 +994,7 @@ def register(host):
             notify(new)
             r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
             return (dict(r) if r else None), ""
-        if check_cheap(rel, row, new, now, last_sync()) != "missing":
+        if check_cheap(rel, row, new, now, last_sync()) not in ("missing", "purged"):
             check_deep(rel, new, now, mb_per_s=0, decode=True)
         r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
         return (dict(r) if r else None), ""

@@ -1,5 +1,6 @@
 """! @file
-@brief Integrity module: missing files (no purge), re-index on change, silent
+@brief Integrity module: gone files purged, unreachable ones reported (no purge),
+moved folders followed, re-index on change, silent
 corruption found by the deep pass, broken sidecars left untouched, accept, resolve,
 and the scheduler rule."""
 import hashlib
@@ -40,24 +41,73 @@ def _flip_byte_keep_mtime(path):
     return st
 
 
-def test_missing_detected_not_purged(client, host, upload):
+def test_unreachable_detected_not_purged(client, host, upload):
+    """A path that is still there but does not open (a dangling tier link) is reported."""
     fn = upload(seed=7101, name="ig_missing.png")
-    os.rename(media_path(fn), media_path(fn) + ".away")
+    fp = media_path(fn)
+    os.rename(fp, fp + ".away")
+    os.symlink(fp + ".nowhere", fp)                       # a tier link whose drive is offline
     try:
         new = {}
         assert _svc(host)["check_cheap"](fn, _row(host, fn), new, time.time(), 0) == "missing"
         assert new == {"missing": [fn]}
         i = _issue(host, fn)
         assert i["kind"] == "missing" and i["resolved"] is None
-        assert _row(host, fn) is not None                     # Sync purges, not us
+        assert _row(host, fn) is not None                     # may come back: rows stay
         j = client.get("/api/integrity/issues").get_json()
         assert j["success"] and any(x["rel_path"] == fn for x in j["issues"])
         assert j["status"]["counts"].get("missing", 0) >= 1
     finally:
-        os.rename(media_path(fn) + ".away", media_path(fn))
+        os.remove(fp)
+        os.rename(fp + ".away", fp)
     # back on disk: the next check resolves it
     assert _svc(host)["check_cheap"](fn, _row(host, fn), {}, time.time(), 0) != "missing"
     assert _issue(host, fn)["resolved"] is not None
+
+
+def test_gone_file_purged(client, host, upload):
+    """A file deleted or moved away outside the app loses its rows without a Sync."""
+    fn = upload(seed=7104, name="ig_gone.png")
+    fp = media_path(fn)
+    os.rename(fp, fp + ".away")
+    try:
+        new = {}
+        assert _svc(host)["check_cheap"](fn, _row(host, fn), new, time.time(), 0) == "purged"
+        assert new == {} and _row(host, fn) is None and _issue(host, fn) is None
+        assert client.get("/api/thumb/" + fn).status_code == 404
+        assert fn not in client.get("/api/list_all").get_json()["filenames"]
+    finally:
+        os.remove(fp + ".away")
+        side = os.path.splitext(fp)[0] + ".xmp"
+        if os.path.exists(side):
+            os.remove(side)
+
+
+def test_moved_folder_follows(client, host):
+    """A folder moved outside the app: the old rows go, the walk adopts the new place."""
+    import shutil
+    from PIL import Image
+    src, dst = media_path("ig_mv_src"), media_path("ig_mv_dst")
+    os.makedirs(src, exist_ok=True)
+    rels = []
+    for i in range(3):
+        Image.new("RGB", (8, 8), (40 * i, 0, 0)).save(os.path.join(src, f"p{i}.png"))
+        rels.append(f"ig_mv_src/p{i}.png")
+    _svc(host)["scan"]("ig_mv_src")
+    assert all(_row(host, r) is not None for r in rels)
+    shutil.move(src, dst)
+    try:
+        for r in rels:
+            assert _svc(host)["check_cheap"](r, _row(host, r), {}, time.time(), 0) == "purged"
+        _svc(host)["scan"]("ig_mv_dst")
+        assert all(_row(host, r) is None for r in rels)
+        assert all(_row(host, r.replace("ig_mv_src", "ig_mv_dst")) is not None for r in rels)
+    finally:
+        for r in rels:
+            client.post("/api/delete", json={"filename": r.replace("ig_mv_src", "ig_mv_dst"),
+                                             "permanent": True})
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.rmtree(src, ignore_errors=True)
 
 
 def test_changed_mtime_reindexes(host, upload):
