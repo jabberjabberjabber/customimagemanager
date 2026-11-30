@@ -26,6 +26,7 @@ place. This module owns:
   - music videos: a video beside a track with the same name plays in place of
     the visualizer when the track does; a video track shows itself.
 """
+import hashlib
 import io
 import json
 import os
@@ -207,6 +208,175 @@ def register(host):
         db().commit()
         return True
 
+    # -- song pictures -----------------------------------------------------
+    # Like book covers: made once, when a song is indexed, and kept. A song shows its
+    # cover art; one with none gets a waveform (the encoding module draws it) written
+    # into its own cover slot, so the file stays the source and other players show it
+    # too. The gallery picture - the art at the thumbnail settings - is kept in
+    # <media>/.musiccache and recorded in music_art; /api/music/art only sends it.
+    # Every song has one: tracks in a music section and audio elsewhere alike.
+    host.add_table("""
+        CREATE TABLE IF NOT EXISTS music_art (
+            rel_path TEXT PRIMARY KEY,
+            mtime    REAL,               -- the file's, when its picture was made
+            art      TEXT DEFAULT '',    -- file name under .musiccache/ ('' = no picture)
+            width    INTEGER,
+            height   INTEGER,
+            ours     INTEGER DEFAULT 0,  -- the art is a waveform this app made
+            style    INTEGER DEFAULT 0   -- ART_STYLE it was made in
+        )""", kind="cache")
+    ## @brief Bumped when the waveform drawing changes: ours made in an older style are redrawn.
+    ART_STYLE = 1
+    _art_lock = threading.Lock()
+
+    def _gen_covers():
+        return str(host.config.get("music_generate_covers", True)).strip().lower() \
+            not in ("0", "false", "no", "off", "")
+    host.add_config_key("music_generate_covers", default=True,
+                        validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
+    host.add_settings_field(key="music_generate_covers", label="Make a waveform cover for songs without art",
+                            kind="toggle", pane="media", section="audio",
+                            help="The song's waveform, written into its own cover slot (MP3, FLAC, M4A, "
+                                 "Ogg, Opus, WAV, AIFF) and shown in the gallery as a short strip. A song's "
+                                 "own art, or a cover image in its folder, is never replaced.")
+
+    def _enc():
+        return host.get_service("encoding")
+
+    def _art_dir():
+        d = os.path.join(host.media_dir, ".musiccache")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _art_name(rel_path, mime):
+        h = hashlib.sha1(rel_path.encode("utf-8")).hexdigest()
+        return h + (".webp" if mime == "image/webp" else ".jpg")
+
+    def _drop_art(rel_path):
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (rel_path,)).fetchone()
+        if r and r["art"]:
+            try:
+                os.remove(os.path.join(_art_dir(), r["art"]))
+            except OSError:
+                pass
+        db().execute("DELETE FROM music_art WHERE rel_path=?", (rel_path,))
+        db().commit()
+
+    def make_art(rel_path, abs_path, force=False, redraw=True):
+        """! @brief A song's picture, made if new, changed or (force) asked for: its cover
+        art, else a waveform written into the file (music_generate_covers); kept at the
+        thumbnail settings. @param redraw  False keeps a waveform already in the file
+        (only its thumbnail is redone). @return True when it was (re)made."""
+        enc = _enc()
+        if enc is None or not hasattr(enc, "song_thumbnail"):
+            return False
+        try:
+            mtime = os.path.getmtime(abs_path)
+        except OSError:
+            return False
+        with _art_lock:
+            row = db().execute("SELECT mtime, ours, style FROM music_art WHERE rel_path=?",
+                               (rel_path,)).fetchone()
+            stale = bool(row and row["ours"] and (row["style"] or 0) < ART_STYLE)
+            if not force and not stale and row and row["mtime"] is not None \
+                    and abs(row["mtime"] - mtime) < 1e-6:
+                return False
+            got = ml.read_cover(abs_path, any_image=_in_section(rel_path))
+            ours = bool(got) and ml.generated_cover(abs_path)
+            data = got[0] if got else None
+            if _gen_covers() and (not got or (ours and stale and redraw)):
+                wave = enc.song_waveform(abs_path)
+                if wave:
+                    if ml.write_cover(abs_path, wave, replace_generated=ours):
+                        mtime = os.path.getmtime(abs_path)     # we changed it: not "changed" again
+                    data, ours = wave, True
+            name, w, h = "", None, None
+            t = enc.song_thumbnail(data) if data else None
+            if t:
+                pic, mime, w, h = t
+                name = _art_name(rel_path, mime)
+                try:
+                    with open(os.path.join(_art_dir(), name), "wb") as f:
+                        f.write(pic)
+                except OSError as e:
+                    log.warning(f"music: picture of {rel_path}: {e}")
+                    name, w, h = "", None, None
+            old = db().execute("SELECT art FROM music_art WHERE rel_path=?", (rel_path,)).fetchone()
+            if old and old["art"] and old["art"] != name:
+                try:
+                    os.remove(os.path.join(_art_dir(), old["art"]))
+                except OSError:
+                    pass
+            db().execute("INSERT OR REPLACE INTO music_art (rel_path, mtime, art, width, height, ours, style) "
+                         "VALUES (?,?,?,?,?,?,?)", (rel_path, mtime, name, w, h, 1 if ours else 0, ART_STYLE))
+            db().commit()
+            return True
+
+    def _art_safe(rel_path, abs_path, **kw):
+        try:
+            return make_art(rel_path, abs_path, **kw)
+        except Exception as e:
+            log.warning(f"music: picture of {rel_path}: {e}")
+            return False
+
+    def art_dims(paths):
+        """! @brief {rel_path: {"w", "h"}} of the songs among `paths` that have a picture."""
+        out = {}
+        paths = [p for p in paths if p and _is_track_file(p) and not _is_video(p)]
+        for i in range(0, len(paths), 500):
+            chunk = paths[i:i + 500]
+            q = ",".join("?" * len(chunk))
+            for r in db().execute(f"SELECT rel_path, width, height FROM music_art WHERE art<>'' "
+                                  f"AND rel_path IN ({q})", chunk).fetchall():
+                out[r["rel_path"]] = {"w": r["width"], "h": r["height"]}
+        return out
+    # the gallery lists audio outside the sections as files: their tiles get the picture's size
+    host.register_file_enricher(lambda _db, paths: {p: {"song_art": d} for p, d in art_dims(paths).items()})
+
+    _backfill_busy = threading.Event()
+
+    def backfill_art():
+        """! @brief Pictures for songs indexed before they were made (or that changed
+        while nothing indexed them), and ours drawn in an older style: the music
+        sections' tracks and the audio the core indexes elsewhere."""
+        if _backfill_busy.is_set():
+            return
+        _backfill_busy.set()
+        try:
+            rels = [r["rel_path"] for r in db().execute("SELECT rel_path FROM music").fetchall()
+                    if not _is_video(r["rel_path"])]
+            try:
+                rels += [r["rel_path"] for r in db().execute(
+                    "SELECT rel_path FROM files WHERE media_kind='audio'").fetchall()]
+            except Exception:
+                pass
+            have = {r["rel_path"]: r for r in db().execute(
+                "SELECT rel_path, mtime, ours, style FROM music_art").fetchall()}
+            for rp in dict.fromkeys(rels):
+                h = have.get(rp)
+                if h is not None and not (h["ours"] and (h["style"] or 0) < ART_STYLE):
+                    continue       # changed files reach make_art through file.index
+                ap = host.safe_path(host.media_dir, rp)
+                if ap and os.path.exists(ap):
+                    _art_safe(rp, ap)
+            # pictures of songs that are gone
+            known = set(rels)
+            for rp in [r for r in have if r not in known]:
+                _drop_art(rp)
+        finally:
+            _backfill_busy.clear()
+    host.on("library.reconcile", lambda: threading.Thread(target=backfill_art, daemon=True).start())
+
+    def song_thumbs():
+        """! @brief Songs with a picture (the encoding module's Regenerate thumbnails)."""
+        return [r["rel_path"] for r in db().execute(
+            "SELECT rel_path FROM music_art WHERE art<>''").fetchall()]
+
+    def rebuild_thumb(rel_path):
+        """! @brief A song's picture again at the current thumbnail settings."""
+        ap = host.safe_path(host.media_dir, rel_path)
+        return bool(ap and os.path.exists(ap) and make_art(rel_path, ap, force=True, redraw=False))
+
     def _drop_outside():
         """! @brief Forget rows of files that are not in a music section any more
         (moved out, or indexed before sections existed)."""
@@ -231,6 +401,8 @@ def register(host):
             _drop_outside()
             state.update(total=len(paths), indexed=0)
             for rp, ap in paths:
+                if not _is_video(ap):
+                    _art_safe(rp, ap)       # first: writing a waveform cover changes the file
                 try:
                     upsert(rp, ap, force=force)
                 except Exception as e:
@@ -338,6 +510,8 @@ def register(host):
             return None
         if not _is_audio(abs_path):
             return None
+        # its picture first: writing a waveform cover changes the file
+        _art_safe(rel_path, abs_path, force=force)
         if not _in_section(rel_path):
             # audio outside a music section is not a track: a stale row goes and the
             # core indexes the file like any other (a stub row, so it is still a
@@ -361,6 +535,7 @@ def register(host):
             _videos_dirty()
         if not _is_track_file(old_rel) and not _is_track_file(new_rel):
             return None
+        _rename_art(old_rel, new_rel)
         if _is_music(new_rel):
             if _is_music(old_rel):
                 host.update_file(table="music", where=("rel_path=?", (old_rel,)),
@@ -374,9 +549,27 @@ def register(host):
         return None
     host.on("file.renamed", _file_renamed)
 
+    def _rename_art(old_rel, new_rel):
+        """! @brief A song's picture follows it (its cache file is named after the path)."""
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (old_rel,)).fetchone()
+        if r is None:
+            return
+        art = r["art"]
+        if art:
+            new_art = _art_name(new_rel, "image/webp" if art.endswith(".webp") else "image/jpeg")
+            try:
+                os.replace(os.path.join(_art_dir(), art), os.path.join(_art_dir(), new_art))
+                art = new_art
+            except OSError:
+                art = ""
+        db().execute("DELETE FROM music_art WHERE rel_path=?", (new_rel,))
+        db().execute("UPDATE music_art SET rel_path=?, art=? WHERE rel_path=?", (new_rel, art, old_rel))
+        db().commit()
+
     def _file_deleted(rel_path):
         if _is_video(rel_path):
             _videos_dirty()
+        _drop_art(rel_path)
         host.update_file(rel_path, table="music", remove=True, dont_write=True)
     host.on("file.deleted", _file_deleted)
 
@@ -811,14 +1004,51 @@ def register(host):
             return jsonify({"success": False, "error": "not found"}), 404
         w, wp = where(["rel_path=?"], [rp])
         r = db().execute(f"SELECT * FROM music{w}", wp).fetchone()
+        ap = None
         if r is None:
             ap = host.safe_path(host.media_dir, rp)
             if ap and os.path.exists(ap) and _is_music(rp):
                 upsert(rp, ap)
                 r = db().execute(f"SELECT * FROM music{w}", wp).fetchone()
         if r is None:
+            if ap and os.path.exists(ap) and _is_audio(ap):
+                # a song outside the sections: playable from the gallery, but not a
+                # track of the library (no row, no embedding, not in the Music tab)
+                return jsonify({"success": True, "song": _loose_song(rp, ap)})
             return jsonify({"success": False, "error": "not found"}), 404
         return jsonify({"success": True, "song": row_dict(r)})
+
+    def _loose_song(rp, ap):
+        """! @brief row_dict's shape for an audio file outside the music sections, read
+        from the file itself (its tags from the core's files row)."""
+        m = ml.read_audio_metadata(ap)
+        f = host.db().execute("SELECT tags FROM files WHERE rel_path=?", (rp,)).fetchone()
+        try:
+            size, created = os.path.getsize(ap), os.path.getmtime(ap)
+        except OSError:
+            size, created = 0, None
+        return {"rel_path": rp,
+                "title": m["title"] or os.path.splitext(os.path.basename(rp))[0],
+                **{k: m[k] for k in ("artist", "album", "albumartist", "track", "disc", "year",
+                                     "genre", "composer", "comment", "duration", "bitrate",
+                                     "samplerate", "channels")},
+                "cluster": None, "tags": json.loads((f["tags"] if f else None) or "[]"),
+                "has_emb": False, "has_cover": bool(ml.read_cover(ap)),
+                "size": size, "created": created, "song_key": "", "video": None}
+
+    def art(filename):
+        """! @brief A song's gallery picture, as made when it was indexed (make_art); never
+        drawn here. 404 when it has none (yet): the tile shows a note instead."""
+        if not host.check_path(filename):
+            return jsonify({"success": False, "error": "not found"}), 404
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (filename,)).fetchone()
+        if not r or not r["art"]:
+            return jsonify({"success": False, "error": "no picture"}), 404
+        p = os.path.join(_art_dir(), r["art"])
+        if not os.path.exists(p):
+            return jsonify({"success": False, "error": "no picture"}), 404
+        return send_file(os.path.abspath(p), conditional=True, max_age=3600,
+                         mimetype="image/webp" if p.endswith(".webp") else "image/jpeg")
 
     _NO_COVER = {}     # rel_path -> mtime known to have no art (spares re-reading the file)
 
@@ -872,7 +1102,9 @@ def register(host):
                                 f"has_cover FROM music{w} ORDER BY rel_path", wp).fetchall()
         except Exception:
             return []
+        dims = art_dims([r["rel_path"] for r in rows])
         return [{"kind": "audio", "filename": r["rel_path"], "rel_path": r["rel_path"],
+                 "art": dims.get(r["rel_path"]),
                  "title": r["title"] or r["rel_path"].rsplit("/", 1)[-1],
                  "artist": r["albumartist"] or r["artist"] or "", "album": r["album"] or "",
                  "duration": r["duration"] or 0, "has_cover": r["has_cover"] != 0,
@@ -1349,6 +1581,7 @@ def register(host):
         ("/api/music/albums", albums, ["GET"], R), ("/api/music/songs", songs, ["GET"], R),
         ("/api/music/genres", genres, ["GET"], R), ("/api/music/track", track, ["GET"], R),
         ("/api/music/cover/<path:filename>", cover, ["GET"], R),
+        ("/api/music/art/<path:filename>", art, ["GET"], R),
         ("/api/music/meta", meta, ["POST"], W), ("/api/music/stream/<path:filename>", stream, ["GET"], R),
         ("/api/music/shuffle", shuffle, ["POST"], R), ("/api/music/similar", similar, ["POST"], R),
         ("/api/music/radio/next", radio_next, ["POST"], R), ("/api/music/radio/played", radio_played, ["POST"], R),
@@ -1361,7 +1594,9 @@ def register(host):
                                        rp, set={k: d[k] for k in _TAG_KEYS + ("tags",) if k in d}
                                    ).get("success", False),
                                    "similar_tracks": similar_tracks, "semantic_songs": semantic_songs,
-                                   "radio_round": radio_round})
+                                   "radio_round": radio_round,
+                                   # song pictures (the encoding module's Regenerate thumbnails)
+                                   "song_thumbs": song_thumbs, "rebuild_thumb": rebuild_thumb})
 
     ## @brief The editor's Similar button routes audio here (embedding module hosts
     # it). The embedding module may load after us, so register lazily.

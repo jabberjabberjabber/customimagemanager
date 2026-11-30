@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 from flask import jsonify, request
 
-from . import convert, demux, playback, probe, schema
+from . import convert, demux, playback, probe, schema, song_art
 from .jobs import Jobs, REENCODE_KINDS
 from .schema import DEFAULTS
 from .settings import _state, needs_av_work, thumb_params, values
@@ -106,6 +106,10 @@ def service():
         read_7z=c.read_7z,
         # thumbnails
         thumb_params=thumb_params,
+        # songs (the music module keeps what these make): a waveform for a song with no
+        # cover art, and a song picture scaled to the thumbnail settings
+        song_waveform=song_art.waveform, song_thumbnail=song_art.thumbnail,
+        song_wave_ratio=song_art.WAVE_RATIO,
         # videos the browser can play (playback.py): what /api/file sends for a video
         video_serve_path=lambda rel, abs_path: _video().serve_path(rel, abs_path),
         video_status=lambda rel, abs_path: _video().status(rel, abs_path),

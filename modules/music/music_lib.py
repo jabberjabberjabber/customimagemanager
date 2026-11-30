@@ -295,6 +295,110 @@ def read_cover(abs_path: str, any_image: bool = False):
         pass
     return None
 
+
+# -- generated cover art ------------------------------------------------------------
+# A song with no art gets a waveform written into its own cover slot (as books get a
+# drawn cover): the file stays the source, and other players show it too. The picture
+# is named GEN_COVER_DESC (the MP4 cover atom has no name: GEN_COVER_ATOM beside it
+# says so), so a redraw only ever replaces a cover this app made.
+GEN_COVER_DESC = "cim-waveform"
+GEN_COVER_ATOM = "----:com.customimagemanager:generated-cover"
+## @brief Containers write_cover can put a picture into (others keep it in the cache).
+COVER_EXTS = {".mp3", ".flac", ".m4a", ".m4p", ".ogg", ".oga", ".opus", ".aiff", ".aif", ".wav"}
+
+
+def _picture(jpeg: bytes, desc: str):
+    """! @brief A FLAC / Vorbis front-cover picture block holding `jpeg`."""
+    from mutagen.flac import Picture
+    p = Picture()
+    p.type, p.mime, p.desc, p.data = 3, "image/jpeg", desc, jpeg
+    return p
+
+
+def write_cover(abs_path: str, jpeg: bytes, replace_generated: bool = False) -> bool:
+    """! @brief Put `jpeg` into the file as its front cover, named GEN_COVER_DESC.
+    Only into a file with no art at all, or (replace_generated) one whose art is a
+    cover this app made, which is swapped; a song's own art is never touched.
+    @return True when the file was written."""
+    if not HAVE_MUTAGEN or not jpeg or os.path.splitext(abs_path)[1].lower() not in COVER_EXTS:
+        return False
+    try:
+        mf = MutagenFile(abs_path)
+        if mf is None:
+            return False
+        own = _embedded_cover(abs_path)
+        if own and not (replace_generated and generated_cover(abs_path)):
+            return False
+        if mf.tags is None:
+            mf.add_tags()
+        tags = mf.tags
+        if hasattr(mf, "add_picture"):                                  # FLAC
+            if replace_generated:
+                keep = [p for p in mf.pictures if p.desc != GEN_COVER_DESC]
+                mf.clear_pictures()
+                for p in keep:
+                    mf.add_picture(p)
+            mf.add_picture(_picture(jpeg, GEN_COVER_DESC))
+        elif type(tags).__name__ == "MP4Tags":                          # MP4 / M4A
+            from mutagen.mp4 import MP4Cover, MP4FreeForm
+            tags["covr"] = [MP4Cover(jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
+            tags[GEN_COVER_ATOM] = [MP4FreeForm(GEN_COVER_DESC.encode())]
+        elif hasattr(tags, "getall"):                                   # ID3: MP3 / AIFF / WAV
+            from mutagen.id3 import APIC
+            if replace_generated:
+                for k in [k for k in tags.keys() if k.startswith("APIC")]:
+                    if getattr(tags[k], "desc", "") == GEN_COVER_DESC:
+                        del tags[k]
+            tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc=GEN_COVER_DESC, data=jpeg))
+        else:                                                           # Ogg Vorbis / Opus
+            import base64
+            key = "metadata_block_picture"
+            old = list(tags.get(key, [])) if replace_generated else []
+            kept = []
+            from mutagen.flac import Picture
+            for b in old:
+                try:
+                    if Picture(base64.b64decode(b)).desc != GEN_COVER_DESC:
+                        kept.append(b)
+                except Exception:
+                    kept.append(b)
+            tags[key] = kept + [base64.b64encode(_picture(jpeg, GEN_COVER_DESC).write()).decode("ascii")]
+        mf.save()
+        return True
+    except Exception:
+        return False
+
+
+def generated_cover(abs_path: str) -> bool:
+    """! @brief True when the file's cover art is one this app made (GEN_COVER_DESC)."""
+    if not HAVE_MUTAGEN:
+        return False
+    try:
+        mf = MutagenFile(abs_path)
+        if mf is None:
+            return False
+        for p in getattr(mf, "pictures", None) or []:                   # FLAC
+            if p.desc == GEN_COVER_DESC:
+                return True
+        tags = getattr(mf, "tags", None)
+        if tags is None:
+            return False
+        if type(tags).__name__ == "MP4Tags":
+            return GEN_COVER_ATOM in tags
+        if hasattr(tags, "getall"):
+            return any(getattr(p, "desc", "") == GEN_COVER_DESC for p in tags.getall("APIC"))
+        import base64
+        from mutagen.flac import Picture
+        for b in tags.get("metadata_block_picture", []) or []:
+            try:
+                if Picture(base64.b64decode(b)).desc == GEN_COVER_DESC:
+                    return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
 # -- song identity: one song across albums, versions and copies -------------------
 # A song a band put on 15 albums (studio, live, remaster, best-of) is 15 rows with
 # near-identical embeddings, so a walk through embedding space plays them back to

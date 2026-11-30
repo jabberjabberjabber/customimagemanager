@@ -184,11 +184,14 @@ class Jobs:
             self.state["errors"].append({"rel_path": rel, "error": str(msg)[:300]})
 
     def _run_thumbs(self):
-        """! @brief Rebuild every image / video thumbnail at the current settings."""
+        """! @brief Rebuild every image / video thumbnail at the current settings, then
+        the songs' (the music module keeps those: song_thumbs / rebuild_thumb)."""
         core = self.host.core
         rels = self._rows("image") + self._rows("video")
+        music = self.host.get_service("music") or {}
+        songs = music.get("song_thumbs") and music["song_thumbs"]() or []
         with self.lock:
-            self.state["total"] = len(rels)
+            self.state["total"] = len(rels) + len(songs)
         if getattr(core, "thumb_reset", None):
             core.thumb_reset()
         for rel in rels:
@@ -202,6 +205,16 @@ class Jobs:
                 else:
                     with self.lock:
                         self.state["skipped"] += 1
+            except Exception as e:
+                self._err(rel, e)
+            self._tick("Thumbnails")
+        for rel in songs:
+            if self.state["cancel"]:
+                break
+            try:
+                ok = music["rebuild_thumb"](rel)
+                with self.lock:
+                    self.state["converted" if ok else "skipped"] += 1
             except Exception as e:
                 self._err(rel, e)
             self._tick("Thumbnails")

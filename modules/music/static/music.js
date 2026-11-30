@@ -1451,7 +1451,7 @@ async function saveMusicMeta() {
  * GALLERY INTEGRATION
  * ========================================================================== */
 
-const AUDIO_RE = /\.(mp3|flac|aac|ogg|oga|opus|wav|wma|aiff?)$/i;
+const AUDIO_RE = /\.(mp3|flac|m4a|m4p|aac|ogg|oga|opus|wav|wma|aiff?)$/i;   // music_lib.MUSIC_EXTS less .mp4
 window.isAudioFile = fn => AUDIO_RE.test(fn || '');
 
 /** @brief A track tile for the gallery grid (gallery.js calls this for kind 'audio'):
@@ -1461,15 +1461,19 @@ window.musicGalleryTile = function (item) {
   div.className = 'gallery-item';
   div.dataset.kind = 'audio';
   div.dataset.filename = item.rel_path;
-  div.style.aspectRatio = '1/1';
   div.title = `${item.title}${item.artist ? ' - ' + item.artist : ''}${item.album ? ' (' + item.album + ')' : ''}`;
+  // the song's picture made when it was indexed: its cover art, or a short waveform
+  // strip when it has none (the tile takes its shape); none yet: the tinted note
+  const a = item.art;
+  div.style.aspectRatio = a && a.w && a.h ? `${a.w}/${a.h}` : '1/1';
+  const pic = a ? musicArtUrl(item.rel_path) : (item.has_cover ? musicCoverUrl(item.rel_path) : '');
   div.innerHTML = `
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center"
          style="background:${musicTint((item.album || '') + (item.artist || ''))}">
       <span class="text-3xl text-white/70">♪</span>
-      <span class="text-[10px] leading-tight text-white/80 break-words">${escHtml(item.title)}</span>
+      ${a ? '' : `<span class="text-[10px] leading-tight text-white/80 break-words">${escHtml(item.title)}</span>`}
     </div>
-    ${item.has_cover ? `<img alt="" src="${musicCoverUrl(item.rel_path)}" loading="lazy"
+    ${pic ? `<img alt="" src="${pic}" loading="lazy"
         class="absolute inset-0" onload="this.classList.add('loaded')" onerror="this.remove()">` : ''}
     <span class="comic-badge">♪ ${fmtDur(item.duration)}</span>
     ${item.tags && item.tags.length ? `<span class="tag-badge">${item.tags.length}</span>` : ''}
@@ -1477,6 +1481,32 @@ window.musicGalleryTile = function (item) {
   div.addEventListener('click', () => musicOpenFile(item.rel_path));
   return div;
 };
+
+/** @brief A song's gallery picture (/api/music/art: made when it was indexed). */
+function musicArtUrl(rel) {
+  return '/api/music/art/' + encodeURI(rel) + (window.CIM_THUMB_V ? '?v=' + window.CIM_THUMB_V : '');
+}
+
+/** @brief Audio outside the music sections is listed as a file: its tile shows the
+ *  song's picture (song_art, from this module's file enricher) at its own shape, or a
+ *  note while it has none - never the core's thumbnail, which audio does not have. */
+function musicSongTileHook(tile, item) {
+  if (!item || item.kind !== 'image' || !window.isAudioFile(item.filename)) return;
+  tile.dataset.kind = 'audio';           // the player queues the page's songs
+  const a = item.song_art;
+  if (a && a.w && a.h) {
+    tile.style.aspectRatio = `${a.w}/${a.h}`;
+    tile.dataset.src = musicArtUrl(item.filename);
+    return;
+  }
+  delete tile.dataset.src;
+  tile.style.aspectRatio = '1/1';
+  tile.querySelector('.skeleton')?.remove();
+  tile.querySelector('img')?.remove();
+  tile.insertAdjacentHTML('afterbegin', `<div class="absolute inset-0 flex items-center justify-center"
+    style="background:${musicTint(item.filename)}"><span class="text-3xl text-white/70">♪</span></div>`);
+}
+if (typeof registerGalleryTileHook === 'function') registerGalleryTileHook(musicSongTileHook);
 
 /** @brief Play a track from the gallery (or selectFile on an audio path). The queue
  *  is the tracks on the gallery page in grid order, so next / prev walk the folder. */
@@ -1491,10 +1521,16 @@ async function musicOpenFile(rel) {
     const p = new URLSearchParams({ per: 2000 });
     if (folder && want.every(x => x.startsWith(folder + '/'))) p.set('q', folder);
     const d = await fetch('/api/music/songs?' + p).then(r => r.json()).catch(() => null);
-    if (d && d.success) {
-      const by = {}; d.songs.forEach(s => { by[s.rel_path] = s; });
-      songs = want.map(x => by[x]).filter(Boolean);
+    const by = {};
+    if (d && d.success) d.songs.forEach(s => { by[s.rel_path] = s; });
+    // songs outside the music sections are no tracks of the library: asked one by one
+    const loose = want.filter(x => !by[x]);
+    if (loose.length && loose.length <= MUSIC_PER_PAGE) {
+      const got = await Promise.all(loose.map(x =>
+        fetch('/api/music/track?rel_path=' + encodeURIComponent(x)).then(r => r.json()).catch(() => null)));
+      got.forEach(g => { if (g && g.success) by[g.song.rel_path] = g.song; });
     }
+    songs = want.map(x => by[x]).filter(Boolean);
   }
   if (!songs.some(s => s.rel_path === rel)) {
     const d = await fetch('/api/music/track?rel_path=' + encodeURIComponent(rel)).then(r => r.json()).catch(() => null);
