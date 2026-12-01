@@ -56,6 +56,8 @@ PURGEABLE = ("invalid", "invalid_row")
 DISMISSED = " [dismissed]"
 ## @brief Seconds one bulk Fix request may run (the page asks again for the rest).
 FIX_SECONDS = 20.0
+## @brief Issues GET /api/integrity/issues lists per category (all are counted).
+ROWS_PER_CATEGORY = 300
 ## @brief Owner candidates the orphan sidecar search returns.
 MATCH_MAX = 12
 ## @brief Adopted files remembered for the tab.
@@ -164,7 +166,7 @@ def register(host):
                             kind="toggle", pane=TAB)
     host.add_settings_field(key="integrity_auto_purge", label="Auto purge leftovers",
                             kind="toggle", pane=TAB,
-                            help="Temp files, empty files and orphan sidecars older than 7 days go to the trash.")
+                            help="Temp files and empty files older than 7 days go to the trash.")
 
     def cfg(key):
         """! @brief A setting through its validator, falling back to the default."""
@@ -174,6 +176,11 @@ def register(host):
             return DEFAULTS[key]
 
     # -- meta (cursors) ------------------------------------------------------------
+    def tr(key, **params):
+        """! @brief This module's text `key` ("integrity.<key>" in locales/) in the request's
+        language."""
+        return core.t("integrity." + key, None, **params)
+
     def meta_get(key, default=None):
         """! @brief One integrity_meta value (text), or default."""
         row = host.db().execute("SELECT value FROM integrity_meta WHERE key=?", (key,)).fetchone()
@@ -303,18 +310,23 @@ def register(host):
               and ((r["width"] or 0) <= 0 or (r["height"] or 0) <= 0)):
             if not (fresh or not seen.get("decode_at")):
                 return  # tested since its last change: keep what was found then
-            remember(rel, decode_at=now)
             try:
-                img = core.read_image(fp)
-            except Exception:
-                img = None
-            if img is not None:
-                found = ("invalid_row", checks.detail(
-                    "bad_dims", "indexed as %sx%s but the image decodes as %dx%d; purge the row "
-                    "to index it again" % (r["width"], r["height"], img.shape[1], img.shape[0])))
+                img, err = core.read_image(fp), ""
+            except Exception as e:
+                img, err = None, "%s: %s" % (type(e).__name__, e)
+            rerr = "" if img is not None else checks.read_error(fp)
+            if rerr or (err and checks.is_transient(err)):
+                # the drive, not the file: report it as such and decode again next cycle
+                found = ("invalid", checks.detail("read_error", rerr or err))
             else:
-                found = ("invalid", checks.detail("undecodable", "indexed as a stub: the image "
-                                                                 "does not decode"))
+                remember(rel, decode_at=now)
+                if img is not None:
+                    found = ("invalid_row", checks.detail(
+                        "bad_dims", "indexed as %sx%s but the image decodes as %dx%d; purge the row "
+                        "to index it again" % (r["width"], r["height"], img.shape[1], img.shape[0])))
+                else:
+                    found = ("invalid", checks.detail("undecodable", "indexed as a stub: the image "
+                                                                     "does not decode"))
         if found:
             if flag(rel, found[0], found[1], now):
                 new.setdefault(found[0], []).append(rel)
@@ -418,9 +430,9 @@ def register(host):
         if temp:
             code, text = "temp", temp
         elif ext == ".xmp":
-            if not checks.is_orphan_sidecar(name, names, media.SIDECAR_EXTS):
-                return "ignored"
-            code, text = "orphan_sidecar", "no file named %s.* next to it" % os.path.splitext(name)[0]
+            # a sidecar without its file is left alone: harmless, and a file moved back next
+            # to it (or tiering's restore) picks it up again
+            return "ignored"
         elif low.endswith(tuple(media.SIDECAR_EXTS)) or ext in checks.BENIGN_EXTS:
             return "ignored"
         elif files_row(rel) is not None:
@@ -455,7 +467,12 @@ def register(host):
                     except Exception as e:
                         err = "the image does not decode: %s" % e
                 if err:
-                    code, text = "undecodable", err
+                    # a drive that is unplugged / busy, or a check that timed out, is not damage
+                    rerr = checks.read_error(fp)
+                    if rerr or checks.is_transient(err):
+                        code, text = "read_error", rerr or err
+                    else:
+                        code, text = "undecodable", err
                 else:
                     try:
                         core.index_file(rel, force=True)
@@ -557,6 +574,10 @@ def register(host):
             for rel in done:
                 clear(rel, ["invalid"], now)
             log.info(f"integrity: {len(done)} file(s) no longer unsupported (a module handles them now)")
+        # orphan sidecars are no longer reported (see examine_file): close the ones left open
+        host.update_file(table="integrity_issues",
+                         where=("kind='invalid' AND resolved IS NULL AND detail LIKE 'orphan_sidecar:%'", ()),
+                         set={"resolved": time.time()}, dont_write=True)
         return len(done)
 
     def walk_finish(ws):
@@ -604,9 +625,11 @@ def register(host):
         return walk_finish(ws)
 
     # -- the checks ----------------------------------------------------------------
-    def check_cheap(rel, row, new, now, since):
+    def check_cheap(rel, row, new, now, since, settle=True):
         """! @brief Stat one file and its sidecar; report missing, re-index changed.
         @param row    its files row; @param new {kind: [rel]} collects new issues.
+        @param settle a sidecar written under WALK_MIN_AGE ago that does not parse is left
+                      for the next cycle (another tool may be writing it); False reports it.
         @return "missing" | "purged" | "reindexed" | "sidecar" | "ok" | "skipped".
         """
         fp = host.safe_path(host.media_dir, rel)
@@ -643,6 +666,8 @@ def register(host):
         result = "ok"
         if force is not None or (side_m and seen.get("side_mtime") != side_m):
             err = checks.sidecar_error(side)
+            if err and settle and now - side_m < WALK_MIN_AGE:
+                return "skipped"  # written seconds ago (by another tool?): look again next tick
             if err:
                 if flag(rel, "sidecar", err, now):
                     new.setdefault("sidecar", []).append(rel)
@@ -669,10 +694,11 @@ def register(host):
             log.warning(f"integrity: row check {rel}: {e}")
         return result
 
-    def check_deep(rel, new, now, mb_per_s=None, abort=None, decode=None):
+    def check_deep(rel, new, now, mb_per_s=None, abort=None, decode=None, settle=True):
         """! @brief Re-hash one file against files.sha256; decode / probe it at a lower rate;
         parse its sidecar.
         @param decode  force (True) or skip (False) the decode; None = when due.
+        @param settle  as check_cheap's.
         @return "aborted" | "skipped" | "corrupt" | "ok" (sidecar / decode issues are
                 recorded but still return "ok" for the hash).
         """
@@ -724,9 +750,14 @@ def register(host):
             if hres and hres.get("converted"):
                 return result  # now an audio file under another name; its sidecar moved with it
             cols["decode_at"] = now
-        err = checks.sidecar_error(checks.sidecar_path(fp))
+        side = checks.sidecar_path(fp)
+        err = checks.sidecar_error(side)
         if err:
-            if flag(rel, "sidecar", err, now):
+            try:
+                writing = settle and now - os.path.getmtime(side) < WALK_MIN_AGE
+            except OSError:
+                writing = False
+            if not writing and flag(rel, "sidecar", err, now):
                 new.setdefault("sidecar", []).append(rel)
         else:
             clear(rel, ["sidecar"], now)
@@ -973,8 +1004,18 @@ def register(host):
                "LEFT JOIN files f ON f.rel_path = i.rel_path")
         if not resolved:
             sql += " WHERE i.resolved IS NULL"
-        rows = host.db().execute(sql + " ORDER BY i.resolved IS NOT NULL, i.last_seen DESC LIMIT 1000").fetchall()
-        return jsonify({"success": True, "issues": [dict(r) for r in rows], "status": status()})
+        # every open issue is counted by category; each category lists up to ROWS_PER_CATEGORY
+        # (one flood of leftovers must not push the damaged files off the list)
+        issues, shown, cats = [], {}, {}
+        for r in host.db().execute(sql + " ORDER BY i.resolved IS NOT NULL, i.last_seen DESC"):
+            cat = checks.category(r["kind"], r["detail"])
+            if not r["resolved"]:
+                cats[cat] = cats.get(cat, 0) + 1
+            if shown.get(cat, 0) < ROWS_PER_CATEGORY:
+                shown[cat] = shown.get(cat, 0) + 1
+                issues.append(dict(r, category=cat))
+        groups = [dict(c, actions=list(c["actions"]), open=cats.get(c["key"], 0)) for c in checks.CATEGORIES]
+        return jsonify({"success": True, "issues": issues, "categories": groups, "status": status()})
 
     def recheck_one(rel):
         """! @brief Both checks on one file now (unthrottled, decode included). -> its issue row or None."""
@@ -989,8 +1030,8 @@ def register(host):
             notify(new)
             r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
             return (dict(r) if r else None), ""
-        if check_cheap(rel, row, new, now, last_sync()) not in ("missing", "purged"):
-            check_deep(rel, new, now, mb_per_s=0, decode=True)
+        if check_cheap(rel, row, new, now, last_sync(), settle=False) not in ("missing", "purged"):
+            check_deep(rel, new, now, mb_per_s=0, decode=True, settle=False)
         r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
         return (dict(r) if r else None), ""
 
@@ -1013,16 +1054,23 @@ def register(host):
         """! @brief POST /api/integrity/accept {rel_path}: a corrupt file's current content is
         what the admin wants - store its hash; any other issue is dismissed."""
         body = request.get_json(silent=True) or {}
-        rel = str(body.get("rel_path") or "").strip()
+        out, err = accept_one(str(body.get("rel_path") or "").strip())
+        if err:
+            return jsonify({"success": False, "error": err}), 404
+        return jsonify(out)
+
+    def accept_one(rel):
+        """! @brief Accept a corrupt file's content, or dismiss any other open issue.
+        @return (result dict, error)."""
         r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=? AND resolved IS NULL",
                               (rel,)).fetchone()
         if r is None:
-            return jsonify({"success": False, "error": "no open issue for this file"}), 404
+            return None, "no open issue for this file"
         out = {"success": True, "kind": r["kind"]}
         if r["kind"] == "corrupt":
             fp = host.safe_path(host.media_dir, rel)
             if not fp or not os.path.isfile(fp):
-                return jsonify({"success": False, "error": "file not found"}), 404
+                return None, "file not found"
             digest = checks.hash_file(fp)
             host.update_file(rel, db={"sha256": digest}, dont_write=True)
             out["sha256"] = digest
@@ -1034,7 +1082,40 @@ def register(host):
                              dont_write=True)
             out["dismissed"] = True
         core.audit("integrity_accept", f"file={rel!r} kind={r['kind']}")
-        return jsonify(out)
+        return out, ""
+
+    def api_bulk():
+        """! @brief POST /api/integrity/bulk {category, action, after}: run `action` (recheck,
+        dismiss, purge, fix) on the open issues of one category (checks.CATEGORIES) after
+        `after`, for up to FIX_SECONDS; ask again with the returned `after` for the rest.
+        Only the actions the category lists are allowed (no bulk purge of damaged files)."""
+        body = request.get_json(silent=True) or {}
+        cat = str(body.get("category") or "").strip()
+        action = str(body.get("action") or "").strip()
+        if cat not in checks.CATEGORY_KEYS or action not in checks.category_actions(cat):
+            return jsonify({"success": False, "error": tr("msg.bad_bulk")}), 400
+        after = str(body.get("after") or "")
+        rels = [r["rel_path"] for r in host.db().execute(
+            "SELECT rel_path, kind, detail FROM integrity_issues WHERE resolved IS NULL AND rel_path > ? "
+            "ORDER BY rel_path", (after,)).fetchall() if checks.category(r["kind"], r["detail"]) == cat]
+        do = {"recheck": recheck_one, "dismiss": accept_one, "purge": purge_one, "fix": fix_one}[action]
+        stop_at, ok, errors, done, last = time.time() + FIX_SECONDS, 0, [], 0, after
+        for rel in rels:
+            if time.time() > stop_at:
+                break
+            done, last = done + 1, rel
+            try:
+                _res, err = do(rel)
+            except Exception as e:
+                err = str(e)
+            if err:
+                errors.append({"rel_path": rel, "error": err})
+            else:
+                ok += 1
+        if done:
+            core.audit("integrity_bulk", f"{action} {cat}: {ok} ok, {len(errors)} failed")
+        return jsonify({"success": True, "done": ok, "errors": errors[:50], "failed": len(errors),
+                        "remaining": len(rels) - done, "after": last})
 
     def api_purge():
         """! @brief POST /api/integrity/purge {rel_paths: [...]} or {kind: "invalid" |
@@ -1102,40 +1183,40 @@ def register(host):
         .cim/xmp-backup/ either way. @return (how, error)."""
         fp = host.safe_path(host.media_dir, rel)
         if not fp or not os.path.isfile(fp):
-            return None, "file not found"
+            return None, tr("msg.file_not_found")
         side = checks.sidecar_path(fp)
         if not checks.sidecar_error(side):
             clear(rel, ["sidecar"])
-            return "it parses already", ""
+            return tr("msg.parses_already"), ""
         xe = _xmp_export()
         if xe is None:
-            return None, "the metadata module is off"
+            return None, tr("msg.metadata_off")
         bak = xe.repair_sidecar(side, backup_unrepairable=True)
-        how = "cleaned"
+        how = tr("msg.cleaned")
         if checks.sidecar_error(side):
             if not bak:
-                return None, "could not back up the sidecar, so it was left alone"
+                return None, tr("msg.no_backup")
             fields = _db_fields(rel)
             if fields is None:
-                return None, "not in the library: nothing to rebuild the sidecar from"
+                return None, tr("msg.nothing_to_rebuild")
             try:
                 os.remove(side)
             except OSError as e:
-                return None, "could not replace the sidecar: %s" % e
+                return None, tr("msg.replace_failed", error=e)
             res = core.update_file(rel, set=fields, force=True)
             if not res.get("success"):
-                return None, "rebuild failed: %s" % (res.get("error") or "?")
-            how = "rebuilt from the library"
+                return None, tr("msg.rebuild_failed", error=res.get("error") or "?")
+            how = tr("msg.rebuilt")
         err = checks.sidecar_error(side)
         if err:
-            return None, "still broken: %s" % err
+            return None, tr("msg.still_broken", error=err)
         clear(rel, ["sidecar"])
         try:
             remember(rel, side_mtime=os.path.getmtime(side) if os.path.exists(side) else 0.0)
         except OSError:
             pass
         core.audit("integrity_fix", f"file={rel!r} sidecar {how}")
-        return how + ("; original kept in .cim/xmp-backup" if bak else ""), ""
+        return (tr("msg.kept_backup", how=how) if bak else how), ""
 
     def fix_one(rel):
         """! @brief The fix for a file's open issue: a broken sidecar is cleaned / rebuilt,
@@ -1143,20 +1224,93 @@ def register(host):
         r = host.db().execute("SELECT kind, detail FROM integrity_issues WHERE rel_path=? "
                               "AND resolved IS NULL", (rel,)).fetchone()
         if r is None:
-            return None, "no open issue for this file"
+            return None, tr("msg.no_open_issue")
         code = checks.reason_code(r["detail"])
+        cat = checks.category(r["kind"], r["detail"])
         if r["kind"] == "sidecar":
             return fix_sidecar(rel)
+        if cat == "changed":
+            return read_from_file(rel)
+        if cat == "mislabeled":
+            return fix_extension(rel)
+        if cat == "leftover":
+            where, err = purge_one(rel, why="fix")
+            return (None, err) if err else (tr("msg.removed", where=where), "")
+        if cat == "unsupported":
+            issue, err = recheck_one(rel)  # the walk's test again: adopted if a reader exists now
+            if err:
+                return None, err
+            if issue and not issue.get("resolved"):
+                return None, tr("msg.still_no_reader", why=(issue.get("detail") or "").split(": ", 1)[-1])
+            return tr("msg.added"), ""
         if r["kind"] == "invalid_row" and code == "bad_dims":
             try:
                 core.index_file(rel, force=True)
             except Exception as e:
-                return None, "re-index failed: %s" % e
+                return None, tr("msg.reindex_failed", error=e)
             issue, _ = recheck_one(rel)
             if issue and not issue.get("resolved"):
-                return None, "still wrong: %s" % issue.get("detail")
-            return "indexed again", ""
-        return None, "no automatic fix for this; Delete or Dismiss it"
+                return None, tr("msg.still_wrong", why=issue.get("detail"))
+            return tr("msg.indexed_again"), ""
+        return None, tr("msg.no_fix")
+
+    def read_from_file(rel):
+        """! @brief A file whose content changed under the same date: take what the file and its
+        sidecar hold now as the truth (hash, size, metadata) by indexing it again."""
+        fp = host.safe_path(host.media_dir, rel)
+        if not fp or not os.path.isfile(fp):
+            return None, tr("msg.file_not_found")
+        rerr = checks.read_error(fp)
+        if rerr:
+            return None, tr("msg.unreadable", error=rerr)
+        try:
+            core.index_file(rel, force=True)
+        except Exception as e:
+            return None, tr("msg.reindex_failed", error=e)
+        if files_row(rel) is None:
+            return None, tr("msg.not_indexed")
+        clear(rel, ["corrupt"])
+        st = os.stat(fp)
+        remember(rel, size=st.st_size, mtime=st.st_mtime)
+        core.audit("integrity_reread", f"file={rel!r}")
+        return tr("msg.read_from_file"), ""
+
+    def fix_extension(rel):
+        """! @brief Rename a mislabeled file to the extension its content has (its .xmp sidecar
+        goes along when the stem changes), then add it to the library.
+        @return (how, error)."""
+        media = host.media
+        fp = host.safe_path(host.media_dir, rel)
+        if not fp or not os.path.isfile(fp):
+            return None, tr("msg.file_not_found")
+        if files_row(rel) is not None:
+            return None, tr("msg.in_library")
+        real = media.sniff_ext(fp)
+        ext = os.path.splitext(rel)[1].lower()
+        if not real or media.ext_matches(ext, real):
+            clear(rel, ["invalid"])
+            return tr("msg.ext_right"), ""
+        d, stem = os.path.dirname(fp), os.path.splitext(os.path.basename(fp))[0]
+        new_stem, n = stem, 1
+        while os.path.lexists(os.path.join(d, new_stem + real)):
+            new_stem, n = "%s (%d)" % (stem, n), n + 1
+        new_fp = os.path.join(d, new_stem + real)
+        os.rename(fp, new_fp)
+        side, new_side = os.path.join(d, stem + ".xmp"), os.path.join(d, new_stem + ".xmp")
+        if new_stem != stem and os.path.exists(side) and not os.path.lexists(new_side):
+            # the old stem has no other file left (a "photo.png" + "photo.jpg" pair keeps it)
+            if not any(os.path.splitext(x)[0] == stem and not x.lower().endswith(".xmp")
+                       for x in os.listdir(d)):
+                os.rename(side, new_side)
+        new_rel = os.path.relpath(new_fp, host.media_dir).replace(os.sep, "/")
+        host.update_file(rel, table="integrity_issues",
+                         set={"resolved": time.time(), "detail": "mislabeled: renamed to %s" % new_rel},
+                         dont_write=True)
+        core.audit("integrity_fix", f"file={rel!r} renamed to {new_rel!r}")
+        issue, _ = recheck_one(new_rel)
+        if issue and not issue.get("resolved"):
+            return tr("msg.renamed_but", name=os.path.basename(new_rel), why=issue.get("detail")), ""
+        return tr("msg.renamed", name=os.path.basename(new_rel)), ""
 
     def api_fix():
         """! @brief POST /api/integrity/fix {rel_path} or {kind: "sidecar", after}: fix one file,
@@ -1323,7 +1477,7 @@ def register(host):
             core.index_file(target, force=True)
         except Exception as e:
             log.warning(f"integrity: index {target} after attaching {rel}: {e}")
-        host.update_file(rel, table="integrity_issues",
+        host.update_file(table="integrity_issues", where=("rel_path=? AND resolved IS NULL", (rel,)),
                          set={"resolved": time.time(), "detail": "attached to %s" % target},
                          dont_write=True)
         core.audit("integrity_attach", f"sidecar={rel!r} file={target!r}")
@@ -1349,6 +1503,8 @@ def register(host):
     host.add_route("/api/integrity/accept", api_accept, methods=["POST"], feature=FEATURE,
                    level="write", admin=True)
     host.add_route("/api/integrity/fix", api_fix, methods=["POST"], feature=FEATURE,
+                   level="write", admin=True)
+    host.add_route("/api/integrity/bulk", api_bulk, methods=["POST"], feature=FEATURE,
                    level="write", admin=True)
     host.add_route("/api/integrity/match", api_match, feature=FEATURE, admin=True)
     host.add_route("/api/integrity/attach", api_attach, methods=["POST"], feature=FEATURE,

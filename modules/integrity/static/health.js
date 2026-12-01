@@ -34,23 +34,17 @@
   };
   const isAdmin = () => !!(window.CIMAuth && CIMAuth.user && CIMAuth.user.is_admin);
 
-  // Integrity's findings split two ways: a file that can't be read (empty, doesn't
-  // decode, changed under the same date, a broken sidecar) is corrupt and shows under
-  // "Corrupt files"; a file that reads but is wrong for the library (missing, an
-  // unsupported or mislabeled extension, a leftover) is a library issue.
-  const UNREADABLE_KINDS = ["corrupt", "decode", "sidecar"];
-  const UNREADABLE_CODES = ["zero_byte", "undecodable", "bad_dims"];
-  const reasonCode = d => { const m = /^([a-z_]+):/.exec(d || ""); return m ? m[1] : ""; };
-  const unreadable = i => UNREADABLE_KINDS.includes(i.kind) ||
-    ((i.kind === "invalid" || i.kind === "invalid_row") && UNREADABLE_CODES.includes(reasonCode(i.detail)));
-  /** @brief Integrity's open issues ([] for non-admins: the route answers 403). */
+  // Integrity's own findings ("Library issues", admins), grouped by the server's category
+  // (checks.CATEGORIES): what is wrong decides what can be done, so every group carries
+  // its own bulk buttons - purge the empty files without touching the unreadable ones.
+  /** @brief GET /api/integrity/issues: {issues, categories} (empty for non-admins: 403). */
   async function fetchIssues() {
     try {
       const r = await fetch("/api/integrity/issues");
-      if (!r.ok) return [];
+      if (!r.ok) return { issues: [], categories: [] };
       const d = await r.json();
-      return d && d.success ? d.issues || [] : [];
-    } catch (e) { return []; }
+      return d && d.success ? { issues: d.issues || [], categories: d.categories || [] } : { issues: [], categories: [] };
+    } catch (e) { return { issues: [], categories: [] }; }
   }
   /** @brief Replace box's content, keeping where each [data-keep] list was scrolled to
    *  (a rebuild would put every list back at its top after each button press). */
@@ -61,112 +55,101 @@
     box.querySelectorAll("[data-keep]").forEach(e => { if (keep[e.dataset.keep]) e.scrollTop = keep[e.dataset.keep]; });
   }
   const BTN = "bg-gray-700 hover:bg-gray-600 px-1.5 py-0.5 rounded flex-shrink-0";
-  // orphan sidecar -> its owner candidates (null while the search runs), kept across re-renders
-  const matches = new Map();
-  const isOrphan = i => i.kind === "invalid" && reasonCode(i.detail) === "orphan_sidecar";
+  /** @brief This module's text (modules/integrity/locales, under "integrity."). */
+  const T = (k, p) => _t("integrity." + k, p);
+  /** @brief A category's text: label, about, fix, fix_all. */
+  const C = (g, k) => T("category." + g.key + "." + k);
+  const FIXBTN = "bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded flex-shrink-0";
+  const DELBTN = "bg-red-800 hover:bg-red-700 px-1.5 py-0.5 rounded flex-shrink-0";
 
-  /** @brief The "Find file" results under an orphan sidecar's row. */
-  function matchPanel(rel) {
-    const c = matches.get(rel);
-    if (c === null) return '<div class="pl-10 py-1 text-[10px] text-gray-500">Looking...</div>';
-    if (!c.length) return '<div class="pl-10 py-1 text-[10px] text-gray-500">No likely file found: nothing with this name or a similar one nearby. Delete it if it is not needed.</div>';
-    return `<div class="pl-10 pb-1">${c.map(m => `<div class="flex items-center gap-2 py-0.5 text-[10px]" data-ii-target="${esc(m.rel_path)}">
-        <div class="flex-shrink-0 w-8 h-8 rounded bg-gray-900 bg-center bg-cover" data-thumb="/api/thumb/${encodeURI(m.rel_path)}"></div>
-        <span class="truncate text-gray-200 flex-1 min-w-0" title="${esc(m.rel_path)}">${esc(m.rel_path)}</span>
-        <span class="truncate text-gray-500 max-w-[40%]" title="${esc(m.reason)}">${esc(m.reason)}</span>
-        <span class="text-gray-400 w-9 text-right flex-shrink-0">${Math.round(100 * m.score)}%</span>
-        ${m.has_sidecar ? '<span class="text-amber-300 flex-shrink-0" title="Attaching would overwrite its own sidecar">has a sidecar</span>'
-          : '<button type="button" data-ii-act="attach" class="bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded flex-shrink-0" title="Move this .xmp next to that file, under its name, and read it in">Attach</button>'}
-      </div>`).join("")}</div>`;
-  }
+  /** @brief What Delete / Purge does to an issue of this kind: [label, title]. */
+  const delWhat = i => i.kind === "missing" ? [T("row.remove"), T("row.remove_title")]
+    : i.kind === "invalid_row" ? [T("row.remove_row"), T("row.remove_row_title")]
+    : [T("row.delete"), T(i.indexed ? "row.delete_title_sidecars" : "row.delete_title")];
 
   /** @brief One integrity issue: thumbnail (opens it), name, detail and what can be done:
-   *  Fix where there is a fix, Find file for an orphan sidecar, Re-check, Accept / Dismiss,
-   *  Delete (to the trash bin; a missing file or a bad row only loses its library rows). */
-  function issueRow(i) {
-    const code = reasonCode(i.detail);
-    const orphan = isOrphan(i);
+   *  the category's Fix, Re-check, Accept / Dismiss, Delete. */
+  function issueRow(i, g) {
     const thumb = i.indexed && i.kind !== "missing"
-      ? `<div class="flex-shrink-0 w-8 h-8 rounded bg-gray-900 bg-center bg-cover cursor-pointer" data-thumb="/api/thumb/${encodeURI(i.rel_path)}" data-ii-act="open" title="Open in the editor"></div>`
+      ? `<div class="flex-shrink-0 w-8 h-8 rounded bg-gray-900 bg-center bg-cover cursor-pointer" data-thumb="/api/thumb/${encodeURI(i.rel_path)}" data-ii-act="open" title="${esc(T("row.open_title"))}"></div>`
       : `<div class="flex-shrink-0 w-8 h-8 rounded bg-gray-900 flex items-center justify-center text-[9px] text-gray-500">${esc((i.rel_path.split(".").pop() || "").slice(0, 4))}</div>`;
-    const fix = i.kind === "sidecar"
-      ? `<button type="button" data-ii-act="fix" class="bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded flex-shrink-0" title="Clean the .xmp so it parses; if it can't be cleaned, write a new one from what the library holds (tags, description, albums). The original is kept in .cim/xmp-backup.">Fix</button>`
-      : i.kind === "invalid_row" && code === "bad_dims"
-      ? `<button type="button" data-ii-act="fix" class="bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded flex-shrink-0" title="Index the file again so the row gets its real size">Fix</button>`
-      : orphan
-      ? `<button type="button" data-ii-act="find" class="bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded flex-shrink-0" title="Look for the file this sidecar belongs to: the same name elsewhere, a similar name nearby, a file name or tags recorded in it">${matches.has(i.rel_path) ? "Hide" : "Find file"}</button>`
-      : "";
-    const del = i.kind === "missing" ? ["Remove", "Drop it from the library (the file is already gone)"]
-      : i.kind === "invalid_row" ? ["Remove row", "Drop its library row; the file stays and is indexed again on the next sync"]
-      : ["Delete", "Move it to the trash bin (or .cim/quarantine)" + (i.indexed ? ", with its sidecars" : "")];
+    const fix = g && g.actions.includes("fix")
+      ? `<button type="button" data-ii-act="fix" class="${FIXBTN}" title="${esc(C(g, "about"))}">${esc(C(g, "fix"))}</button>` : "";
+    const del = delWhat(i);
     return `<div class="border-b border-gray-700/60" data-ii-row="${esc(i.rel_path)}">
       <div class="flex items-center gap-2 py-0.5 text-[11px]">
         ${thumb}
         <span class="truncate text-gray-200 flex-1 min-w-0" title="${esc(i.rel_path)}">${esc(i.rel_path)}</span>
         <span class="truncate text-[10px] text-gray-500 max-w-[40%]" title="${esc(i.detail || "")}">${esc(i.detail || "")}</span>
         ${fix}
-        <button type="button" data-ii-act="recheck" class="${BTN}">Re-check</button>
+        <button type="button" data-ii-act="recheck" class="${BTN}">${esc(T("row.recheck"))}</button>
         <button type="button" data-ii-act="accept" class="${BTN}"
-          title="${i.kind === "corrupt" ? "The file's current content is right: store its hash" : "Hide it; it stays hidden while the finding is the same"}">${i.kind === "corrupt" ? "Accept" : "Dismiss"}</button>
-        <button type="button" data-ii-act="delete" class="bg-red-800 hover:bg-red-700 px-1.5 py-0.5 rounded flex-shrink-0" title="${del[1]}">${del[0]}</button>
+          title="${esc(T(i.kind === "corrupt" ? "row.accept_title" : "row.dismiss_title"))}">${esc(T(i.kind === "corrupt" ? "row.accept" : "row.dismiss"))}</button>
+        <button type="button" data-ii-act="delete" class="${DELBTN}" title="${esc(del[1])}">${esc(del[0])}</button>
       </div>
-      ${matches.has(i.rel_path) ? matchPanel(i.rel_path) : ""}
     </div>`;
   }
 
-  /** @brief "Fix all" broken sidecars: batches until every one was tried once. */
-  async function fixAllSidecars(b) {
-    b.disabled = true;
-    let after = "", fixed = 0, failed = 0, firstErr = "";
+  /** @brief A group's bulk button label. */
+  function bulkLabel(g, a) {
+    if (a === "fix") return C(g, "fix_all");
+    if (a === "purge") return T(g.key === "missing" ? "bulk.remove_all" : "bulk.purge_all");
+    return T(a === "recheck" ? "bulk.recheck_all" : "bulk.dismiss_all");
+  }
+  const BULK_CLS = { fix: FIXBTN, purge: DELBTN, recheck: BTN, dismiss: BTN };
+
+  /** @brief A group's bulk action: batches of POST /api/integrity/bulk until every one was tried. */
+  async function runBulk(b) {
+    const action = b.getAttribute("data-ii-bulk"), cat = b.getAttribute("data-cat"), label = b.getAttribute("data-label");
+    if (action === "purge" && !confirm(T("bulk.confirm_purge", { action: b.textContent.trim(), group: label }))) return;
+    if (action === "dismiss" && !confirm(T("bulk.confirm_dismiss", { group: label }))) return;
+    if (action === "fix" && cat === "changed" && !confirm(T("bulk.confirm_read"))) return;
+    const text = b.textContent;
+    b.closest("[data-ii-box]").querySelectorAll("[data-ii-bulk]").forEach(x => { x.disabled = true; });
+    let after = "", done = 0, failed = 0, firstErr = "";
     for (;;) {
-      const r = await post("/api/integrity/fix", { kind: "sidecar", after });
-      if (!r.success) { toast("Fix failed: " + (r.error || "")); break; }
-      fixed += r.fixed || 0; failed += r.failed || 0;
-      if (!firstErr && r.errors && r.errors.length) firstErr = r.errors[0].rel_path + ": " + r.errors[0].error;
-      b.textContent = `${fixed} fixed...`;
+      const r = await post("/api/integrity/bulk", { category: cat, action, after });
+      if (!r.success) { firstErr = firstErr || r.error || "error"; failed += 1; break; }
+      done += r.done || 0; failed += r.failed || 0;
+      if (!firstErr && (r.errors || []).length) firstErr = r.errors[0].rel_path + ": " + r.errors[0].error;
+      b.textContent = T("bulk.progress", { n: done });
       if (!r.remaining || r.after === after) break;
       after = r.after;
     }
-    toast(`Fixed ${fixed} sidecar(s)` + (failed ? `, ${failed} not (${firstErr})` : "."));
+    b.textContent = text;
+    toast(failed ? T("bulk.result_failed", { action: text.trim(), group: label, n: done, failed, error: firstErr })
+                 : T("bulk.result", { action: text.trim(), group: label, n: done }));
   }
 
-  /** @brief An issue row's buttons inside a section; then `again()` redraws it. */
+  /** @brief An issue section's buttons; then `again()` redraws it. */
   async function issueAction(ev, again) {
     const bulk = ev.target.closest("[data-ii-bulk]");
-    if (bulk) { await fixAllSidecars(bulk); if (typeof refreshReviewCount === "function") refreshReviewCount(); again(); return true; }
+    if (bulk) {
+      ev.preventDefault();  // a button in a <summary> would also fold the group
+      await runBulk(bulk);
+      if (typeof refreshReviewCount === "function") refreshReviewCount();
+      again(); return true;
+    }
     const b = ev.target.closest("[data-ii-act]");
     if (!b) return false;
     const rel = b.closest("[data-ii-row]").getAttribute("data-ii-row");
     const act = b.getAttribute("data-ii-act");
     if (act === "open") { if (typeof selectFile === "function") selectFile(rel); return true; }
-    if (act === "find") {
-      if (matches.has(rel)) { matches.delete(rel); again(); return true; }
-      matches.set(rel, null); again();
-      try {
-        const d = await fetch("/api/integrity/match?rel_path=" + encodeURIComponent(rel)).then(r => r.json());
-        matches.set(rel, d && d.success ? d.candidates || [] : []);
-      } catch (e) { matches.set(rel, []); }
-      again(); return true;
-    }
-    if (act === "delete" && !confirm(`${b.textContent} "${rel.split("/").pop()}"?`)) return true;
+    if (act === "delete" && !confirm(T("row.confirm", { action: b.textContent.trim(), name: rel.split("/").pop() }))) return true;
     b.disabled = true;
     let res;
-    if (act === "attach") {
-      const target = b.closest("[data-ii-target]").getAttribute("data-ii-target");
-      res = await post("/api/integrity/attach", { rel_path: rel, target });
-      if (res.success) { matches.delete(rel); toast("Attached to " + target.split("/").pop() + "."); }
-    } else if (act === "fix") {
+    if (act === "fix") {
       res = await post("/api/integrity/fix", { rel_path: rel });
-      if (res.success) toast("Fixed: " + (res.how || ""));
+      if (res.success) toast(T("row.fixed", { name: rel.split("/").pop(), how: res.how || "" }));
     } else if (act === "delete") {
       res = await post("/api/integrity/purge", { rel_paths: [rel] });
       const p = (res.purged || [])[0];
-      if (p) { res.success = true; toast(p.to === "trash" ? "Moved to the trash bin." : p.to === "rows" || p.to === "gone" ? "Removed from the library." : "Moved to " + p.to + "."); }
-      else res = { success: false, error: ((res.errors || [])[0] || {}).error || res.error || "nothing was purged" };
+      if (p) { res.success = true; toast(p.to === "trash" ? T("row.moved_trash") : p.to === "rows" || p.to === "gone" ? T("row.removed") : T("row.moved_to", { where: p.to })); }
+      else res = { success: false, error: ((res.errors || [])[0] || {}).error || res.error || T("row.nothing_purged") };
     } else {
       res = await post(act === "recheck" ? "/api/integrity/recheck" : "/api/integrity/accept", { rel_path: rel });
     }
-    if (!res.success) toast(b.textContent.trim() + " failed: " + (res.error || ""));
+    if (!res.success) toast(T("row.failed", { action: b.textContent.trim(), error: res.error || "" }));
     if (typeof refreshReviewCount === "function") refreshReviewCount();
     again();
     return true;
@@ -233,8 +216,7 @@
     if (!d || !d.success) return 0;
     const counts = d.counts || {};
     const all = LEVELS.reduce((n, l) => n + (counts[l] || 0), 0) + (counts.unknown || 0);
-    const bad = (await fetchIssues()).filter(unreadable);
-    if (!all && !bad.length && !showIgnored) { box.innerHTML = ""; return 0; }
+    if (!all && !showIgnored) { box.innerHTML = ""; return 0; }
     box.className = "mb-3";
     const opts = LEVELS.map(l => `<option value="${l}"${l === minLevel ? " selected" : ""}>${l}${l === "unreadable" ? "" : " or worse"} (${
       LEVELS.slice(LEVELS.indexOf(l)).reduce((n, x) => n + (counts[x] || 0), 0) + (l === "minor" ? (counts.unknown || 0) : 0)})</option>`).join("") +
@@ -243,11 +225,10 @@
       `<span class="text-[10px]" style="color:${LEVEL_CLS[l]}">${l} ${counts[l]}</span>`).join(" ");
     const more = d.total > d.items.length
       ? `<button type="button" data-cf-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">Show more (${d.total - d.items.length} left)</button>` : "";
-    const sidecars = bad.filter(i => i.kind === "sidecar"), unread = bad.filter(i => i.kind !== "sidecar");
     setHTML(box, `<div class="bg-gray-800 rounded border border-rose-800 p-2">
       <div class="flex flex-wrap items-center gap-2 mb-1">
         <span class="font-bold text-sm text-rose-300">Corrupt files</span>
-        <span class="text-[10px] text-gray-500">${all + bad.length}</span>
+        <span class="text-[10px] text-gray-500">${all}</span>
         ${chips}
         <span class="ml-auto flex items-center gap-2 text-[11px]">
           <select data-cf-min class="bg-gray-900 border border-gray-700 rounded px-1 py-0.5 text-[11px]">${opts}</select>
@@ -258,13 +239,6 @@
       <div class="text-[10px] text-gray-500 mb-1">${esc(progressLine(d.progress))}. Damage = share of the picture or of the frames that is lost or broken.</div>
       <div class="max-h-96 overflow-y-auto pr-1" data-keep="cf">${d.items.map(row).join("") ||
         '<div class="text-[11px] text-gray-500 py-1">Nothing at this level.</div>'}</div>${more}
-      ${unread.length ? `<div class="text-[11px] font-bold text-gray-300 mt-2">Can't be read <span class="text-gray-500 font-normal">${unread.length}</span></div>
-      <div class="max-h-64 overflow-y-auto pr-1" data-keep="cf-bad">${unread.map(issueRow).join("")}</div>` : ""}
-      ${sidecars.length ? `<div class="flex items-center gap-2 mt-2">
-        <span class="text-[11px] font-bold text-gray-300">Broken sidecars <span class="text-gray-500 font-normal">${sidecars.length}</span></span>
-        <span class="text-[10px] text-gray-500">the file is fine; its .xmp does not parse, so its metadata is not read</span>
-        <button type="button" data-ii-bulk="sidecar" class="ml-auto bg-sky-800 hover:bg-sky-700 px-2 py-0.5 rounded text-[11px]" title="Fix every broken sidecar (originals kept in .cim/xmp-backup)">Fix all</button></div>
-      <div class="max-h-64 overflow-y-auto pr-1" data-keep="cf-side">${sidecars.map(issueRow).join("")}</div>` : ""}
     </div>`);
     wire(box);
     // while a repair runs, look again in a few seconds
@@ -272,7 +246,7 @@
     if (d.items.some(it => it.repair && it.repair.state === "running")) {
       box._repairPoll = setTimeout(() => { if (box.isConnected) render(box); }, 4000);
     }
-    return showIgnored ? Math.max(1, all + bad.length) : all + bad.length;
+    return showIgnored ? Math.max(1, all) : all;
   }
 
   /** @brief Hook the section's controls (re-wired on every render). */
@@ -282,7 +256,6 @@
     const ign = box.querySelector("[data-cf-ign]");
     if (ign) ign.addEventListener("change", () => { showIgnored = ign.checked; limit = PAGE; render(box); });
     box.onclick = async ev => {
-      if (await issueAction(ev, () => render(box))) return;
       const b = ev.target.closest("[data-cf-act]");
       if (!b || !box.contains(b)) return;
       const act = b.getAttribute("data-cf-act");
@@ -326,14 +299,14 @@
     limit = PAGE;
     return render(box);
   }
-  /** @brief Badge counter: damaged files not ignored, and files that can't be read. */
+  /** @brief Badge counter: damaged files not ignored. */
   async function counter() {
     let n = 0;
     try {
       const d = await fetch("/api/corrupt/list?limit=0").then(r => r.json());
       n = d && d.success ? d.total || 0 : 0;
     } catch (e) { n = 0; }
-    return n + (await fetchIssues()).filter(unreadable).length;
+    return n;
   }
 
   // -- Wrong metadata: size tags that disagree with the pixels -------------------------
@@ -434,40 +407,54 @@
   else (window._reviewSections = window._reviewSections || []).push(metaSection);
   if (window.registerReviewCounter) window.registerReviewCounter(metaCounter);
   else (window._reviewCounters = window._reviewCounters || []).push(metaCounter);
-  // -- Library issues: integrity's own findings (admins; the route answers 403 otherwise) --
-  const ISSUE_TITLE = { missing: "Missing from disk", orphan: "Sidecars with no file",
-    invalid: "Files the library doesn't take", invalid_row: "Library rows that don't fit their file" };
-  const ISSUE_HELP = {
-    missing: "In the library but not on disk. Remove drops them from the library.",
-    orphan: "An .xmp with no picture of its name beside it: the picture was renamed or moved without it, or it is a leftover. Find file looks for its picture; Attach moves the .xmp there.",
-    invalid: "Files in the media folder that are not indexed: unsupported, mislabeled, empty or partial. Delete moves them to the trash bin.",
-    invalid_row: "Library rows whose file is not what the row says." };
-  const ISSUE_ORDER = ["missing", "orphan", "invalid", "invalid_row"];
+  // -- Library issues: integrity's own findings, by category (admins; 403 otherwise) --------
+  const openGroups = {};  // category -> unfolded, kept across redraws
 
   async function renderIssues(box) {
-    const issues = (await fetchIssues()).filter(i => !unreadable(i));
-    if (!issues.length) { box.innerHTML = ""; return 0; }
+    const { issues, categories } = await fetchIssues();
     const by = {};
-    for (const i of issues) { const k = isOrphan(i) ? "orphan" : i.kind; (by[k] = by[k] || []).push(i); }
-    const kinds = ISSUE_ORDER.filter(k => by[k]).concat(Object.keys(by).filter(k => !ISSUE_ORDER.includes(k)));
+    for (const i of issues) (by[i.category || "other"] = by[i.category || "other"] || []).push(i);
+    const groups = categories.filter(g => g.open);
+    const total = groups.reduce((n, g) => n + g.open, 0);
+    if (!total) { box.innerHTML = ""; return 0; }
     box.className = "mb-3";
-    setHTML(box, `<div class="bg-gray-800 rounded border border-sky-800 p-2">
+    setHTML(box, `<div class="bg-gray-800 rounded border border-sky-800 p-2" data-ii-box>
       <div class="flex items-center gap-2 mb-1">
-        <span class="font-bold text-sm text-sky-300">Library issues</span>
-        <span class="text-[10px] text-gray-500">${issues.length}</span>
-        <span class="ml-auto text-[10px] text-gray-500">purge and scan options: Settings &rarr; Integrity checks</span>
+        <span class="font-bold text-sm text-sky-300">${esc(T("issues.title"))}</span>
+        <span class="text-[10px] text-gray-500">${total}</span>
+        <button type="button" data-ii-scan class="ml-auto ${BTN} text-[11px]" title="${esc(T("check.all_title"))}">${esc(T("check.all"))}</button>
       </div>
-      <div class="max-h-96 overflow-y-auto pr-1" data-keep="li">${kinds.map(k => `
-        <div class="text-[11px] font-bold text-gray-300 mt-1">${esc(ISSUE_TITLE[k] || k)} <span class="text-gray-500 font-normal">${by[k].length}</span></div>
-        ${ISSUE_HELP[k] ? `<div class="text-[10px] text-gray-500 mb-0.5">${ISSUE_HELP[k]}</div>` : ""}
-        ${by[k].map(issueRow).join("")}`).join("")}</div>
+      ${groups.map(g => {
+        const rows = (by[g.key] || []).filter(i => !i.resolved);
+        const unfold = openGroups[g.key] !== undefined ? openGroups[g.key] : g.open <= 20;
+        const more = g.open > rows.length ? `<div class="text-[10px] text-gray-500 py-1">${esc(T("issues.showing", { shown: rows.length, n: g.open }))}</div>` : "";
+        return `<details class="mt-1 border-t border-gray-700/60" data-ii-group="${esc(g.key)}"${unfold ? " open" : ""}>
+          <summary class="cursor-pointer flex flex-wrap items-center gap-2 py-1 text-[11px]">
+            <span class="font-bold ${esc(g.cls)}">${esc(C(g, "label"))}</span>
+            <span class="text-gray-500">${g.open}</span>
+            <span class="ml-auto flex gap-1">${g.actions.map(a => `<button type="button" data-ii-bulk="${a}" data-cat="${esc(g.key)}"
+              data-label="${esc(C(g, "label"))}" class="${BULK_CLS[a]}">${esc(bulkLabel(g, a))}</button>`).join("")}</span>
+          </summary>
+          ${C(g, "about") ? `<div class="text-[10px] text-gray-500 mb-0.5">${esc(C(g, "about"))}</div>` : ""}
+          <div class="max-h-64 overflow-y-auto pr-1" data-keep="ii-${esc(g.key)}">${rows.map(i => issueRow(i, g)).join("")}</div>${more}
+        </details>`;
+      }).join("")}
     </div>`);
-    box.onclick = ev => issueAction(ev, () => renderIssues(box));
-    return issues.length;
+    box.querySelectorAll("details[data-ii-group]").forEach(d =>
+      d.addEventListener("toggle", () => { openGroups[d.getAttribute("data-ii-group")] = d.open; }));
+    box.onclick = async ev => {
+      if (ev.target.closest("[data-ii-scan]")) {
+        const d = await post("/api/integrity/recheck", {});
+        toast(d.success ? T("check.started") : T("check.failed", { error: d.error || "" }));
+        return;
+      }
+      issueAction(ev, () => renderIssues(box));
+    };
+    return total;
   }
   async function issuesSection(box) { return renderIssues(box); }
   async function issuesCounter() {
-    return (await fetchIssues()).filter(i => !unreadable(i)).length;
+    return (await fetchIssues()).categories.reduce((n, g) => n + (g.open || 0), 0);
   }
   if (window.registerReviewSection) window.registerReviewSection(issuesSection);
   else (window._reviewSections = window._reviewSections || []).push(issuesSection);
