@@ -81,3 +81,16 @@ def test_object_store_restore(app, client, upload, tmp_path):
             os.remove(stray); os.removedirs(inside)
     finally:
         tiering._state.update(saved)
+
+def test_homeless_media_large_folder(tmp_path):
+    """A folder with many files must not stall the restore phase (was O(n^2) per directory)."""
+    n = 20000
+    for i in range(n):
+        (tmp_path / f"img{i}.jpg").touch()
+        (tmp_path / f"img{i}.xmp").touch()
+    (tmp_path / "lost.xmp").touch()
+    os.symlink(tmp_path / "gone", tmp_path / "dangling.jpg")  # dangling link: media missing
+    (tmp_path / "dangling.xmp").touch()
+    t = time.time()
+    assert sorted(tiering.homeless_media(str(tmp_path))) == ["dangling", "lost"]
+    assert time.time() - t < 10

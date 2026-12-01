@@ -800,10 +800,15 @@ def homeless_media(media_dir=None):
     out = []
     for dirpath, dirs, names in os.walk(media_dir):
         dirs[:] = [d for d in dirs if d != OBJECT_DIR and not d.startswith(".")]
+        # One pass per directory: comparing every sidecar with every name was
+        # O(n^2) and stalled the restore phase for hours on a large folder.
+        by_stem = {}
+        for m in names:
+            by_stem.setdefault(os.path.splitext(m)[0], []).append(m)
         for n in names:
             if n.lower().endswith(".xmp") and not any(
-                    os.path.exists(os.path.join(dirpath, m)) for m in names
-                    if m != n and os.path.splitext(m)[0] == n[:-4]):
+                    os.path.exists(os.path.join(dirpath, m)) for m in by_stem.get(n[:-4], ())
+                    if m != n):
                 out.append(os.path.relpath(os.path.join(dirpath, n[:-4]), media_dir).replace("\\", "/"))
     return out
 
