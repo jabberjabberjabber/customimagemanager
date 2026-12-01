@@ -44,6 +44,8 @@ if [ -z "$MODE" ]; then
     echo "==> detected backend: $MODE"
 fi
 [ "$MODE" = ultralight ] && MINIMAL=1
+# a portable release ships no android/ sources (nothing to build the app from)
+[ -d android ] || APP=0
 
 # -- system packages (best effort: a missing CLI degrades, it doesn't crash) --
 SYS="build-essential python3-venv python3-dev curl git libjxl-tools libexiv2-dev libboost-python-dev libgomp1"
@@ -93,7 +95,9 @@ if [ "$SYSTEM" = 1 ]; then
 fi
 
 # -- venv + python deps -----------------------------------------------------
-[ -x venv/bin/python ] || python3 -m venv venv
+# a portable release makes the venv from its own Python (no system Python needed)
+BASE_PY=python3; [ -x python/bin/python ] && BASE_PY=python/bin/python
+[ -x venv/bin/python ] || "$BASE_PY" -m venv venv
 PIP="venv/bin/python -m pip"
 venv/bin/python -c "import wheel" 2>/dev/null || $PIP install -q --upgrade pip wheel
 

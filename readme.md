@@ -23,7 +23,7 @@ installs its declared pip deps for you - that is the whole procedure, no
 requirements file to hunt down. torch / torchvision / onnxruntime are the
 exception: they come from `requirements-<backend>.txt` so they resolve against
 the right wheel index, so a module needing them says so and waits for
-`./install.sh cpu|cuda|rocm`. `CIM_NO_AUTO_INSTALL=1` turns the auto-install
+`./install.sh cpu|cuda|rocm`. turns the auto-install
 off. So `--minimal` plus toggles is the "light" install, and a module whose
 dep won't install just reports it and stays off.
 

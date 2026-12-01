@@ -6,7 +6,9 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 PY=venv/bin/python
+[ -x "$PY" ] || PY=python/bin/python     # a portable release
 [ -x "$PY" ] || PY=python3
+[ -d tools ] && export PATH="$PWD/tools:$PATH"
 "$PY" -c "import dearpygui" 2>/dev/null || {
     echo "==> installing the desktop app's deps (requirements-desktop.txt)"
     "$PY" -m pip install -r requirements-desktop.txt

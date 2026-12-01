@@ -197,6 +197,7 @@ exit 1
 :find_python
 rem sets PY to a working Python 3 launcher, or leaves it empty
 set PY=
+if exist "%~dp0python\python.exe" ( set "PY=%~dp0python\python.exe" & exit /b 0 )
 where py >nul 2>nul && py -3 -c "import sys" >nul 2>nul && set PY=py -3
 if "%PY%"=="" ( where python >nul 2>nul && python -c "import sys; sys.exit(0 if sys.version_info[0]==3 else 1)" >nul 2>nul && set PY=python )
 rem a fresh install is not on this window's PATH yet: look where the installers put it

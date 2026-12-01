@@ -1,6 +1,9 @@
 """! @file
-@brief The desktop window (DearPyGui): library tree, gallery grid, viewer and
-metadata editor, Settings and Modules drawn from the server's declared UI.
+@brief The desktop window (DearPyGui): the web page's layout drawn natively.
+Left column: the gallery and the left tabs (gallery.py); centre: the media viewer
+(viewer.py); right: the controls pane with the editor (controls.py); the columns
+are resized by dragging the bars between them, as on the web page. Settings and
+Modules are drawn from what the server declares (schema.py).
 
 Threading: every HTTP call runs on a worker pool; its result comes back to the
 GUI thread through a queue that the render loop drains each frame. DearPyGui
@@ -17,25 +20,25 @@ import sys
 import tempfile
 import time
 import webbrowser
-from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 import dearpygui.dearpygui as dpg
 
 import upload
-from . import imaging, schema
-from .client import AuthError, Client, SecondFactorRequired, path_url
+from . import imaging, layout, schema
+from .client import AuthError, Client, SecondFactorRequired
+from .controls import ControlsPane
+from .gallery import GalleryPane
 from .server import ServerManager
+from .viewer import ViewerPane, download_to_temp
 
 DEFAULT_URL = "http://127.0.0.1:8000"
-THUMB_SIZES = (96, 128, 160, 200, 256)
-TEXTURE_CACHE = 800          # thumbnail textures kept across pages
 PUMP_PER_FRAME = 40          # queued GUI updates applied per frame
-LEFT_W, RIGHT_W = 240, 420
+SPLIT_W = 6                  # the drag bars between the columns (app.css .pane-splitter)
+NAV_KEYS = {"left": "mvKey_Left", "right": "mvKey_Right", "home": "mvKey_Home", "end": "mvKey_End"}
 CONFIG_PATH = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"),
                            "cim-desktop", "config.json")
 WARN, ERR, OK, MUTED = (252, 211, 77), (248, 113, 113), (74, 222, 128), (140, 146, 158)
-SELECTED_BG = (59, 130, 246, 200)
 FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -100,20 +103,16 @@ class Desktop:
         self.q = queue.Queue()
         self.timers = []                      # heap of (when, seq, fn)
         self._seq = 0
-        # library view
-        self.query, self.folder, self.album, self.page = "", "", "", 0
-        self.files, self.total, self.page_size = [], 0, 200
-        self.selected, self.anchor = set(), None
-        self.tiles = {}                       # entry key -> image button
-        self.thumb_tiles = {}                 # thumbnail rel -> [image button]
-        self.tex = OrderedDict()              # thumbnail rel -> texture
-        self.gen = 0
-        self.thumb = int(self.cfg.get("thumb", 160))
-        self.cols = 0
+        # the open file and the selection (window.currentFile / selectedFiles)
+        self.current, self.meta, self.selected, self.anchor = None, {}, set(), None
+        self.tags, self.regions, self.region_idx = [], [], -1
         # server data
         self.state, self.module_ui, self.modules, self.albums = {}, {}, {}, []
-        # viewer
-        self.current, self.meta, self.view_tex, self.view_size = None, {}, None, (1, 1)
+        # the three columns (sizes in pixels; 0 = the web page's defaults)
+        self.left_w, self.right_w = int(self.cfg.get("left_w", 0)), int(self.cfg.get("right_w", 0))
+        self._drag = None
+        self._nav_after_load = None
+        self.gallery, self.viewer, self.controls = GalleryPane(self), ViewerPane(self), ControlsPane(self)
         # settings
         self.pages, self.page_id, self.pending, self.user_pending = [], None, {}, {}
         self.status_text = ""
@@ -185,7 +184,7 @@ class Desktop:
             if schema.reply_ok(r):
                 self.notify(r.get("message") or r.get("note") or (label or "done") + ": ok", OK)
                 if refresh:
-                    self.load_page()
+                    self.gallery.load()
                 if then:
                     then(r)
             else:
@@ -196,7 +195,7 @@ class Desktop:
         """! @brief A small yes / no dialog."""
         if dpg.does_item_exist("confirm_win"):
             dpg.delete_item("confirm_win")
-        vw, vh = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
+        vw, vh = self._viewport_size()
         with dpg.window(tag="confirm_win", label="Confirm", modal=True, no_resize=True,
                         width=420, pos=(vw // 2 - 210, vh // 2 - 80)):
             dpg.add_text(text, wrap=400)
@@ -206,8 +205,9 @@ class Desktop:
                 dpg.add_button(label="Cancel", width=80, callback=lambda: dpg.delete_item("confirm_win"))
 
     # -- window --------------------------------------------------------------------
-    def build(self):
-        """! @brief Create the context, viewport, theme and every window."""
+    def build(self, viewport=True):
+        """! @brief Create the context, theme, every window and (unless told not to) the viewport.
+        @param viewport  False builds every widget without a window on screen (the tests)."""
         dpg.create_context()
         dpg.configure_app(manual_callback_management=True)
         self._font()
@@ -218,11 +218,14 @@ class Desktop:
         self._file_dialogs()
         self.build_main()
         self.build_login()
+        if not viewport:
+            return
         dpg.create_viewport(title="CIM", width=1500, height=950, min_width=900, min_height=600)
-        dpg.set_viewport_resize_callback(lambda: self.after(0.15, self.relayout))
+        dpg.set_viewport_resize_callback(lambda: self.layout_columns())
         dpg.setup_dearpygui()
         dpg.show_viewport()
         dpg.set_primary_window("main", True)
+        self.layout_columns()
 
     def _font(self):
         """! @brief Use a system TTF when one is found (the built-in font is ASCII only)."""
@@ -248,10 +251,16 @@ class Desktop:
                 dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (75, 85, 99))
                 dpg.add_theme_color(dpg.mvThemeCol_Header, (37, 99, 235, 120))
         dpg.bind_theme(t)
-        with dpg.theme(tag="theme_tile"):
-            with dpg.theme_component(dpg.mvImageButton):
-                dpg.add_theme_style(dpg.mvStyleVar_FramePadding, 2, 2)
-                dpg.add_theme_color(dpg.mvThemeCol_Button, (31, 41, 55))
+        with dpg.theme() as self.theme_amber:          # an unconfirmed tag
+            with dpg.theme_component(dpg.mvButton):
+                dpg.add_theme_color(dpg.mvThemeCol_Button, (120, 72, 8))
+                dpg.add_theme_color(dpg.mvThemeCol_Text, (253, 230, 138))
+        with dpg.theme(tag="theme_splitter"):
+            with dpg.theme_component(dpg.mvButton):
+                dpg.add_theme_color(dpg.mvThemeCol_Button, (55, 65, 81))
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (96, 165, 250))
+                dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (59, 130, 246))
+                dpg.add_theme_style(dpg.mvStyleVar_FrameRounding, 0)
 
     def _file_dialogs(self):
         """! @brief The upload pickers: files, and a folder."""
@@ -263,24 +272,17 @@ class Desktop:
                     dpg.add_file_extension(".*")
 
     def build_main(self):
-        """! @brief The primary window: menu bar, library tree, gallery, viewer, status bar."""
+        """! @brief The primary window: menu bar, the three columns with their drag bars, status bar."""
         with dpg.window(tag="main"):
             with dpg.menu_bar():
                 with dpg.menu(label="File"):
-                    dpg.add_menu_item(label="Upload files...", callback=lambda: self._pick("dlg_files"))
-                    dpg.add_menu_item(label="Upload a folder...", callback=lambda: self._pick("dlg_folder"))
+                    dpg.add_menu_item(label="Upload files...", callback=lambda: self.pick("dlg_files"))
+                    dpg.add_menu_item(label="Upload a folder...", callback=lambda: self.pick("dlg_folder"))
                     dpg.add_separator()
                     dpg.add_menu_item(label="Sign out", callback=self.sign_out)
                     dpg.add_menu_item(label="Quit", callback=dpg.stop_dearpygui)
                 with dpg.menu(label="View"):
                     dpg.add_menu_item(label="Refresh", shortcut="F5", callback=self.reload_all)
-                    with dpg.menu(label="Thumbnail size"):
-                        for s in THUMB_SIZES:
-                            dpg.add_menu_item(label=str(s), check=True, tag="thumb_{}".format(s),
-                                              default_value=s == self.thumb,
-                                              callback=lambda s_, a, u=s: self.set_thumb(u))
-                    dpg.add_menu_item(label="Select all on page", callback=self.select_page)
-                    dpg.add_menu_item(label="Clear selection", callback=self.clear_selection)
                 with dpg.menu(label="Settings"):
                     dpg.add_menu_item(label="Settings...", callback=self.open_settings)
                     dpg.add_menu_item(label="Modules...", callback=self.open_modules)
@@ -293,47 +295,17 @@ class Desktop:
                                       callback=lambda s, a: setattr(self, "keep_server", a))
                 with dpg.menu(label="Help"):
                     dpg.add_menu_item(label="About", callback=self.about)
-            with dpg.group(horizontal=True):
-                with dpg.child_window(tag="left", width=LEFT_W, height=-30):
-                    dpg.add_text("Library", color=MUTED)
-                    dpg.add_selectable(label="All media", tag="nav_all", default_value=True,
-                                       callback=lambda: self.navigate(folder="", album=""))
-                    with dpg.collapsing_header(label="Folders", default_open=True):
-                        dpg.add_group(tag="nav_folders")
-                    with dpg.collapsing_header(label="Albums", default_open=True):
-                        dpg.add_group(tag="nav_albums")
-                    with dpg.collapsing_header(label="Sections", default_open=False):
-                        dpg.add_group(tag="nav_sections")
-                with dpg.child_window(tag="center", width=-(RIGHT_W + 8), height=-30):
-                    with dpg.group(horizontal=True):
-                        dpg.add_input_text(tag="search", hint="search: words, tag:x, date:2024, sem:...",
-                                           width=-260, on_enter=True,
-                                           callback=lambda s, a: self.search(a))
-                        dpg.add_button(label="Search", callback=lambda: self.search(dpg.get_value("search")))
-                        dpg.add_button(label="Clear", callback=lambda: (dpg.set_value("search", ""), self.search("")))
-                        dpg.add_button(label="Upload", callback=lambda: self._pick("dlg_files"))
-                    dpg.add_group(tag="quick_filters", horizontal=True)
-                    with dpg.group(horizontal=True):
-                        dpg.add_button(label="<", tag="pg_prev", callback=lambda: self.goto_page(self.page - 1))
-                        dpg.add_text("", tag="pg_label")
-                        dpg.add_button(label=">", tag="pg_next", callback=lambda: self.goto_page(self.page + 1))
-                        dpg.add_text("", tag="where_label", color=MUTED)
-                    with dpg.group(tag="bulk_bar", show=False):
-                        with dpg.group(horizontal=True):
-                            dpg.add_text("", tag="sel_label", color=(147, 197, 253))
-                            dpg.add_input_text(tag="bulk_tags", hint="tags, comma separated", width=170)
-                            dpg.add_button(label="Add tags", callback=lambda: self.bulk_tags(True))
-                            dpg.add_button(label="Remove tags", callback=lambda: self.bulk_tags(False))
-                            dpg.add_combo(tag="bulk_album", items=[], width=130)
-                            dpg.add_button(label="Add to album", callback=self.bulk_album)
-                            dpg.add_button(label="Delete", callback=self.bulk_delete)
-                        # host.add_button(area="gallery_bulk" / "gallery_tools", needs="selection")
-                        dpg.add_group(tag="bulk_declared", horizontal=True)
-                    dpg.add_separator()
-                    with dpg.child_window(tag="grid_scroll", border=False):
-                        dpg.add_group(tag="grid")
-                with dpg.child_window(tag="right", width=RIGHT_W, height=-30):
-                    self.build_viewer()
+            with dpg.group(horizontal=True, horizontal_spacing=0):
+                with dpg.child_window(tag="left_pane", width=400, height=-26, border=False):
+                    self.gallery.build("left_pane")
+                dpg.add_button(tag="left_splitter", width=SPLIT_W, height=-26)
+                with dpg.child_window(tag="editor_region", width=-400, height=-26, border=False):
+                    self.viewer.build("editor_region")
+                dpg.add_button(tag="controls_splitter", width=SPLIT_W, height=-26)
+                with dpg.child_window(tag="controls_pane", width=360, height=-26, border=False):
+                    self.controls.build("controls_pane")
+            for sp in ("left_splitter", "controls_splitter"):
+                dpg.bind_item_theme(sp, "theme_splitter")
             with dpg.group(horizontal=True):
                 dpg.add_text("", tag="sb_msg")
                 dpg.add_spacer(width=30)
@@ -341,32 +313,99 @@ class Desktop:
                 dpg.add_spacer(width=30)
                 dpg.add_text("not connected", tag="sb_server", color=MUTED)
         with dpg.handler_registry():
-            dpg.add_key_press_handler(dpg.mvKey_F5, callback=self.reload_all)
+            dpg.add_key_press_handler(callback=lambda s, k: self.on_key(k))
+            dpg.add_mouse_click_handler(button=dpg.mvMouseButton_Left, callback=lambda: self.on_click())
 
-    def build_viewer(self):
-        """! @brief The right-hand pane: image, actions, metadata editor, module tools."""
-        dpg.add_text("Nothing open", tag="vw_name", wrap=RIGHT_W - 20)
-        dpg.add_image("tex_blank", tag="vw_img", width=1, height=1)
-        dpg.add_text("", tag="vw_info", color=MUTED, wrap=RIGHT_W - 20)
-        with dpg.group(horizontal=True, tag="vw_actions", show=False):
-            dpg.add_button(label="<", callback=lambda: self.step(-1))
-            dpg.add_button(label=">", callback=lambda: self.step(1))
-            dpg.add_button(label="Full size", callback=self.full_size)
-            dpg.add_button(label="Open externally", callback=self.open_external)
-        with dpg.group(tag="vw_edit", show=False):
-            with dpg.group(horizontal=True):
-                dpg.add_checkbox(label="Favorite", tag="vw_fav", callback=lambda s, a: self.set_favorite(a))
-                dpg.add_slider_int(label="Stars", tag="vw_stars", min_value=0, max_value=5, width=120,
-                                   callback=lambda s, a: self.set_stars(a))
-            dpg.add_text("Description", color=MUTED)
-            dpg.add_input_text(tag="vw_desc", multiline=True, width=-1, height=90)
-            dpg.add_text("Tags", color=MUTED)
-            dpg.add_input_text(tag="vw_tags", width=-1, hint="comma separated")
-            dpg.add_button(label="Save", width=-1, callback=self.save_meta)
-            with dpg.collapsing_header(label="Tools", default_open=True):
-                dpg.add_group(tag="vw_tools")
-            with dpg.collapsing_header(label="All metadata", default_open=False):
-                dpg.add_group(tag="vw_all")
+    # -- columns and keys -------------------------------------------------------------
+    def layout_columns(self):
+        """! @brief Size the columns: left 32% (300 px .. 60%), controls 360 px, the viewer the rest."""
+        vw = self._viewport_size()[0]
+        if not self.left_w:
+            self.left_w = max(300, int(vw * 0.32))
+        if not self.right_w:
+            self.right_w = 360
+        self.left_w = max(260, min(self.left_w, int(vw * 0.6)))
+        self.right_w = max(240, min(self.right_w, vw - self.left_w - 200))
+        dpg.configure_item("left_pane", width=self.left_w)
+        dpg.configure_item("controls_pane", width=self.right_w)
+        dpg.configure_item("editor_region", width=-(self.right_w + SPLIT_W))
+
+    def tick(self):
+        """! @brief Once per frame: a drag on a column bar, then the panes' own upkeep."""
+        if not dpg.does_item_exist("left_splitter"):
+            return
+        x = dpg.get_mouse_pos(local=False)[0]
+        for sp in ("left_splitter", "controls_splitter"):
+            if dpg.is_item_active(sp):
+                if self._drag is None or self._drag[0] != sp:
+                    self._drag = (sp, x, self.left_w, self.right_w)
+                _, x0, lw, rw = self._drag
+                if sp == "left_splitter":
+                    self.left_w = int(lw + x - x0)
+                else:
+                    self.right_w = int(rw - (x - x0))
+                self.layout_columns()
+                break
+        else:
+            if self._drag is not None:
+                self._drag = None
+                self.cfg.update(left_w=self.left_w, right_w=self.right_w)
+                save_config(self.cfg)
+        self.gallery.tick()
+        self.viewer.tick()
+
+    def typing(self):
+        """! @brief True while a text box has the keyboard (keys are text then, not commands)."""
+        try:
+            # focus outlives a closed window (the sign-in box keeps it): only an input
+            # that is being edited right now takes the keys
+            item = dpg.get_focused_item()
+            return bool(item) and "Input" in dpg.get_item_type(item) and dpg.is_item_active(item)
+        except Exception:
+            return False
+
+    def on_key(self, key):
+        """! @brief The web page's keys (globals.js): Left / Right / Home / End move through the
+        gallery, Delete deletes the selection or the open file, Escape clears the selection."""
+        if not self.client or self.typing():
+            return
+        if key == dpg.mvKey_F5:
+            self.reload_all()
+            return
+        if key == dpg.mvKey_Escape and self.selected:
+            self.set_selection(set())
+            return
+        if key == dpg.mvKey_Delete:
+            if self.selected:
+                self.gallery.bulk_delete()
+            elif self.current:
+                self.controls.delete_current()
+            return
+        ctrl = any(dpg.is_key_down(k) for k in (dpg.mvKey_LControl, dpg.mvKey_RControl, dpg.mvKey_LShift,
+                                                dpg.mvKey_RShift, dpg.mvKey_LAlt, dpg.mvKey_RAlt))
+        name = next((n for n, attr in NAV_KEYS.items() if key == getattr(dpg, attr)), None)
+        if name and not ctrl:
+            self.nav(name)
+
+    def nav(self, key):
+        """! @brief Open the previous / next / first / last file (gallery.js CIMNav); past the
+        last loaded file the next page loads first."""
+        keys = self.gallery.keys()
+        target = layout.step(keys, self.current, key)
+        if target is None and key == "right" and self.gallery.more_to_load():
+            self._nav_after_load = len(keys)
+            self.gallery.load(reset=False)
+            return
+        if target:
+            if self.selected:
+                self.set_selection(set())
+            self.anchor = target
+            self.open_file(target)
+
+    def on_click(self):
+        if self.client:
+            self.gallery.click()
+            self.viewer.click()
 
     def build_login(self):
         """! @brief The sign-in window (also where the server URL and local start are chosen)."""
@@ -389,7 +428,16 @@ class Desktop:
                 dpg.add_button(label="Server log", callback=self.open_log)
             dpg.add_text("", tag="lg_msg", wrap=450)
 
-    def _pick(self, tag):
+    @staticmethod
+    def _viewport_size():
+        """! @brief The window's client size (a 1500 x 950 stand-in when there is no window)."""
+        try:
+            w, h = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
+        except Exception:
+            w = h = 0
+        return (w or 1500, h or 950)
+
+    def pick(self, tag):
         """! @brief Show a file dialog once signed in."""
         if self.client:
             dpg.show_item(tag)
@@ -401,6 +449,7 @@ class Desktop:
         try:
             while dpg.is_dearpygui_running():
                 self.pump()
+                self.tick()
                 dpg.run_callbacks(dpg.get_callback_queue())
                 dpg.render_dearpygui_frame()
         finally:
@@ -491,7 +540,7 @@ class Desktop:
 
         def done(u):
             self.client, self.user = client, u
-            self.cfg.update(url=url, username=user, start_local=dpg.get_value("lg_local"), thumb=self.thumb)
+            self.cfg.update(url=url, username=user, start_local=dpg.get_value("lg_local"))
             save_config(self.cfg)
             dpg.set_value("lg_pass", "")
             dpg.set_value("lg_totp", "")
@@ -559,13 +608,14 @@ class Desktop:
             dpg.set_value("sb_status", _short(self.status_text, 120))
             if st.get("thumb_v") and st.get("thumb_v") != self.state.get("thumb_v"):
                 self.state["thumb_v"] = st["thumb_v"]
+                self.gallery.reset_textures()
             self.after(4.0, self.poll_status)
         self.bg(lambda: self.client.get("/api/state"), done, lambda e: self.after(8.0, self.poll_status)
                 if not isinstance(e, AuthError) else self.fail(e))
 
-    # -- library navigation -----------------------------------------------------------
+    # -- the library ---------------------------------------------------------------------
     def reload_all(self, *_):
-        """! @brief Re-read what the page boots with, then the current gallery page."""
+        """! @brief Re-read what the page boots with, then list the gallery from the top."""
         if not self.client:
             return
         c = self.client
@@ -579,10 +629,10 @@ class Desktop:
             self.state, self.module_ui = d["state"], d["ui"]
             self.modules = {m["id"]: m for m in d["modules"].get("modules", [])}
             self.albums = d["albums"].get("albums", [])
-            self.build_nav(d["folders"], d["sections"].get("sections", []))
-            self.build_quick_filters()
-            self.build_declared_buttons()
-            self.load_page()
+            self.gallery.refresh_meta(d["folders"], self.albums, d["sections"].get("sections", []))
+            self.viewer.declared()
+            self.controls.declared()
+            self.gallery.load()
         self.bg(work, done)
 
     def enabled(self, mid):
@@ -590,301 +640,55 @@ class Desktop:
         m = self.modules.get(mid)
         return bool(m and m.get("enabled") and m.get("registered", True) and not m.get("error"))
 
-    def build_nav(self, folders, sections):
-        """! @brief Fill the library tree: folders, albums, section folders."""
-        dpg.delete_item("nav_folders", children_only=True)
-        for depth, path, name, total in schema.folder_rows(folders.get("tree")):
-            dpg.add_selectable(label="{}{} ({})".format("  " * depth, name, total), parent="nav_folders",
-                               user_data=("folder", path), callback=self._nav_cb)
-        dpg.delete_item("nav_albums", children_only=True)
-        for a in self.albums:
-            dpg.add_selectable(label="{} ({})".format(a["name"], a.get("count", 0)), parent="nav_albums",
-                               user_data=("album", a["name"]), callback=self._nav_cb)
-        if not self.albums:
-            dpg.add_text("no albums", parent="nav_albums", color=MUTED)
-        dpg.configure_item("bulk_album", items=[a["name"] for a in self.albums])
-        dpg.delete_item("nav_sections", children_only=True)
-        for s in sections:
-            for f in s.get("folders") or []:
-                dpg.add_selectable(label="{}: {}".format(s.get("label", s["id"]), f), parent="nav_sections",
-                                   user_data=("folder", f), callback=self._nav_cb)
-        if not any(s.get("folders") for s in sections):
-            dpg.add_text("no section folders yet", parent="nav_sections", color=MUTED)
+    def set_selection(self, keys):
+        """! @brief The multi-selection (gallery.js selectedFiles)."""
+        self.selected = set(keys)
+        self.gallery.on_selection()
 
-    def _nav_cb(self, sender, app_data, user_data):
-        """! @brief A library tree entry was clicked."""
-        kind, value = user_data
-        self.navigate(folder=value if kind == "folder" else "", album=value if kind == "album" else "")
+    def open_file(self, key):
+        """! @brief Open a file in the viewer and the editor (gallery.js selectFile)."""
+        self.controls.flush()
+        self.current = key
+        self.meta, self.regions, self.tags, self.region_idx = {}, [], [], -1
+        self.gallery.dirty = True
+        self.gallery.scroll_to(key)
+        self.viewer.show(key, self.gallery.entry(key))
+        self.reopen()
 
-    def _mark_nav(self):
-        """! @brief Highlight the tree entry of the folder / album on show."""
-        for parent in ("nav_folders", "nav_albums", "nav_sections"):
-            for item in dpg.get_item_children(parent, 1) or []:
-                ud = dpg.get_item_user_data(item)
-                if ud:
-                    on = (ud[0] == "folder" and ud[1] == self.folder and not self.album) or \
-                         (ud[0] == "album" and ud[1] == self.album)
-                    dpg.set_value(item, on)
-        dpg.set_value("nav_all", not self.folder and not self.album)
-
-    def build_quick_filters(self):
-        """! @brief The search quick-filter chips (the user's, else the admin default)."""
-        dpg.delete_item("quick_filters", children_only=True)
-        for f in self.state.get("search_quick_filters") or []:
-            dpg.add_button(label=f.get("label", "?"), parent="quick_filters", small=True,
-                           callback=lambda s, a, u=f.get("query", ""): (dpg.set_value("search", u), self.search(u)))
-
-    def navigate(self, folder=None, album=None):
-        """! @brief Show a folder or an album from its first page."""
-        if folder is not None:
-            self.folder = folder
-        if album is not None:
-            self.album = album
-        self.page = 0
-        self.load_page()
-
-    def search(self, text):
-        """! @brief Run a gallery search from its first page."""
-        self.query = (text or "").strip()
-        self.page = 0
-        self.load_page()
-
-    def goto_page(self, p):
-        """! @brief Show page `p` when it exists."""
-        pages = max(1, -(-self.total // max(1, self.page_size)))
-        if 0 <= p < pages and p != self.page:
-            self.page = p
-            self.load_page()
-
-    def load_page(self):
-        """! @brief Fetch the current gallery page; a reply for an older request is dropped."""
-        if not self.client:
+    def reopen(self):
+        """! @brief Read the open file's metadata again (after a module or bulk action changed it)."""
+        key = self.current
+        if not key:
             return
-        self.gen += 1
-        gen, c = self.gen, self.client
-        q, folder, album, page = self.query, self.folder, self.album, self.page
-        self._mark_nav()
-        where = " / ".join(x for x in (("album: " + album) if album else "",
-                                       ("folder: " + folder) if folder else "",
-                                       ("search: " + q) if q else "") if x)
-        dpg.set_value("where_label", where or "everything")
-        dpg.set_value("pg_label", "loading...")
 
         def done(d):
-            if gen != self.gen:
+            if self.current != key:
                 return
-            if not d.get("success", True):
-                self.notify(d.get("error") or "listing failed", ERR)
-            self.files = d.get("files", [])
-            self.total = int(d.get("total") or 0)
-            self.page_size = int(d.get("page_size") or 200)
-            pages = max(1, -(-self.total // max(1, self.page_size)))
-            dpg.set_value("pg_label", "page {} / {}  ({} items)".format(self.page + 1, pages, self.total))
-            dpg.configure_item("pg_prev", enabled=self.page > 0)
-            dpg.configure_item("pg_next", enabled=self.page + 1 < pages)
-            self.render_grid()
-        self.bg(lambda: c.get("/api/list", q=q, folder=folder, album=album, page=page), done)
+            self.meta = d.get("metadata") or {}
+            self.tags = layout.tag_list(self.meta.get("tags"))
+            self.regions = [dict(r) for r in self.meta.get("regions") or []]
+            self.controls.load(self.meta)
+        self.bg(lambda: self.client.post("/api/metadata", {"action": "read", "filename": key}), done)
 
-    # -- gallery grid -----------------------------------------------------------------
-    def _columns(self):
-        """! @brief Tiles per row at the grid's current width."""
-        w = dpg.get_item_rect_size("grid_scroll")[0] or (dpg.get_viewport_client_width() - LEFT_W - RIGHT_W - 40)
-        return max(1, int((w - 12) // (self.thumb + 14)))
+    def after_delete(self, key):
+        """! @brief The open file was deleted: open its neighbour, list again."""
+        keys = self.gallery.keys()
+        nxt = layout.step(keys, key, "right") or layout.step(keys, key, "left")
+        self.current = None
+        self.viewer.clear()
+        self.gallery.load()
+        if nxt and nxt != key:
+            self.open_file(nxt)
 
-    def relayout(self):
-        """! @brief Rebuild the grid after a resize changed the column count."""
-        if self.files and self._columns() != self.cols:
-            self.render_grid()
-
-    def render_grid(self):
-        """! @brief Draw the page's tiles; thumbnails not cached yet are fetched."""
-        dpg.delete_item("grid", children_only=True)
-        self.tiles, self.thumb_tiles = {}, {}
-        self.cols = self._columns()
-        badges = self.module_ui.get("tile_badges", [])
-        chars = max(6, self.thumb // 8)
-        row = None
-        for i, e in enumerate(self.files):
-            if i % self.cols == 0:
-                row = dpg.add_group(horizontal=True, parent="grid")
-            key, trel = schema.entry_key(e), schema.entry_thumb(e)
-            with dpg.group(parent=row, width=self.thumb + 6):
-                tex = self.tex.get(trel)
-                btn = dpg.add_image_button(tex or "tex_blank", width=self.thumb, height=self.thumb,
-                                           user_data=key, callback=self.on_tile)
-                dpg.bind_item_theme(btn, "theme_tile")
-                cap = schema.entry_title(e)
-                tags = schema.tile_badges(e, badges)
-                if e.get("favorite"):
-                    tags.insert(0, "*")
-                if schema.is_container(e):
-                    tags.insert(0, "[{}]".format(e.get("kind", "folder")))
-                dpg.add_text(_short(cap, chars), color=(200, 200, 205))
-                if tags:
-                    dpg.add_text(_short(" ".join(tags), chars), color=WARN)
-                with dpg.tooltip(btn):
-                    dpg.add_text(key)
-                    if e.get("width"):
-                        dpg.add_text("{} x {}  {}".format(e.get("width"), e.get("height"), e.get("kind", "")),
-                                     color=MUTED)
-                    if e.get("tags"):
-                        dpg.add_text(", ".join(str(t) for t in e["tags"][:12]), wrap=320, color=MUTED)
-            self.tiles[key] = btn
-            self.thumb_tiles.setdefault(trel, []).append(btn)
-            if trel and tex is None:
-                self.want_thumb(trel)
-            elif tex is not None:
-                self.tex.move_to_end(trel)
-        if not self.files:
-            dpg.add_text("Nothing here.", parent="grid", color=MUTED)
-        self.paint_selection()
-
-    def want_thumb(self, rel):
-        """! @brief Fetch and decode a thumbnail on the thumbnail pool."""
-        c, size, v = self.client, self.thumb, self.state.get("thumb_v", "")
-
-        def work():
-            status, data = c.get_bytes(path_url("/api/thumb/", rel, v=v))
-            im = imaging.decode(data, 1024) if status == 200 else None
-            return imaging.to_texture(im, (size, size)) if im is not None else None
-        self.bg(work, lambda r: self.got_thumb(rel, size, r), lambda e: None, pool=self.thumb_pool)
-
-    def got_thumb(self, rel, size, r):
-        """! @brief Upload a decoded thumbnail and put it on its tiles."""
-        if r is None or size != self.thumb or rel in self.tex:
+    def open_external(self):
+        """! @brief Download the original and open it in the system's default app."""
+        key, c = self.current, self.client
+        if not key:
             return
-        w, h, buf = r
-        tex = dpg.add_static_texture(w, h, buf, parent="texreg")
-        self.tex[rel] = tex
-        for btn in self.thumb_tiles.get(rel, []):
-            if dpg.does_item_exist(btn):
-                dpg.configure_item(btn, texture_tag=tex)
-        self._evict()
-
-    def _evict(self):
-        """! @brief Delete the oldest thumbnail textures not on screen past TEXTURE_CACHE."""
-        shown = set(self.thumb_tiles)
-        for rel in list(self.tex):
-            if len(self.tex) <= TEXTURE_CACHE:
-                break
-            if rel not in shown:
-                dpg.delete_item(self.tex.pop(rel))
-
-    def drop_textures(self):
-        """! @brief Forget every thumbnail texture (the tile size changed)."""
-        for btns in self.thumb_tiles.values():
-            for b in btns:
-                if dpg.does_item_exist(b):
-                    dpg.configure_item(b, texture_tag="tex_blank")
-        for t in self.tex.values():
-            dpg.delete_item(t)
-        self.tex.clear()
-
-    def set_thumb(self, size):
-        """! @brief Change the tile size and redraw."""
-        for s in THUMB_SIZES:
-            dpg.set_value("thumb_{}".format(s), s == size)
-        if size == self.thumb:
-            return
-        self.thumb = size
-        self.cfg["thumb"] = size
-        save_config(self.cfg)
-        self.drop_textures()
-        self.render_grid()
-
-    def entry(self, key):
-        """! @brief The gallery entry with key `key` on this page, or None."""
-        return next((e for e in self.files if schema.entry_key(e) == key), None)
-
-    def on_tile(self, sender, app_data, key):
-        """! @brief A tile was clicked: open it, or extend / toggle the selection with Shift / Ctrl."""
-        e = self.entry(key)
-        if e is None:
-            return
-        if schema.is_container(e):
-            self.navigate(folder=e["folder"], album="")
-            return
-        ctrl = dpg.is_key_down(dpg.mvKey_LControl) or dpg.is_key_down(dpg.mvKey_RControl)
-        shift = dpg.is_key_down(dpg.mvKey_LShift) or dpg.is_key_down(dpg.mvKey_RShift)
-        keys = [schema.entry_key(x) for x in self.files if not schema.is_container(x)]
-        if shift and self.anchor in keys:
-            a, b = sorted((keys.index(self.anchor), keys.index(key)))
-            self.selected |= set(keys[a:b + 1])
-        elif ctrl:
-            self.selected ^= {key}
-            self.anchor = key
-        else:
-            self.selected = {key}
-            self.anchor = key
-            self.open_file(key)
-        self.paint_selection()
-
-    def paint_selection(self):
-        """! @brief Mark selected tiles and show the bulk bar while anything is selected."""
-        for key, btn in self.tiles.items():
-            if dpg.does_item_exist(btn):
-                dpg.configure_item(btn, background_color=SELECTED_BG if key in self.selected else (0, 0, 0, 0))
-        n = len(self.selected)
-        dpg.configure_item("bulk_bar", show=n > 0)
-        dpg.set_value("sel_label", "{} selected".format(n))
-
-    def select_page(self):
-        """! @brief Select every file on this page."""
-        self.selected = {schema.entry_key(e) for e in self.files if not schema.is_container(e)}
-        self.paint_selection()
-
-    def clear_selection(self):
-        """! @brief Select nothing."""
-        self.selected = set()
-        self.paint_selection()
-
-    # -- bulk -----------------------------------------------------------------------------
-    def bulk_tags(self, add):
-        """! @brief Add (or remove) the bulk bar's tags on the selection."""
-        tags = schema.parse_tags(dpg.get_value("bulk_tags"))
-        if not tags or not self.selected:
-            self.notify("enter tags and select files first", WARN)
-            return
-        self.post("/api/bulk_tag" if add else "/api/bulk_untag",
-                  {"filenames": sorted(self.selected), "tags": tags}, refresh=True,
-                  label="tagging" if add else "untagging")
-        dpg.set_value("bulk_tags", "")
-
-    def bulk_album(self):
-        """! @brief Add the selection to the picked album."""
-        name = dpg.get_value("bulk_album")
-        if not name or not self.selected:
-            self.notify("pick an album and select files first", WARN)
-            return
-        self.post("/api/albums/add", {"album": name, "files": sorted(self.selected)},
-                  then=lambda r: self.reload_all(), label="add to album")
-
-    def bulk_delete(self):
-        """! @brief Delete the selection after a confirmation."""
-        names = sorted(self.selected)
-        if not names:
-            return
-
-        def go():
-            self.selected = set()
-            self.post("/api/bulk_delete", {"filenames": names}, refresh=True, label="delete")
-        self.confirm("Delete {} file(s)? With the trash module on they go to the trash.".format(len(names)), go)
+        self.notify("downloading " + key)
+        self.bg(lambda: download_to_temp(c, key), lambda p: (open_with_system(p), self.notify("opened " + p, OK)))
 
     # -- declared module buttons ---------------------------------------------------------
-    def build_declared_buttons(self):
-        """! @brief The modules' declared buttons: bulk bar (selection) and viewer Tools (file)."""
-        dpg.delete_item("bulk_declared", children_only=True)
-        for b in schema.buttons_for(self.module_ui, ("gallery_bulk", "gallery_tools"), needs="selection"):
-            self.declared_button(b, "bulk_declared")
-        dpg.delete_item("vw_tools", children_only=True)
-        file_buttons = schema.buttons_for(self.module_ui, ("ai_tools", "viewer_toggles", "editor_tools"),
-                                          needs="file")
-        for b in file_buttons:
-            with dpg.group(horizontal=True, parent="vw_tools"):
-                self.declared_button(b, dpg.last_container())
-        if not file_buttons:
-            dpg.add_text("no module tools for single files", parent="vw_tools", color=MUTED)
-
     def declared_button(self, b, parent):
         """! @brief A host.add_button() button: an optional select, then the button."""
         opt = None
@@ -892,7 +696,7 @@ class Desktop:
             spec = {"options": schema._options(b["options"])}
             opt = dpg.add_combo([lab for _, lab in spec["options"]], parent=parent, width=110,
                                 default_value=spec["options"][0][1], user_data=spec)
-        btn = dpg.add_button(label=b.get("label", "?"), parent=parent,
+        btn = dpg.add_button(label=schema.plain(b.get("label", "?")), parent=parent,
                              callback=lambda s, a, u=(b, opt): self.run_button(*u, s))
         if b.get("title"):
             with dpg.tooltip(btn):
@@ -903,7 +707,7 @@ class Desktop:
         option = None
         if opt is not None:
             option = schema.option_value(dpg.get_item_user_data(opt), dpg.get_value(opt))
-        body, err = schema.button_body(b, self.current, sorted(self.selected), self.album, option)
+        body, err = schema.button_body(b, self.current, sorted(self.selected), self.gallery.album, option)
         if err:
             self.notify("{}: {}".format(b.get("label"), err), WARN)
             return
@@ -930,10 +734,12 @@ class Desktop:
                     return
                 self.notify(reply.get("message") or reply.get("note") or label + ": done", OK)
                 on_done = b.get("on_done")
-                if on_done in ("apply", "refile") and self.current:
-                    self.open_file(self.current)
+                if on_done == "apply" and self.current == body.get("filename"):
+                    self.controls.apply_ai(reply)          # into the editor, saved with it
+                elif on_done == "refile" and self.current:
+                    self.reopen()
                 elif on_done == "reload":
-                    self.load_page()
+                    self.gallery.load()
 
             def failed(e):
                 if dpg.does_item_exist(sender):
@@ -960,133 +766,6 @@ class Desktop:
             f.write(data)
         self.notify("saved " + path, OK)
 
-    # -- viewer ---------------------------------------------------------------------------
-    def open_file(self, key):
-        """! @brief Show a file in the viewer: its image and its metadata."""
-        self.current = key
-        e = self.entry(key) or {"filename": key}
-        dpg.set_value("vw_name", key)
-        dpg.set_value("vw_info", "{} x {}  {}".format(e.get("width", "?"), e.get("height", "?"), e.get("kind", "")))
-        dpg.configure_item("vw_actions", show=True)
-        dpg.configure_item("vw_edit", show=True)
-        c = self.client
-        kind = e.get("kind", "image")
-
-        def meta_done(d):
-            if self.current != key:
-                return
-            self.meta = d.get("metadata") or {}
-            m = self.meta
-            dpg.set_value("vw_desc", m.get("description") or "")
-            dpg.set_value("vw_tags", ", ".join(
-                (t.get("name") if isinstance(t, dict) else str(t)) for t in m.get("tags") or []))
-            dpg.set_value("vw_fav", bool(m.get("favorite")))
-            dpg.set_value("vw_stars", int(m.get("rating") or 0))
-            dpg.configure_item("vw_fav", show=self.enabled("favorites"))
-            dpg.configure_item("vw_stars", show=self.enabled("rating"))
-            dpg.delete_item("vw_all", children_only=True)
-            with dpg.table(parent="vw_all", header_row=False, resizable=True,
-                           policy=dpg.mvTable_SizingStretchProp, borders_innerH=True):
-                dpg.add_table_column(init_width_or_weight=0.35)
-                dpg.add_table_column(init_width_or_weight=0.65)
-                for k in sorted(m):
-                    v = m[k]
-                    if v in (None, "", [], {}):
-                        continue
-                    with dpg.table_row():
-                        dpg.add_text(k, color=MUTED)
-                        dpg.add_text(_short(schema.display_value(v), 600), wrap=RIGHT_W - 160)
-        self.bg(lambda: c.post("/api/metadata", {"action": "read", "filename": key}), meta_done)
-
-        def image():
-            if kind == "image":
-                status, data = c.get_bytes(path_url("/api/file/", key))
-                im = imaging.decode(data, 2048) if status == 200 else None
-                if im is not None:
-                    return imaging.to_texture(im)
-            status, data = c.get_bytes(path_url("/api/thumb/", schema.entry_thumb(e) or key,
-                                                v=self.state.get("thumb_v", "")))
-            im = imaging.decode(data, 1024) if status == 200 else None
-            return imaging.to_texture(im) if im is not None else None
-        self.bg(image, lambda r: self.show_image(key, r))
-
-    def show_image(self, key, r):
-        """! @brief Put a decoded image into the viewer (and the full-size window when open)."""
-        if self.current != key or r is None:
-            return
-        w, h, buf = r
-        tex = dpg.add_static_texture(w, h, buf, parent="texreg")
-        old, self.view_tex, self.view_size = self.view_tex, tex, (w, h)
-        dw, dh = imaging.fit_size(w, h, RIGHT_W - 24, 440)
-        dpg.configure_item("vw_img", texture_tag=tex, width=dw, height=dh)
-        if dpg.does_item_exist("full_img"):
-            dpg.configure_item("full_img", texture_tag=tex)
-        if old:
-            dpg.delete_item(old)
-
-    def step(self, d):
-        """! @brief Open the previous (-1) or next (+1) file of the page."""
-        keys = [schema.entry_key(x) for x in self.files if not schema.is_container(x)]
-        if self.current in keys:
-            i = keys.index(self.current) + d
-            if 0 <= i < len(keys):
-                self.selected = {keys[i]}
-                self.anchor = keys[i]
-                self.open_file(keys[i])
-                self.paint_selection()
-
-    def full_size(self):
-        """! @brief A window with the open image as large as the screen allows."""
-        if not self.view_tex:
-            return
-        if dpg.does_item_exist("full_win"):
-            dpg.delete_item("full_win")
-        vw, vh = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
-        w, h = imaging.fit_size(*self.view_size, vw - 80, vh - 120)
-        with dpg.window(tag="full_win", label=self.current or "", width=w + 30, height=h + 50,
-                        pos=(max(0, (vw - w) // 2 - 15), 30)):
-            dpg.add_image(self.view_tex, tag="full_img", width=w, height=h)
-
-    def open_external(self):
-        """! @brief Download the original and open it in the system's default app."""
-        key, c = self.current, self.client
-        if not key:
-            return
-
-        def work():
-            status, data = c.get_bytes(path_url("/api/file/", key, original=1), timeout=600)
-            if status != 200:
-                raise RuntimeError("download failed (HTTP {})".format(status))
-            folder = os.path.join(tempfile.gettempdir(), "cim-desktop")
-            os.makedirs(folder, exist_ok=True)
-            path = os.path.join(folder, os.path.basename(key))
-            with open(path, "wb") as f:
-                f.write(data)
-            return path
-        self.notify("downloading " + key)
-        self.bg(work, lambda p: (open_with_system(p), self.notify("opened " + p, OK)))
-
-    def save_meta(self):
-        """! @brief Write the viewer's description and tags to the file."""
-        key = self.current
-        if not key:
-            return
-        payload = {"action": "write", "filename": key, "description": dpg.get_value("vw_desc"),
-                   "tags": schema.parse_tags(dpg.get_value("vw_tags")),
-                   "regions": self.meta.get("regions") or []}
-        self.post("/api/metadata", payload, then=lambda r: self.load_page(), label="save")
-
-    def set_favorite(self, on):
-        """! @brief Set or clear the open file's favourite flag (favorites module)."""
-        if self.current:
-            self.post("/api/favorites/set", {"filenames": [self.current], "favorite": bool(on)},
-                      label="favorite")
-
-    def set_stars(self, stars):
-        """! @brief Set the open file's star rating (rating module)."""
-        if self.current:
-            self.post("/api/iqa_set", {"filename": self.current, "stars": int(stars)}, label="rating")
-
     # -- upload -----------------------------------------------------------------------------
     def upload_chosen(self, app_data, folder_mode):
         """! @brief Upload what a file dialog picked into the open folder (a folder keeps its tree)."""
@@ -1106,7 +785,7 @@ class Desktop:
         if not files:
             self.notify("nothing to upload there", WARN)
             return
-        c, dest = self.client, self.folder
+        c, dest = self.client, (self.gallery.folder if self.gallery.folder != "/" else "")
 
         def work():
             c.server_config()
@@ -1154,7 +833,7 @@ class Desktop:
         """! @brief The Settings window: page rail, page body, Save."""
         if dpg.does_item_exist("settings_win"):
             dpg.delete_item("settings_win")
-        vw, vh = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
+        vw, vh = self._viewport_size()
         with dpg.window(tag="settings_win", label="Settings", width=min(1100, vw - 60), height=min(760, vh - 60),
                         pos=(30, 30), on_close=lambda: dpg.delete_item("settings_win")):
             with dpg.group(horizontal=True):
@@ -1428,7 +1107,7 @@ class Desktop:
         missing = data.get("missing_pip") or {}
         if dpg.does_item_exist("modules_win"):
             dpg.delete_item("modules_win")
-        vw, vh = dpg.get_viewport_client_width(), dpg.get_viewport_client_height()
+        vw, vh = self._viewport_size()
         with dpg.window(tag="modules_win", label="Modules", width=min(1000, vw - 60), height=min(720, vh - 60),
                         pos=(50, 40), on_close=lambda: dpg.delete_item("modules_win")):
             with dpg.group(horizontal=True):

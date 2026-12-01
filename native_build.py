@@ -48,8 +48,10 @@ EXCLUDE = {
     "modules/host.py",
     "modules/__init__.py", # core wiring (registry, broker)
     "cimlogger.py",        # logging / crash handler setup, nothing hot
+    "__main__.py",         # `python -m desktop` needs its code object (runpy)
 }
-EXCLUDE_DIRS = ("tests", "venv", "build", "node_modules", "static", "templates", "android", "data", "media", "models")
+EXCLUDE_DIRS = ("tests", "venv", "build", "dist", "packaging", "node_modules", "static", "templates", "android", "data",
+                "media", "models")
 
 
 def _data_only(path):

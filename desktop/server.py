@@ -23,9 +23,9 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
 
 def find_python(root=ROOT):
     """! @brief The interpreter the server runs under: the install's venv, a portable
-    release's python/, else the one running the desktop app."""
+    release's python/ (portable.py), else the one running the desktop app."""
     for rel in (("venv", "bin", "python"), ("venv", "Scripts", "python.exe"),
-                ("python", "python.exe")):
+                ("python", "bin", "python"), ("python", "python.exe")):
         p = os.path.join(root, *rel)
         if os.path.isfile(p):
             return p
@@ -78,8 +78,6 @@ class ServerManager:
         self.url = url.rstrip("/")
         self.root = root
         self.python = python or find_python(root)
-        if auto_install is None:
-            auto_install = not os.environ.get("CIM_NO_AUTO_INSTALL")
         self.auto_install = auto_install
         self.log_path = log_path or os.path.join(root, "logs", "desktop_server.log")
         self.proc = None
@@ -92,12 +90,14 @@ class ServerManager:
         """! @brief True while a server this app started is running."""
         return self.proc is not None and self.proc.poll() is None
 
-    def ensure(self, start=True, timeout=180.0, on_progress=None):
+    def ensure(self, start=True, timeout=None, on_progress=None):
         """! @brief Make the server reachable: attach, or start it and wait for it.
         @param start        start a local server when none answers.
-        @param timeout      seconds to wait for a started server (the first start
-                            compiles assets and opens the library; it can be slow).
-        @param on_progress  fn(text) for a status line while waiting.
+        @param timeout      seconds to wait for a started server; None (the default) waits
+                            as long as it runs: before it answers, a big library on a slow
+                            disk can take many minutes to re-index, and that is progress,
+                            not a hang. Only the server exiting ends the wait.
+        @param on_progress  fn(text): what the server is doing (its log's last line).
         @return True when the server answers.
         """
         say = on_progress or (lambda text: None)
@@ -115,8 +115,8 @@ class ServerManager:
             self.state, self.message = "failed", "manager.py not found in " + self.root
             return False
         self.start(say)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        began = time.time()
+        while timeout is None or time.time() - began < timeout:
             if self.proc is not None and self.proc.poll() is not None:
                 self.state = "failed"
                 self.message = "the server exited (code {}); see {}".format(
@@ -126,8 +126,9 @@ class ServerManager:
             if is_up(self.url, timeout=1.0):
                 self.state, self.message = "running", "local server on " + self.url
                 return True
-            say("starting the local server... ({}s)".format(int(timeout - (deadline - time.time()))))
-            time.sleep(0.5)
+            last = (self.log_tail(1) or "").strip()
+            say("starting the local server ({}s): {}".format(int(time.time() - began), last[:160]))
+            time.sleep(1.0)
         self.state, self.message = "failed", "the server did not answer within {}s; see {}".format(
             int(timeout), self.log_path)
         return False

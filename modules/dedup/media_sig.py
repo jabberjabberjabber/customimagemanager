@@ -166,16 +166,27 @@ def _resize(f: np.ndarray, fit=None, square=None) -> np.ndarray:
     return f
 
 
+## @brief ffmpeg's "every frame as it is" flag: -fps_mode passthrough (5.1+; FFmpeg 8 dropped
+## -vsync), -vsync 0 for older builds (Ubuntu 22.04 ships 4.4). Settled on the first call.
+_PASSTHROUGH = [["-fps_mode", "passthrough"], ["-vsync", "0"]]
+
+
 def _ffmpeg_frames(path, w, h, fps=None, max_frames=MAX_STEPS, timeout=600):
     """! @brief RGB uint8 [n, h, w, 3] from one ffmpeg pipe; fps None = every frame."""
     vf = (f"fps={fps:.6f}," if fps else "") + f"scale={w}:{h}:flags=area"
-    cmd = ["ffmpeg", "-v", "error", "-i", path, "-an", "-sn", "-vf", vf]
-    if not fps:
-        cmd += ["-vsync", "0"]
-    cmd += ["-frames:v", str(int(max_frames)), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    try:
-        out = subprocess.run(cmd, capture_output=True, timeout=timeout).stdout
-    except Exception:
+    for flag in (_PASSTHROUGH if not fps else [[]]):
+        cmd = ["ffmpeg", "-v", "error", "-i", path, "-an", "-sn", "-vf", vf, *flag,
+               "-frames:v", str(int(max_frames)), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        except Exception:
+            return None
+        if flag and b"Unrecognized option" in r.stderr and len(_PASSTHROUGH) > 1:
+            _PASSTHROUGH.remove(flag)          # this ffmpeg has the other one; keep using it
+            continue
+        out = r.stdout
+        break
+    else:
         return None
     n = len(out) // (w * h * 3)
     if n == 0:

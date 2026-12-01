@@ -1,0 +1,107 @@
+# The portable release, one per platform (packaging/build_portable.py):
+#   CustomImageManager-v<version>-<os>-<arch>.tar.gz / .zip
+# a normal install with its own Python (python/) and tools (cjxl, ffmpeg, Tailwind):
+# unpack, then run.sh / run.bat for the server or run_desktop.sh / run_desktop.bat for
+# the desktop app. Modules install their deps into it when enabled, install.sh cuda
+# (or install.bat) adds the ML backends, and update.sh / update.bat update it from
+# the latest release without git (portable.py).
+#
+# Each job runs the test suite with the Python it just bundled (the same extra test
+# deps as tests.yml, on a copy, so the archive stays as built) before uploading.
+#
+#   linux-x86_64   built on Ubuntu 22.04 -> runs on glibc 2.35+ (Ubuntu 22.04+, Debian 12+)
+#   linux-aarch64  built in Debian 12 (cjxl from its libjxl-tools; libjxl has no arm64
+#                  release) -> glibc 2.36+ (Debian 12+, Ubuntu 22.10+, Raspberry Pi OS bookworm)
+#   windows-x86_64 Windows 10+
+#   macos-arm64    macOS 14+ (pyexiv2); not notarized: xattr -dr com.apple.quarantine <folder>
+name: portable
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+    paths-ignore: ["android/**", "**.md", "gitpics/**", ".github/workflows/android.yml"]
+  pull_request:
+    branches: [main]
+    paths-ignore: ["android/**", "**.md", "gitpics/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: linux-x86_64,   os: ubuntu-22.04 }
+          - { tag: linux-aarch64,  os: ubuntu-24.04-arm, container: "python:3.12-bookworm" }
+          - { tag: windows-x86_64, os: windows-latest }
+          - { tag: macos-arm64,    os: macos-latest }
+    name: ${{ matrix.tag }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    env:
+      GITHUB_TOKEN: ${{ github.token }}     # build_portable.py asks the API for the current ffmpeg build
+      PYTHONUNBUFFERED: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7       # runs the build script; the release brings its own Python
+        if: ${{ !matrix.container }}
+        with:
+          python-version: "3.12"
+      - name: system packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo       # root in the container, sudo on the runner
+          # X / GL libraries DearPyGui loads (the desktop tests); cjxl from Debian on arm64
+          pkgs="libx11-6 libgl1 libglib2.0-0"
+          [ "${{ matrix.tag }}" = linux-aarch64 ] && pkgs="$pkgs libjxl-tools"
+          $SUDO apt-get update -qq && $SUDO apt-get install -y --no-install-recommends $pkgs
+      - name: Homebrew tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install jpeg-xl ffmpeg dylibbundler
+      - uses: actions/cache@v6
+        with:
+          path: build/downloads
+          key: downloads-${{ matrix.tag }}-${{ hashFiles('packaging/build_portable.py') }}
+      - name: build
+        run: python packaging/build_portable.py
+      - name: test suite on the bundled Python
+        run: |
+          t="$RUNNER_TEMP"; command -v cygpath >/dev/null && t=$(cygpath -u "$RUNNER_TEMP")   # Windows: a bash path
+          rel=$(ls -d dist/CustomImageManager-*/ | head -1)
+          cp -a "$rel" "$t/rel"
+          py="$t/rel/python/bin/python"; [ -f "$t/rel/python/python.exe" ] && py="$t/rel/python/python.exe"
+          # the extra test deps tests.yml installs (test files import cv2; the music module needs librosa)
+          "$py" -m pip install -q pytest opencv-python-headless cryptography pyftpdlib mutagen librosa
+          PATH="$t/rel/tools:$PATH" "$py" -m pytest -c pytest.ini --rootdir . --cim-no-models -q -p no:cacheprovider
+      - uses: actions/upload-artifact@v7
+        with:
+          name: portable-${{ matrix.tag }}
+          path: |
+            dist/CustomImageManager-*.tar.gz
+            dist/CustomImageManager-*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: portable-*
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            out/*.tar.gz
+            out/*.zip
+          generate_release_notes: true

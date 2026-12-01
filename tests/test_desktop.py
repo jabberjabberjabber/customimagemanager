@@ -1,23 +1,28 @@
 """! @file
-@brief The desktop app's GUI-free layers (desktop/): the declared-UI reader against
-the real /api/modules and /api/module_ui payloads, the HTTP client against the real
-app served over a socket, and the local-server launcher against a stand-in server.
+@brief The desktop app (desktop/) and the portable release (portable.py): the declared-UI
+reader against the real /api/modules and /api/module_ui payloads, the HTTP client and
+the window's own code against the real app served over a socket (no screen needed),
+the gallery's geometry and keys, the local-server launcher against a stand-in server,
+and the portable update.
 """
-import json
-import os
+import io
 import sys
+import tarfile
 import textwrap
 import threading
 import time
+import zipfile
 
 import pytest
 from werkzeug.serving import make_server
 
 from cimtest import png_bytes
 
-from desktop import imaging, schema
+import portable
+from desktop import imaging, layout, schema
 from desktop.client import Client, path_url
 from desktop.server import ServerManager, is_local, is_up, launch_steps, port_of
+
 
 
 # -- the declared UI, as the server sends it ---------------------------------------
@@ -220,7 +225,177 @@ def test_listen_address(app):
     assert la(["--no-bundle"], {"CIM_HOST": "::1", "CIM_PORT": "9000"}) == ("::1", 9000)
 
 
-def test_window_module_imports():
-    pytest.importorskip("dearpygui")
+def test_launcher_waits_for_a_slow_start(tmp_path):
+    """A big library on a slow disk re-indexes for minutes before the server answers: the
+    launcher waits while the process runs (no fixed timeout) and reports its log line."""
+    (tmp_path / "manager.py").write_text('import time, sys\nprint("indexing library...", flush=True)\n'
+                                         "time.sleep(4)\n" + STAND_IN)
+    (tmp_path / "native_build.py").write_text("")
+    m = ServerManager("http://127.0.0.1:{}".format(_free_port()), root=str(tmp_path), python=sys.executable,
+                      auto_install=False, log_path=str(tmp_path / "log.txt"))
+    said = []
+    try:
+        assert m.ensure(on_progress=said.append) and m.state == "running"
+        assert any("indexing library" in s for s in said)
+    finally:
+        m.stop()
+
+
+def test_no_auto_install_is_honoured(monkeypatch):
+    from modules import registry
+    assert registry.install_deps(next(iter(registry._plugins))) == []
+
+
+# -- gallery geometry and navigation (desktop/layout.py) --------------------------------
+def test_masonry_keeps_aspect_and_fills_the_shortest_column():
+    m = layout.Masonry(130 * 3 + 8 * 2)            # three web-sized columns
+    assert m.cols == 3 and m.col_w == 130
+    tall, wide, sq, nxt = m.add(100, 200), m.add(200, 100), m.add(0, 0), m.add(100, 100)
+    assert m.rects[tall][3] == 260 and m.rects[wide][3] == 65 and m.rects[sq][3] == 130
+    # the 4th tile goes under the shortest column (the wide one), not below the tall one
+    assert m.rects[nxt][0] == m.rects[wide][0] and m.rects[nxt][1] == 65 + 8
+    assert m.hit(10, 10) == tall and m.hit(140, 80) == nxt and m.hit(135, 10) is None
+    assert m.visible(0, 50) == [0, 1, 2] and m.visible(300, 400) == []
+    assert layout.Masonry(100).cols == 1
+
+
+def test_masonry_handles_a_long_listing():
+    m = layout.Masonry(700)
+    for i in range(20000):
+        m.add(400 + i % 7 * 100, 300 + i % 5 * 120)
+    top = m.total_height / 2
+    shown = m.visible(top, top + 800)
+    assert shown and all(m.rects[i][1] <= top + 800 and m.rects[i][1] + m.rects[i][3] >= top for i in shown)
+
+
+def test_arrow_keys_and_shift_click():
+    keys = ["a", "b", "c"]
+    assert layout.step(keys, "b", "right") == "c" and layout.step(keys, "c", "right") is None
+    assert layout.step(keys, "b", "left") == "a" and layout.step(keys, None, "right") == "a"
+    assert layout.step(keys, "b", "home") == "a" and layout.step(keys, "a", "end") == "c"
+    assert layout.step([], None, "right") is None
+    assert layout.span(keys, "c", "a") == keys and layout.span(keys, None, "b") == ["b"]
+
+
+def test_folders_without_files_show_their_subfolders():
+    tree = {"count": 1, "total": 9, "children": [
+        {"name": "trips", "path": "trips", "count": 0, "total": 8, "children": [
+            {"name": "2024", "path": "trips/2024", "count": 8, "total": 8, "children": []}]}]}
+    assert layout.recursive_for(tree, "trips", False)
+    assert not layout.recursive_for(tree, "trips/2024", False) and layout.recursive_for(tree, "trips/2024", True)
+    assert not layout.recursive_for(tree, "", True) and not layout.recursive_for(tree, "/", True)
+    assert layout.crumbs("trips/2024") == [("All", ""), ("trips", "trips"), ("2024", "trips/2024")]
+
+
+def test_viewer_boxes_and_tags():
+    assert layout.fit(200, 100, 400, 400) == (0, 100, 400, 200)
+    x0, y0, x1, y1 = layout.region_rect({"cx": 0.5, "cy": 0.5, "w": 0.5, "h": 0.5}, 0, 100, 400, 200)
+    assert (x0, y0, x1, y1) == (100, 150, 300, 250)
+    boxes = [{"cx": 0.5, "cy": 0.5, "w": 1, "h": 1}, {"cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}]
+    assert layout.region_at(boxes, 200, 200, 0, 100, 400, 200) == 1     # the inner box wins
+    pairs = layout.tag_list(["cat", "?dog"])
+    assert pairs == [("cat", True), ("dog", False)] and layout.stored_tags(pairs) == ["cat", "?dog"]
+    assert schema.plain("\U0001F4DD Description") == "Description" and schema.plain("\u2b07 Export") == "\u2b07 Export"
+
+
+# -- the portable release (portable.py) ------------------------------------------------
+def test_release_names():
+    assert portable.platform_tag("Linux", "x86_64") == "linux-x86_64"
+    assert portable.platform_tag("Linux", "aarch64") == "linux-aarch64"
+    assert portable.platform_tag("Darwin", "arm64") == "macos-arm64"
+    assert portable.platform_tag("Windows", "AMD64") == "windows-x86_64"
+    assert portable.archive_name("0.9.0", "windows-x86_64") == "CustomImageManager-v0.9.0-windows-x86_64.zip"
+    assert portable.archive_name("v1.0", "linux-x86_64") == "CustomImageManager-v1.0-linux-x86_64.tar.gz"
+
+
+def _release(path, fmt):
+    files = {"CIM/manager.py": b"new", "CIM/media/a.jpg": b"x", "CIM/app_config.json": b"{}",
+             "CIM/python/bin/python": b"py", "CIM/../evil": b"x", "CIM/venv/x": b"x"}
+    if fmt == "zip":
+        with zipfile.ZipFile(path, "w") as z:
+            for n, b in files.items():
+                z.writestr(n, b)
+        return
+    with tarfile.open(path, "w:gz") as t:
+        for n, b in files.items():
+            info = tarfile.TarInfo(n)
+            info.size, info.mode = len(b), 0o755
+            t.addfile(info, io.BytesIO(b))
+
+
+@pytest.mark.parametrize("fmt", ["zip", "tar.gz"])
+def test_update_keeps_the_library_and_stages_python(tmp_path, fmt):
+    root = tmp_path / "install"
+    (root / "media").mkdir(parents=True)
+    (root / "media" / "a.jpg").write_bytes(b"mine")
+    (root / "app_config.json").write_text('{"mine": 1}')
+    (root / "manager.py").write_text("old")
+    _release(str(tmp_path / ("r." + fmt)), fmt)
+    n = portable.unpack_over(str(tmp_path / ("r." + fmt)), str(root))
+    assert (root / "manager.py").read_text() == "new" and n == 2
+    assert (root / "media" / "a.jpg").read_bytes() == b"mine"
+    assert (root / "app_config.json").read_text() == '{"mine": 1}'
+    assert (root / "python.new" / "bin" / "python").read_bytes() == b"py"
+    assert not (tmp_path / "evil").exists() and not (root / "venv").exists()
+
+
+def test_portable_is_told_apart_from_a_checkout(tmp_path):
+    assert not portable.is_portable(str(tmp_path))
+    (tmp_path / "python").mkdir()
+    assert portable.is_portable(str(tmp_path))
+    (tmp_path / ".git").mkdir()
+    assert not portable.is_portable(str(tmp_path))
+
+
+# -- the window itself, without a screen ------------------------------------------------
+@pytest.fixture
+def window(served, tmp_path, monkeypatch):
+    """! @brief The desktop app's real window code against the test app, every widget built but no
+    window on screen (no display or GPU needed)."""
+    # ImportError too: a machine without X / GL libraries cannot load DearPyGui at all
+    pytest.importorskip("dearpygui.dearpygui", exc_type=ImportError)
     import desktop.app as desktop_app
-    assert desktop_app.Desktop(url="http://127.0.0.1:1", start_local=False).url == "http://127.0.0.1:1"
+    monkeypatch.setattr(desktop_app, "CONFIG_PATH", str(tmp_path / "config.json"))
+    d = desktop_app.Desktop(url=served, start_local=False)
+    d.build(viewport=False)
+    yield d
+    d.keep_server = True
+    d.shutdown()
+
+
+def _until(d, cond, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        d.pump()
+        d.tick()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_window_browses_navigates_and_saves(window, upload):
+    import dearpygui.dearpygui as dpg
+    d = window
+    names = [upload("w{}.png".format(i), seed=40 + i, folder="deskui/inner") for i in range(3)]
+    d.start()
+    assert _until(d, lambda: d.client is not None and d.gallery.entries), "signed in and listed"
+    d.gallery.set_folder("deskui")            # no files of its own: its subfolder's show
+    assert _until(d, lambda: sorted(d.gallery.keys()) == sorted(names) and not d.gallery.loading)
+    keys = d.gallery.keys()
+    d.on_key(dpg.mvKey_Right)
+    assert _until(d, lambda: d.current == keys[0] and "tags" in d.meta)
+    d.on_key(dpg.mvKey_Right)
+    assert _until(d, lambda: d.current == keys[1])
+    d.on_key(dpg.mvKey_End)
+    assert _until(d, lambda: d.current == keys[-1])
+    d.on_key(dpg.mvKey_Home)
+    assert _until(d, lambda: d.current == keys[0] and "tags" in d.meta)
+    d.controls.add_tags("ui-test, second")
+    stored = lambda: d.client.post("/api/metadata", {"action": "read", "filename": keys[0]})["metadata"]["tags"]
+    assert _until(d, lambda: dpg.get_value("save_indicator") == "saved", 15)
+    assert {"ui-test", "second"} <= set(stored())
+    d.set_selection(set(keys[1:]))
+    assert dpg.is_item_shown("bulk_bar") and dpg.get_value("bulk_count") == "2 selected"
+    d.on_key(dpg.mvKey_Escape)
+    assert not d.selected

@@ -24,13 +24,20 @@ CORE_PANES = {"general": "General", "storage": "Storage", "media": "Media", "mod
 GROUP_ORDER = ("you", "general", "server", "modules", "module settings", "admin")
 
 
+def plain(text):
+    """! @brief A label without emoji (above U+1F000, variation selectors): the window's font
+    has no glyphs for them and would draw "?"; the symbols it has (arrows, gear) stay."""
+    out = "".join(ch for ch in str(text or "") if ord(ch) < 0x1F000 and ch not in "\ufe0f\ufe0e\u200d")
+    return out.strip() or str(text or "")
+
+
 def _options(opts):
     """! @brief [{value, label}] (or [[value, label]] / [value]) -> [(value, label)]."""
     out = []
     for o in opts or []:
         if isinstance(o, dict):
             v = o.get("value")
-            out.append((v, str(o.get("label") if o.get("label") is not None else v)))
+            out.append((v, plain(o.get("label") if o.get("label") is not None else v)))
         elif isinstance(o, (list, tuple)) and o:
             out.append((o[0], str(o[1] if len(o) > 1 else o[0])))
         else:
@@ -120,7 +127,7 @@ def settings_pages(modules_payload, module_ui=None, is_admin=True):
     def page(pid, label=None, group="general"):
         """! @brief The page `pid`, created on first use."""
         if pid not in pages:
-            pages[pid] = {"id": pid, "label": label or CORE_PANES.get(pid) or pid.replace("_", " ").title(),
+            pages[pid] = {"id": pid, "label": plain(label or CORE_PANES.get(pid) or pid.replace("_", " ").title()),
                           "group": group, "fields": [], "sections": []}
         return pages[pid]
 

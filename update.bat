@@ -6,10 +6,18 @@ cd /d "%~dp0"
 set PY=venv\Scripts\python.exe
 if not exist %PY% set PY=python\python.exe
 if not exist %PY% set PY=python
+if not exist .git if exist python\python.exe (
+    rem a portable release: the newest release's zip unpacked over this folder (media,
+    rem data, models and settings kept); its new Python lands in python.new\ and is
+    rem swapped in here, once portable.py (running from python\) has exited
+    python\python.exe portable.py update || ( pause & exit /b 1 )
+    if exist python.new ( rmdir /s /q python & move python.new python >nul )
+    echo ==^> restart: run.bat ^(enabled modules reinstall their deps on start^)
+    exit /b 0
+)
 if not exist .git (
-    echo This is a portable release ^(no git checkout^): get the new zip from
+    echo No git checkout and no python\ folder: reinstall from
     echo   https://github.com/yggdrasil75/customimagemanager/releases
-    echo and unpack it over this folder; media\, data\, models\ and app_config.json are kept.
     pause
     exit /b 1
 )

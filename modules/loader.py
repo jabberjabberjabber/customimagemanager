@@ -527,7 +527,7 @@ class ModuleRegistry:
 
     def install_deps(self, module_id, logger=None):
         """! @brief pip-install a module's missing deps when it is enabled.
-        Never fatal; CIM_NO_AUTO_INSTALL=1 turns it off.
+        Never fatal;
         """
         lm = self._plugins.get(module_id)
         if not lm:
