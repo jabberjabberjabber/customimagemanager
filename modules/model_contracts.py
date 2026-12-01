@@ -140,6 +140,7 @@ CORE_CAPABILITIES = {
     },
     "embed.text": {
         "label": "Text embedding",
+        "media": "text",
         "summary": "Text-to-text embedding for passages and queries (books, notes, "
                    "descriptions). A separate space from image embeddings: a dedicated "
                    "text model handles long passages and query/document asymmetry.",
@@ -150,6 +151,7 @@ CORE_CAPABILITIES = {
     },
     "embed.audio": {
         "label": "Audio embedding",
+        "media": "audio",
         "background": True,  # non-region: the music module's sweep
         "summary": "Whole-track audio embedding for similarity, clustering and "
                    "shuffle-by. A model with a joint text space (CLAP, MuQ-MuLan) "

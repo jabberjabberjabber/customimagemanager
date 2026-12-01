@@ -95,6 +95,8 @@ ACL_FEATURE = "acl.manage"
 AUDIT_DAYS_KEY = "acl_audit_days"
 ## @brief Per-user setting: where uploads go by default.
 UPLOAD_PREF = "upload_default"
+## @brief The server-wide default a user's "Server default" choice follows (Settings -> General).
+SERVER_UPLOAD_KEY = "upload_default_server"
 SCOPES = ("public", "private", "personal")
 ## @brief Which right a write gated on a feature needs (see Policy.want_for_write).
 DELETE_FEATURES = {"data.delete", "data.move", "trash"}
@@ -291,13 +293,16 @@ class Policy:
         return [dflt] + [s for s in scopes if s != dflt]
 
     def default_scope(self, u, username=None):
-        """! @brief The account's own "Uploads default to", else public. A personal
-        default an account may not have becomes private."""
+        """! @brief The account's own "Uploads default to", else the server default
+        (Settings -> General, public unless changed). A personal default an account may
+        not have becomes private."""
         try:
             pref = self.host.user_setting(UPLOAD_PREF, username) if (u or username) else ""
         except Exception:
             pref = ""
         pref = str(pref or "").strip().lower()
+        if pref not in SCOPES:
+            pref = str(self.host.config.get(SERVER_UPLOAD_KEY) or "public").strip().lower()
         if pref == "personal" and u is not None and not self.personal_allowed(u):
             pref = "private"
         return pref if pref in SCOPES else "public"
@@ -918,6 +923,10 @@ def register(host):
     db = host.db
     pictures = policy.pictures
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("ownership.<key>" in locales/) in the request's language."""
+        return host.core.t("ownership." + key, None, **params)
+
     def _me():
         return g.get("user") if g.get("user") and g.user.get("id") else None
 
@@ -935,20 +944,20 @@ def register(host):
         or ?user_id= when the caller is an admin."""
         u = _me()
         if not u:
-            return None, (jsonify({"success": False, "error": "a signed-in account is required"}), 401)
+            return None, (jsonify({"success": False, "error": tr("msg.sign_in_required")}), 401)
         raw = request.args.get("user_id") or request.form.get("user_id")
         if raw in (None, ""):
             return _user_row(u["id"]), None
         try:
             target = int(raw)
         except ValueError:
-            return None, (jsonify({"success": False, "error": "user_id must be an integer"}), 400)
+            return None, (jsonify({"success": False, "error": tr("msg.user_id_int")}), 400)
         if target != u["id"] and not host.is_admin():
             return None, (jsonify({"success": False,
-                                   "error": "only an admin can change another user's picture"}), 403)
+                                   "error": tr("msg.picture_admin_only")}), 403)
         row = _user_row(target)
         if row is None:
-            return None, (jsonify({"success": False, "error": "user not found"}), 404)
+            return None, (jsonify({"success": False, "error": tr("msg.user_not_found")}), 404)
         return row, None
 
     @host.route("/api/profile/picture", methods=["POST"], feature=PROFILE_FEATURE, level="write")
@@ -958,7 +967,7 @@ def register(host):
             return err
         f = request.files.get("file")
         if f is None:
-            return jsonify({"success": False, "error": "multipart field 'file' required"}), 400
+            return jsonify({"success": False, "error": tr("msg.file_field_required")}), 400
         try:
             jpeg = square_jpeg(f.read())
         except ValueError as e:
@@ -982,7 +991,7 @@ def register(host):
         user may fetch any user's (they appear next to usernames)."""
         row = _user_row(user_id)
         if row is None:
-            return jsonify({"success": False, "error": "user not found"}), 404
+            return jsonify({"success": False, "error": tr("msg.user_not_found")}), 404
         p = pictures.path(user_id)
         try:
             with open(p, "rb") as fh:
@@ -1030,13 +1039,13 @@ def register(host):
     def library_set():
         u = _me()
         if not u:
-            return jsonify({"success": False, "error": "a signed-in account is required"}), 401
+            return jsonify({"success": False, "error": tr("msg.sign_in_required")}), 401
         d = request.get_json(silent=True) or {}
         target, level = d.get("user_id"), d.get("level")
         if not isinstance(target, int) or target == u["id"]:
-            return jsonify({"success": False, "error": "user_id required"}), 400
+            return jsonify({"success": False, "error": tr("msg.user_id_required")}), 400
         if level not in LEVELS and level is not None:
-            return jsonify({"success": False, "error": "level must be read, write or null"}), 400
+            return jsonify({"success": False, "error": tr("msg.level_values")}), 400
         if level is None:
             db().execute("DELETE FROM library_shares WHERE owner_id=? AND user_id=?", (u["id"], target))
         else:
@@ -1052,20 +1061,20 @@ def register(host):
         d = request.get_json(silent=True) or {}
         name = str(d.get("album", "")).strip()
         if not name or not db().execute("SELECT 1 FROM albums WHERE name=?", (name,)).fetchone():
-            return jsonify({"success": False, "error": "Album not found."}), 404
+            return jsonify({"success": False, "error": tr("msg.album_not_found")}), 404
         if policy.album_level(name) != "owner":
-            return jsonify({"success": False, "error": "Only the album owner can share it."}), 403
+            return jsonify({"success": False, "error": tr("msg.album_owner_only")}), 403
         if policy._album_row(name) is None:
             # A legacy (ownerless) album: whoever shares it first owns it.
             u = _me()
             if not u:
-                return jsonify({"success": False, "error": "a signed-in account is required"}), 401
+                return jsonify({"success": False, "error": tr("msg.sign_in_required")}), 401
             db().execute("INSERT INTO album_owners(album, owner_id, visibility) VALUES (?,?,'public')",
                          (name, u["id"]))
         vis = d.get("visibility")
         if vis is not None:
             if vis not in ("public", "private"):
-                return jsonify({"success": False, "error": "visibility must be public or private"}), 400
+                return jsonify({"success": False, "error": tr("msg.visibility_values")}), 400
             db().execute("UPDATE album_owners SET visibility=? WHERE album=?", (vis, name))
         if "shares" in d:
             shares = d.get("shares") or []

@@ -10,7 +10,11 @@
     },
     "ytdlp_sites": {
       "label": "yt-dlp: other sites",
-      "help": "URLs no other fetcher handles go to yt-dlp."
+      "help": "URLs no other fetcher handles go to yt-dlp.",
+      "options": {
+        "listed": "Only the hosts above",
+        "all": "Every site yt-dlp supports (after gallery-dl)"
+      }
     }
   }
 }

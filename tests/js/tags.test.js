@@ -14,7 +14,7 @@ test("renderTags draws rows, counts, confirm button", () => {
   const rows = $("tag_list").querySelectorAll(".tag-row");
   assert.equal(rows.length, 2);
   assert.ok(rows[1].classList.contains("tag-unconfirmed"));
-  assert.match($("tag_count").textContent, /2 image/);
+  assert.match($("tag_count").textContent, /2 file/);    // file-level tags (vs region tags)
   assert.match($("tag_count").textContent, /1 unconfirmed/);
   assert.equal($("btn_confirm_all_tags").style.display, "inline-block");
 });

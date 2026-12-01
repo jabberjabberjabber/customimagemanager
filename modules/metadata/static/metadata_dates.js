@@ -18,6 +18,7 @@
   const S = { file: "", data: null, gen: 0 };
   const esc = s => (typeof _esc === "function") ? _esc(s) : String(s ?? "");
   const toast = m => (typeof showToast === "function") ? showToast(m) : console.log(m);
+  const T = (k, p) => _t("metadata.ui.date." + k, p);
 
   /** @brief "+HH:MM" for minutes east of UTC. */
   function fmtOffset(min) {
@@ -27,7 +28,7 @@
 
   /** @brief The offset choices, -12:00 .. +14:00 in quarter hours. */
   function offsetOptions() {
-    let html = '<option value="">No time zone</option>';
+    let html = `<option value="">${esc(T("no_zone"))}</option>`;
     for (let m = -12 * 60; m <= 14 * 60; m += 15) {
       const v = fmtOffset(m);
       html += `<option value="${v}">UTC${v}</option>`;
@@ -47,9 +48,9 @@
     row.setAttribute("data-feature", "meta.exif");
     row.innerHTML = `
       <div class="flex justify-between items-center mb-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Date taken</label>
-        <span data-write-gate="meta.exif">${cimButton({ label: "Edit", variant: "neutral", size: "xs",
-          id: "meta_date_edit", title: "Change the date, time or time zone", onclick: "metaDateEdit()" })}</span>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">${esc(T("label"))}</label>
+        <span data-write-gate="meta.exif">${cimButton({ label: _t("common.edit"), variant: "neutral", size: "xs",
+          id: "meta_date_edit", title: T("edit_title"), onclick: "metaDateEdit()" })}</span>
       </div>
       <div id="meta_date_value" class="text-xs text-gray-300"></div>
       <div id="meta_date_form" class="hidden mt-1 p-2 bg-gray-900 border border-gray-600 rounded flex flex-col gap-1.5 text-xs"
@@ -59,20 +60,20 @@
           <input id="meta_date_t" type="time" step="1" class="w-28 p-1 bg-gray-700 rounded border border-gray-600 text-white">
         </div>
         <select id="meta_date_tz" class="p-1 bg-gray-700 rounded border border-gray-600 text-white"
-                title="Time zone (offset from UTC)">${offsetOptions()}</select>
-        <div class="flex flex-col gap-0.5 text-gray-300" title="Only matters when the time zone changes">
+                title="${esc(T("zone_title"))}">${offsetOptions()}</select>
+        <div class="flex flex-col gap-0.5 text-gray-300" title="${esc(T("mode_title"))}">
           <label class="flex items-center gap-1"><input type="radio" name="meta_date_mode" value="keep_local" checked>
-            Keep the local time, change the zone</label>
+            ${esc(T("keep_local"))}</label>
           <label class="flex items-center gap-1"><input type="radio" name="meta_date_mode" value="keep_instant" id="meta_date_instant">
-            Keep the instant, move the clock to the new zone</label>
+            ${esc(T("keep_instant"))}</label>
         </div>
         <details class="text-gray-400">
-          <summary class="cursor-pointer select-none" data-gate-keep>Fields to write</summary>
+          <summary class="cursor-pointer select-none" data-gate-keep>${esc(T("fields"))}</summary>
           <div id="meta_date_fields" class="flex flex-col gap-0.5 mt-1"></div>
         </details>
         <div class="flex gap-1 justify-end">
-          ${cimButton({ label: "Cancel", variant: "neutral", size: "xs", onclick: "metaDateCancel()" })}
-          ${cimButton({ label: "Save", variant: "primary", size: "xs", id: "meta_date_save", onclick: "metaDateSave()" })}
+          ${cimButton({ label: _t("common.cancel"), variant: "neutral", size: "xs", onclick: "metaDateCancel()" })}
+          ${cimButton({ label: _t("common.save"), variant: "primary", size: "xs", id: "meta_date_save", onclick: "metaDateSave()" })}
         </div>
       </div>`;
     block.parentElement.insertBefore(row, block.nextSibling);
@@ -88,15 +89,15 @@
     if (!S.file || !d) { el.textContent = ""; return; }
     if (d.datetime) {
       const when = d.datetime.replace("T", " ");
-      el.innerHTML = `${esc(when)} <span class="text-gray-400">${esc(d.offset || "no time zone")}</span>` +
-        (d.source ? ` <span class="text-gray-500" title="Read from">(${esc(d.source)})</span>` : "");
+      el.innerHTML = `${esc(when)} <span class="text-gray-400">${esc(d.offset || T("no_zone_lc"))}</span>` +
+        (d.source ? ` <span class="text-gray-500" title="${esc(T("read_from"))}">(${esc(d.source)})</span>` : "");
       return;
     }
     const b = d.buckets || {};
     const day = b.d_original || b.d_capture || b.d_actual || b.d_digitized;
     el.innerHTML = day
-      ? `${esc(day)} <span class="text-gray-500">(date only, no time stored)</span>`
-      : '<span class="text-gray-500 italic">Unknown</span>';
+      ? `${esc(day)} <span class="text-gray-500">${esc(T("date_only"))}</span>`
+      : `<span class="text-gray-500 italic">${esc(T("unknown"))}</span>`;
   }
 
   /** @brief Load the open file's date. */
@@ -132,7 +133,7 @@
     document.getElementById("meta_date_tz").value = d.offset || "";
     const inst = document.getElementById("meta_date_instant");
     inst.disabled = !d.offset;
-    inst.title = d.offset ? "" : "The file has no time zone yet";
+    inst.title = d.offset ? "" : T("no_zone_yet");
     document.querySelector('input[name="meta_date_mode"][value="keep_local"]').checked = true;
     const present = new Set(d.fields_present || []);
     const defaults = new Set(d.default_fields || []);
@@ -155,11 +156,11 @@
     if (!S.file) return;
     const day = document.getElementById("meta_date_d").value;
     let time = document.getElementById("meta_date_t").value || "00:00:00";
-    if (!day) { toast("Pick a date first."); return; }
+    if (!day) { toast(T("pick_date")); return; }
     if (time.length === 5) time += ":00";
     const mode = (document.querySelector('input[name="meta_date_mode"]:checked') || {}).value || "keep_local";
     const fields = [...document.querySelectorAll("#meta_date_fields input:checked")].map(i => i.value);
-    if (!fields.length) { toast("Choose at least one field to write."); return; }
+    if (!fields.length) { toast(T("pick_field")); return; }
     const body = { filename: S.file, datetime: `${day}T${time}`,
                    offset: document.getElementById("meta_date_tz").value || null,
                    fields, tz_mode: mode };
@@ -170,8 +171,8 @@
       const r = await fetch("/api/metadata/date", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({ success: false, error: "HTTP " + r.status }));
-      if (!d.success) { toast("Date not saved: " + (d.error || "error")); return; }
-      toast(`Date set to ${d.datetime.replace("T", " ")}${d.offset ? " " + d.offset : ""}`);
+      if (!d.success) { toast(T("not_saved", { error: d.error || T("error") })); return; }
+      toast(T("set_to", { when: d.datetime.replace("T", " ") + (d.offset ? " " + d.offset : "") }));
       await load(S.file);
     } finally {
       if (btn) btn.disabled = false;

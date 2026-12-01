@@ -31,7 +31,7 @@
             <button onclick="confirmAllRegions()" title="{{ t('editor.confirm_boxes_title') }}" data-annot-edit="annot.boxes"
               class="text-[10px] bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded text-white">✓ {{ t('editor.confirm_all') }}</button>
             <button id="btn_delete" onclick="deleteCurrentFile()" data-feature="data.delete"
-              class="hidden text-red-400 hover:text-red-300 text-xs px-1">{{ t('editor.delete') }}</button>
+              class="hidden text-red-400 hover:text-red-300 text-xs px-1">{{ t('common.delete') }}</button>
           </div>
         </div>
 
@@ -52,7 +52,7 @@
           <div id="flag_reason" class="mb-2 text-red-300"></div>
           <div class="flex gap-2">
             <button onclick="deleteFlaggedCurrent()"
-              class="bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold">{{ t('editor.delete') }}</button>
+              class="bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold">{{ t('common.delete') }}</button>
             <button onclick="clearCurrentFlag()" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">{{ t('editor.keep') }}</button>
           </div>
         </div>
@@ -87,7 +87,7 @@
                 class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500"
                 onkeydown="if(event.key==='Enter'){event.preventDefault();addRegionTagsFromInput();}">
               <button onclick="addRegionTagsFromInput()"
-                class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('editor.add') }}</button>
+                class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('common.add') }}</button>
               <button onclick="confirmAllRegionTags()" id="btn_confirm_all_region_tags" style="display:none"
                 title="{{ t('editor.confirm_all_generated_region_tags') }}"
                 class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ {{ t('editor.all') }}</button>
@@ -140,7 +140,7 @@
               class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500"
               onkeydown="if(event.key==='Enter'){event.preventDefault();addTagsFromInput();}">
             <button onclick="addTagsFromInput()"
-              class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('editor.add') }}</button>
+              class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('common.add') }}</button>
             <button onclick="confirmAllTags()" id="btn_confirm_all_tags" style="display:none"
               title="{{ t('editor.confirm_all_suggested_tags') }}"
               class="text-xs bg-green-700 hover:bg-green-600 px-3 rounded font-bold">✓ {{ t('editor.all') }}</button>

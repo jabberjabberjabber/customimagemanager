@@ -2,5 +2,19 @@
   "module": {
     "name": "Personal box detector",
     "description": "Run the box model you trained (Trainer output) as its own detector, in the pipeline and on the background scan."
+  },
+  "capabilities": {
+    "detect_personal": {
+      "label": "Personal box detection",
+      "summary": "Boxes from the model you trained in the Trainer (classes are whatever you labelled)."
+    }
+  },
+  "models": {
+    "detect_personal": {
+      "trained": {
+        "label": "Trained model",
+        "note": "Your Trainer output. 'Latest' follows each new run automatically; pick a specific run to pin it."
+      }
+    }
   }
 }

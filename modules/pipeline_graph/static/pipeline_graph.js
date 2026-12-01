@@ -23,6 +23,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { if (window.showToast) showToast(m); };
+  const T = (k, p) => _t('pipeline_graph.ui.' + k, p);
 
   let root = null;              // the whole pipeline (graph/1)
   let catalog = {};             // type -> {label, kind, inputs, outputs, params, help}
@@ -42,7 +43,7 @@
     const s = catalog[n.type];
     if (s) return s;
     // unknown type (module off?): show whatever is wired so nothing is lost
-    return { label: n.type + ' (unavailable)', kind: 'module', inputs: Object.keys(n.in || {}).map(k => ({ name: k, type: 'any', optional: true })),
+    return { label: T('unavailable', { type: n.type }), kind: 'module', inputs: Object.keys(n.in || {}).map(k => ({ name: k, type: 'any', optional: true })),
              outputs: [{ name: 'result', type: 'any' }], params: {} };
   }
   const inPorts = n => spec(n).inputs || [];
@@ -67,7 +68,7 @@
     if (n.type === 'llm') sub = 'LLM | ' + (n.want || 'text');
     if (n.type === 'meta_get' || n.type === 'meta_set') sub = s.label + (n.field ? ' | ' + n.field : '');
     if (n.type === 'regex') sub = 'regex ' + (n.pattern || '');
-    if (n.type === 'for_each') sub = `for each | ${((n.graph || {}).nodes || []).length} inner node(s) | dbl-click to open`;
+    if (n.type === 'for_each') sub = T('for_each_sub', { n: ((n.graph || {}).nodes || []).length });
     if (n.enabled === false) sub = 'off | ' + sub;
     const note = s.note ? `<div class="plg-type text-amber-300" title="${esc(s.note)}">${esc(s.note)}</div>` : '';
     return `<div class="plg-title" title="${esc(n.id)}">${esc(n.label || n.id)}</div><div class="plg-type" title="${esc(sub)}">${esc(sub)}</div>${note}`;
@@ -78,7 +79,7 @@
     const ins = inPorts(n), outs = outPorts(n);
     el.style.minHeight = (HEAD + Math.max(ins.length, outs.length, 1) * PITCH + 6) + 'px';
     ins.forEach((p, i) => { const d = el.querySelector('.input_' + (i + 1)); if (!d) return;
-      d.title = `${p.name}: ${p.type}${p.multi ? ' (many)' : ''}`; d.classList.add('plg-t-' + p.type);
+      d.title = `${p.name}: ${p.type}${p.multi ? T('many') : ''}`; d.classList.add('plg-t-' + p.type);
       const sp = document.createElement('span'); sp.className = 'plg-ilabel'; sp.textContent = p.name; d.appendChild(sp); });
     outs.forEach((p, i) => { const d = el.querySelector('.output_' + (i + 1)); if (!d) return;
       d.title = `${p.name}: ${p.type}`; d.classList.add('plg-t-' + p.type);
@@ -150,7 +151,7 @@
 
   function openSub(n) {
     n.graph = n.graph || { nodes: [] };
-    stack.push({ graph: n.graph, title: (n.label || n.id) + ' (per item)' }); selected = null; render();
+    stack.push({ graph: n.graph, title: T('per_item', { name: n.label || n.id }) }); selected = null; render();
   }
 
   function refreshNode(tid) { const el = document.querySelector(`#node-${tidToDf[tid]} .drawflow_content_node`); if (el) el.innerHTML = nodeHtml(byId(tid)); }
@@ -165,7 +166,7 @@
       if (!src || !dst) { drop(); return; }
       const op = outPorts(src)[+c.output_class.split('_')[1] - 1], ip = inPorts(dst)[+c.input_class.split('_')[1] - 1];
       if (!op || !ip) { drop(); return; }
-      if (!compat(op.type, ip.type)) { drop(); toast(`Can't wire ${op.type} → ${ip.type}`); return; }
+      if (!compat(op.type, ip.type)) { drop(); toast(T('cant_wire', { from: op.type, to: ip.type })); return; }
       let ws = wiresOf(dst, ip.name).filter(w => !(w[0] === src.id && w[1] === op.name));
       if (!ip.multi) {   // single input: replace whatever was there
         for (const w of ws) { const s2 = byId(w[0]); if (!s2) continue;
@@ -206,18 +207,18 @@
     const box = $('plg_inspector'); if (!box) return;
     const n = tid ? byId(tid) : null;
     if (!n) {
-      const hint = sources[srcId].hint || 'A node with a <b>run</b> input only runs when it receives true - wire yes/no, is_set/missing, found/missing there to branch.';
-      box.innerHTML = `<p class="text-[11px] text-gray-500">Select a node to edit it. Drag from an output dot to an input dot to wire values; wire types must match (hover a dot). ${hint}</p>
-        ${inner() || srcId !== 'photo:default' ? '' : field('Unmatched box (global)', sel('plg_unmatched', (root.settings || {}).unmatched_box || 'keep', ['keep', 'drop', 'flag']))}`;
+      const hint = sources[srcId].hint || T('run_hint');
+      box.innerHTML = `<p class="text-[11px] text-gray-500">${esc(T('select_hint'))} ${hint}</p>
+        ${inner() || srcId !== 'photo:default' ? '' : field(T('unmatched'), sel('plg_unmatched', (root.settings || {}).unmatched_box || 'keep', ['keep', 'drop', 'flag']))}`;
       const u = $('plg_unmatched'); if (u) u.onchange = e => { root.settings = root.settings || {}; root.settings.unmatched_box = e.target.value; markDirty(); };
       return;
     }
     const s = spec(n), fixed = ['start', 'end', '_inner_start', '_inner_end'].includes(n.type);
     let h = `<div class="flex items-center justify-between mb-1"><span class="text-xs font-bold text-sky-300">${esc(s.label)}</span>
-      ${fixed ? '' : '<button id="plg_del" class="text-[10px] bg-red-800 hover:bg-red-700 px-2 py-0.5 rounded">Delete</button>'}</div>`;
+      ${fixed ? '' : `<button id="plg_del" class="text-[10px] bg-red-800 hover:bg-red-700 px-2 py-0.5 rounded">${esc(_t('common.delete'))}</button>`}</div>`;
     if (s.note) h += `<p class="text-[10px] text-amber-300 mb-1">${esc(s.note)}</p>`;
     if (s.help) h += `<p class="text-[10px] text-gray-500 mb-1">${esc(s.help)}</p>`;
-    if (!fixed) { h += field('Id', `<input id="plg_id" value="${esc(n.id)}">`); h += field('Label', `<input id="plg_label" value="${esc(n.label || '')}">`); }
+    if (!fixed) { h += field(T('id'), `<input id="plg_id" value="${esc(n.id)}">`); h += field(T('label'), `<input id="plg_label" value="${esc(n.label || '')}">`); }
     const params = s.params || {};
     for (const [k, kind] of Object.entries(params)) {
       const v = n[k];
@@ -225,15 +226,15 @@
       else if (kind === 'text') h += field(k, `<input data-p="${k}" value="${esc(v == null ? '' : v)}"${(k === 'field') ? ' list="plg_metafields"' : ''}>`);
       else if (kind === 'number') h += field(k, `<input data-p="${k}" type="number" step="any" value="${v == null ? '' : v}">`);
       else if (kind === 'bool') h += field(k, sel('plg_p_' + k, v === false ? 'no' : (v == null ? 'default' : 'yes'), ['default', 'yes', 'no']));
-      else if (kind === 'list') h += field(k + ' (comma-separated)', `<input data-p="${k}" data-list="1" value="${esc((v || []).join(', '))}">`);
+      else if (kind === 'list') h += field(T('comma_list', { k }), `<input data-p="${k}" data-list="1" value="${esc((v || []).join(', '))}">`);
       else if (Array.isArray(kind)) h += field(k, sel('plg_p_' + k, v == null ? kind[0] : v, kind));
-      else if (kind === 'graph') h += `<button id="plg_open" class="w-full mt-2 text-[11px] bg-indigo-800 hover:bg-indigo-700 px-2 py-1 rounded font-bold">Open sub-graph ▸</button>`;
+      else if (kind === 'graph') h += `<button id="plg_open" class="w-full mt-2 text-[11px] bg-indigo-800 hover:bg-indigo-700 px-2 py-1 rounded font-bold">${esc(T('open_sub'))}</button>`;
     }
     const ins = inPorts(n).map(p => { const ws = wiresOf(n, p.name); return `<div><span class="text-gray-400">${esc(p.name)}</span> ← ${ws.length ? ws.map(w => esc(w[0] + '.' + w[1])).join(', ') : '<span class="text-gray-600">-</span>'}</div>`; }).join('');
-    h += `<details class="mt-2"><summary class="text-[10px] text-gray-500 cursor-pointer">Inputs</summary><div class="text-[10px] mt-1">${ins || '<i>none</i>'}</div></details>`;
+    h += `<details class="mt-2"><summary class="text-[10px] text-gray-500 cursor-pointer">${esc(T('inputs'))}</summary><div class="text-[10px] mt-1">${ins || `<i>${esc(T('none'))}</i>`}</div></details>`;
     const own = new Set(['id', 'type', 'label', 'in', 'ui', 'graph', ...Object.keys(params)]);
     const extra = {}; for (const k of Object.keys(n)) if (!own.has(k)) extra[k] = n[k];
-    h += `<details class="mt-1"><summary class="text-[10px] text-gray-500 cursor-pointer">Extra keys (JSON)</summary>${field('', `<textarea id="plg_extra">${esc(JSON.stringify(extra, null, 1))}</textarea>`)}</details>`;
+    h += `<details class="mt-1"><summary class="text-[10px] text-gray-500 cursor-pointer">${esc(T('extra_keys'))}</summary>${field('', `<textarea id="plg_extra">${esc(JSON.stringify(extra, null, 1))}</textarea>`)}</details>`;
     box.innerHTML = h;
 
     const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
@@ -241,7 +242,7 @@
     on('plg_open', 'click', () => openSub(n));
     on('plg_id', 'change', e => {
       const nid = e.target.value.trim(); if (!nid || nid === n.id) return;
-      if (byId(nid)) { e.target.value = n.id; toast('id already used'); return; }
+      if (byId(nid)) { e.target.value = n.id; toast(T('id_used')); return; }
       const old = n.id; n.id = nid;
       for (const m of cur().nodes) for (const p of Object.keys(m.in || {})) setWires(m, p, wiresOf(m, p).map(w => w[0] === old ? [nid, w[1]] : w));
       selected = nid; markDirty(); render();
@@ -264,7 +265,7 @@
     }
     on('plg_extra', 'change', e => {
       try { const ex = JSON.parse(e.target.value || '{}'); for (const k of Object.keys(n)) if (!own.has(k)) delete n[k]; Object.assign(n, ex); markDirty(); }
-      catch (err) { toast('Extra keys: ' + err.message); }
+      catch (err) { toast(T('extra_keys_error', { error: err.message })); }
     });
   }
 
@@ -298,7 +299,7 @@
       id: 'photo:' + p.id, pid: p.id, label: p.name, photo: true, info: p,
       async load() {
         const t = await fetch('/api/pipelines/graph?id=' + encodeURIComponent(p.id)).then(r => r.json());
-        if (!t.success) throw new Error(t.error || 'load failed');
+        if (!t.success) throw new Error(t.error || _t('errors.load_failed'));
         try { metaFields = (await fetch('/api/pipeline_meta_fields').then(r => r.json())).fields || []; } catch (_) { metaFields = []; }
         return { graph: t.graph, catalog: t.catalog, banner: !t.is_graph };
       },
@@ -341,12 +342,13 @@
     for (const id of ids) if (!sources[id].photo) (groups[sources[id].group || 'Other'] = groups[sources[id].group || 'Other'] || []).push(id);
     const opt = id => `<option value="${esc(id)}"${id === srcId ? ' selected' : ''}>${esc(sources[id].label)}</option>`;
     // the task pipelines (person pipeline, ...) head the list, then the per-photo ones, then the rest
-    const grouped = g => groups[g] ? `<optgroup label="${esc(g)}">${groups[g].map(opt).join('')}</optgroup>` : '';
+    const groupLabel = g => g === 'Task pipelines' ? T('group_task') : g === 'Other' ? T('group_other') : g;
+    const grouped = g => groups[g] ? `<optgroup label="${esc(groupLabel(g))}">${groups[g].map(opt).join('')}</optgroup>` : '';
     el.innerHTML = `<select id="plg_src_pick" data-gate-keep class="bg-gray-900 border border-sky-700 rounded px-2 py-1 text-sky-200 font-bold">
         ${grouped('Task pipelines')}
-        <optgroup label="Per-photo pipelines">${photo.map(opt).join('')}</optgroup>
+        <optgroup label="${esc(T('group_photo'))}">${photo.map(opt).join('')}</optgroup>
         ${Object.keys(groups).filter(g => g !== 'Task pipelines').map(grouped).join('')}
-        ${window.CIMPipelines ? '<option value="__new">+ New per-photo pipeline...</option>' : ''}
+        ${window.CIMPipelines ? `<option value="__new">${esc(T('new_photo'))}</option>` : ''}
       </select>`;
     el.classList.remove('hidden');
     $('plg_src_pick').onchange = async e => {
@@ -354,7 +356,7 @@
       if (v === '__new') {
         e.target.value = srcId;
         const id = await window.CIMPipelines.create();
-        if (id) { if (dirty && !confirm('Discard unsaved graph changes?')) return; dirty = false; await reloadSources(); switchTo('photo:' + id, true); }
+        if (id) { if (dirty && !confirm(T('discard'))) return; dirty = false; await reloadSources(); switchTo('photo:' + id, true); }
         return;
       }
       switchTo(v);
@@ -362,7 +364,7 @@
   }
   function switchTo(id, force) {
     if ((id === srcId && !force) || !sources[id]) return;
-    if (dirty && !force && !confirm('Discard unsaved graph changes?')) { renderSwitch(); return; }
+    if (dirty && !force && !confirm(T('discard'))) { renderSwitch(); return; }
     srcId = id; renderSwitch();
     load().catch(e => { $('plg_inspector').innerHTML = `<p class="text-xs text-red-400">${esc(e.message)}</p>`; });
   }
@@ -375,11 +377,11 @@
         if (f && f.ok === false) throw new Error(f.error);
       }
       const r = await sources[srcId].save(root);
-      if (!r || !r.ok) throw new Error((r && r.error) || 'save failed');
+      if (!r || !r.ok) throw new Error((r && r.error) || _t('errors.save_failed'));
       dirty = false; const b = $('plg_save'); if (b) b.classList.remove('ring-2', 'ring-amber-400');
       const bn = $('plg_banner'); if (bn) bn.classList.add('hidden');
-      toast(sources[srcId].label + ' saved.');
-    } catch (e) { toast('Pipeline: ' + e.message); }
+      toast(T('saved', { name: sources[srcId].label }));
+    } catch (e) { toast(T('pipeline_error', { error: e.message })); }
   }
 
   async function load() {
@@ -394,7 +396,7 @@
     const add = $('plg_add');
     const groups = {};
     for (const [k, s] of Object.entries(catalog)) { if (k.startsWith('_') || k === 'start' || k === 'end') continue; (groups[s.kind || 'other'] = groups[s.kind || 'other'] || []).push([k, s.label]); }
-    add.innerHTML = '<option value="">+ Add node...</option>' + Object.entries(groups).map(([g, items]) =>
+    add.innerHTML = `<option value="">${esc(T('add_node'))}</option>` + Object.entries(groups).map(([g, items]) =>
       `<optgroup label="${esc(g)}">${items.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</optgroup>`).join('');
     add.onchange = () => { if (add.value) addNode(add.value); add.value = ''; };
     const bn = $('plg_banner'); if (bn) bn.classList.toggle('hidden', !t.banner);
@@ -404,7 +406,7 @@
   function mount(host) {
     if (mounted && $('plg_canvas')) return;
     mounted = false;
-    if (typeof Drawflow === 'undefined') { host.insertAdjacentHTML('afterbegin', '<p class="text-xs text-red-400">drawflow.min.js missing: run ./install.sh to fetch static/vendor/.</p>'); return; }
+    if (typeof Drawflow === 'undefined') { host.insertAdjacentHTML('afterbegin', `<p class="text-xs text-red-400">${esc(T('no_drawflow'))}</p>`); return; }
     mounted = true;
     const wrap = document.createElement('div');
     wrap.innerHTML = `
@@ -413,20 +415,20 @@
         <span id="plg_crumbs" class="font-bold"></span>
         <select id="plg_add" class="bg-gray-900 border border-gray-700 rounded px-2 py-1"></select>
         <datalist id="plg_metafields"></datalist>
-        <span class="text-[10px] text-gray-500">wire dot→dot | scroll zooms | drag canvas pans | dbl-click a For-each to open it</span>
+        <span class="text-[10px] text-gray-500">${esc(T('canvas_hint'))}</span>
         <div class="ml-auto flex gap-1">
-          <button id="plg_layout" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Auto-layout</button>
-          <button id="plg_fit" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Reset view</button>
-          <button id="plg_reload" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Reload</button>
-          <button id="plg_save" class="bg-green-700 hover:bg-green-600 px-3 py-1 rounded font-bold">Save pipeline</button>
+          <button id="plg_layout" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${esc(T('layout'))}</button>
+          <button id="plg_fit" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${esc(T('reset_view'))}</button>
+          <button id="plg_reload" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${esc(T('reload'))}</button>
+          <button id="plg_save" class="bg-green-700 hover:bg-green-600 px-3 py-1 rounded font-bold">${esc(T('save'))}</button>
         </div></div>
-      <p id="plg_banner" class="hidden text-[10px] text-amber-300 mb-1">Converted from the older step-chain format - check the wiring, then Save to keep it as a graph.</p>
+      <p id="plg_banner" class="hidden text-[10px] text-amber-300 mb-1">${esc(T('converted'))}</p>
       <div id="plg_wrap"><div id="plg_canvas"></div><div id="plg_inspector"></div><div id="plg_panel" class="hidden"></div></div>`;
     host.prepend(wrap);
     const ta = host.querySelector('#cfg_pipeline'); const rawBox = ta && ta.closest('div');
     if (rawBox && rawBox !== host) {
       const d = document.createElement('details'); d.className = 'mt-2'; d.id = 'plg_raw';
-      d.innerHTML = '<summary class="text-[10px] text-gray-500 cursor-pointer">Raw JSON (advanced)</summary>';
+      d.innerHTML = `<summary class="text-[10px] text-gray-500 cursor-pointer">${esc(T('raw_json'))}</summary>`;
       rawBox.parentNode.insertBefore(d, rawBox); d.appendChild(rawBox);
     }
     editor = new Drawflow($('plg_canvas'));
@@ -434,7 +436,7 @@
     editor.start(); wireEvents();
     $('plg_layout').onclick = () => { autoLayout(true); markDirty(); render(); };
     $('plg_fit').onclick = () => { editor.zoom_reset(); editor.canvas_x = 0; editor.canvas_y = 0; editor.precanvas.style.transform = 'translate(0px, 0px) scale(1)'; };
-    $('plg_reload').onclick = () => { if (!dirty || confirm('Discard unsaved graph changes?')) load(); };
+    $('plg_reload').onclick = () => { if (!dirty || confirm(T('discard'))) load(); };
     $('plg_save').onclick = save;
     reloadSources().then(load).catch(e => { $('plg_inspector').innerHTML = `<p class="text-xs text-red-400">${esc(e.message)}</p>`; });
   }

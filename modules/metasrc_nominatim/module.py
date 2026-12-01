@@ -9,7 +9,7 @@ has none, unless the user applies with "overwrite". The map module's places
 row follows the write.
 """
 MANIFEST = {
-    "id": "metasrc_nominatim", "name": "Nominatim / OSM (photos)", "version": "1.1.0",
+    "id": "metasrc_nominatim", "name": "Nominatim / OSM (places)", "version": "1.1.0",
     "description": "Turns a photo's GPS position into its place (city, region, country, "
                  "place name) and a location description via OpenStreetMap.",
     "core": False, "requires": ["metasrc"], "pip": [], "assets": [],

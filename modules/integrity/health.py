@@ -48,14 +48,14 @@ import time
 
 from flask import jsonify, request
 
-from . import damage, meta_check
+from . import checks, damage, meta_check
 
 FEATURE = "tab.review"
 ## @brief damage stored for a check that did not finish (shown as "?", never deletable).
 UNKNOWN = -1.0
 ## @brief Bump to have every listed file checked again once (the rules for what counts
 # as damage changed).
-RULES_VERSION = "2"
+RULES_VERSION = "3"
 ## @brief Files a /api/corrupt/check call checks inline.
 CHECK_MAX = 20
 
@@ -541,6 +541,12 @@ def register(host, tab, deep):
             res = damage.invalid("%s: %s" % (type(e).__name__, e))
         if res.get("aborted"):
             return res
+        if res.get("damage") and not res.get("invalid"):
+            # an unplugged / failing drive makes every decoder fail: damage counts only when
+            # the bytes read
+            rerr = checks.read_error(fp)
+            if rerr:
+                res = damage.invalid("the file could not be read (%s)" % rerr)
         now = time.time()
         if res.get("invalid"):
             # the check broke, not (necessarily) the file: list it as "?" so nobody deletes
@@ -844,4 +850,4 @@ def register(host, tab, deep):
            "check_meta": check_meta, "fix_meta": fix_meta,
            "repair": repair, "repair_async": repair_async, "repairs": repairs, "startup": _startup}
     host.provide_service("integrity.health", api)
-    return api
+    return api

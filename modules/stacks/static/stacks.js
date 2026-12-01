@@ -9,7 +9,9 @@
  */
 (function () {
   const FEATURE = "stacks";
-  const KIND_LABEL = { raw: "Raw + JPEG", burst: "Burst", manual: "Stack", split: "Split animation" };
+  const T = (k, p) => _t("stacks.ui." + k, p);
+  /** @brief A stack kind's label in the page language ("Stack" for an unknown kind). */
+  const kindLabel = (k) => _t("stacks.ui.kind." + k, null, T("kind.manual"));
   let current = null;        // the stack the window shows
   let viewerInfo = null;     // {stack, animated} of the file in the viewer
 
@@ -51,7 +53,7 @@
     tile.dataset.stackKind = item.stack.kind;
     const b = document.createElement("span");
     b.className = "cim-stack-badge";
-    b.title = (KIND_LABEL[item.stack.kind] || "Stack") + ": " + item.stack.count + " files - open the stack";
+    b.title = T("badge_title", { kind: kindLabel(item.stack.kind), n: item.stack.count });
     b.innerHTML = stackIcon() + "<span>" + esc(item.stack.count) + "</span>";
     b.addEventListener("click", (e) => { e.stopPropagation(); openStack(item.stack.id); });
     tile.appendChild(b);
@@ -71,27 +73,27 @@
       '<div class="cim-stacks-panel bg-gray-900 border border-gray-700 rounded-lg shadow-xl flex flex-col">' +
       '  <div class="flex items-center gap-2 px-3 py-2 border-b border-gray-700">' +
       '    <span id="stacks_title" class="text-sm font-bold text-gray-200 flex-1"></span>' +
-      '    <button type="button" id="stacks_close" class="text-gray-400 hover:text-white text-lg leading-none" title="Close">&times;</button>' +
+      '    <button type="button" id="stacks_close" class="text-gray-400 hover:text-white text-lg leading-none" title="' + esc(_t("common.close")) + '">&times;</button>' +
       '  </div>' +
       '  <div id="stacks_grid" class="cim-stacks-grid flex-1 overflow-auto p-3"></div>' +
       '  <div class="border-t border-gray-700 px-3 py-2 flex flex-wrap items-center gap-2" data-write-gate="' + FEATURE + '">' +
-      cimButton({ label: "Set as cover", id: "stacks_btn_cover", variant: "secondary",
-        title: "Make the selected (or open) file the tile the gallery shows" }) +
-      cimButton({ label: "Remove selected", id: "stacks_btn_remove", variant: "warn",
-        title: "Take the selected files out of this stack" }) +
-      cimButton({ label: "Unstack", id: "stacks_btn_unstack", variant: "danger",
-        title: "Dissolve this stack; every file shows on its own again" }) +
+      cimButton({ label: T("set_cover"), id: "stacks_btn_cover", variant: "secondary",
+        title: T("set_cover_title") }) +
+      cimButton({ label: T("remove_selected"), id: "stacks_btn_remove", variant: "warn",
+        title: T("remove_selected_title") }) +
+      cimButton({ label: T("unstack"), id: "stacks_btn_unstack", variant: "danger",
+        title: T("unstack_title") }) +
       '    <span class="flex-1"></span>' +
-      '    <label class="text-[11px] text-gray-400">Animation</label>' +
+      '    <label class="text-[11px] text-gray-400">' + esc(T("animation")) + '</label>' +
       '    <select id="stacks_merge_fmt" class="bg-gray-800 border border-gray-600 rounded text-xs text-gray-200 px-1 py-0.5">' +
       '      <option value="jxl">JXL</option><option value="gif">GIF</option>' +
       '      <option value="webp">WebP</option><option value="apng">APNG</option></select>' +
-      '    <input id="stacks_merge_delay" type="text" value="auto" size="5" title="Frame delay in ms, or auto (from the capture times)"' +
+      '    <input id="stacks_merge_delay" type="text" value="auto" size="5" title="' + esc(T("delay_title")) + '"' +
       '      class="bg-gray-800 border border-gray-600 rounded text-xs text-gray-200 px-1 py-0.5">' +
-      '    <label class="text-[11px] text-gray-400 flex items-center gap-1" title="Delete the members once the animation is stored">' +
-      '      <input id="stacks_merge_remove" type="checkbox"> remove members</label>' +
-      cimButton({ label: "Merge to animation", id: "stacks_btn_merge", variant: "primary",
-        title: "Store the stack's files as one animation (format per Settings -> Media)" }) +
+      '    <label class="text-[11px] text-gray-400 flex items-center gap-1" title="' + esc(T("remove_members_title")) + '">' +
+      '      <input id="stacks_merge_remove" type="checkbox"> ' + esc(T("remove_members")) + '</label>' +
+      cimButton({ label: T("merge"), id: "stacks_btn_merge", variant: "primary",
+        title: T("merge_title") }) +
       '  </div>' +
       '</div>';
     document.body.appendChild(m);
@@ -117,8 +119,8 @@
     let raw = "";
     if (mem.raw) {
       raw = mem.raw.uid
-        ? `<a class="cim-stack-raw" href="/api/raw/open/${encodeURIComponent(mem.raw.uid)}" title="Download the raw ${esc(mem.raw.orig_name || "")}">RAW</a>`
-        : `<span class="cim-stack-raw" title="Developed from ${esc(mem.raw.orig_name || "")} (raw not kept)">RAW</span>`;
+        ? `<a class="cim-stack-raw" href="/api/raw/open/${encodeURIComponent(mem.raw.uid)}" title="${esc(T("raw_download", { name: mem.raw.orig_name || "" }))}">RAW</a>`
+        : `<span class="cim-stack-raw" title="${esc(T("raw_developed", { name: mem.raw.orig_name || "" }))}">RAW</span>`;
     }
     div.innerHTML =
       `<img alt="" loading="lazy" class="loaded" src="/api/thumb/${encodeURIComponent(mem.filename)}">` +
@@ -145,7 +147,7 @@
     current = stack;
     const m = ensureModal();
     m.querySelector("#stacks_title").textContent =
-      `${KIND_LABEL[stack.kind] || "Stack"} - ${stack.count} files`;
+      T("window_title", { kind: kindLabel(stack.kind), n: stack.count });
     const grid = m.querySelector("#stacks_grid");
     grid.innerHTML = "";
     stack.members.forEach((mem) => grid.appendChild(memberTile(mem)));
@@ -155,7 +157,7 @@
   /** @brief Open the stack window for a stack id. */
   async function openStack(id) {
     const d = await api(`/api/stacks/${encodeURIComponent(id)}`);
-    if (!d.success) { toast(d.error || "Could not load the stack."); return; }
+    if (!d.success) { toast(d.error || T("load_failed")); return; }
     render(d.stack);
     const m = ensureModal();
     m.classList.remove("hidden");
@@ -181,7 +183,7 @@
   /** @brief Show the result of a stack edit and refresh the window and the grid. */
 
   async function afterChange(d, okMsg) {
-    if (!d.success) { toast(d.error || "Failed."); return; }
+    if (!d.success) { toast(d.error || _t("errors.failed")); return; }
     if (okMsg) toast(okMsg);
     if (d.stack) render(d.stack); else closeStack();
     reloadGrid();
@@ -193,8 +195,8 @@
     if (!current) return;
     const pick = selectedMembers()[0] ||
       (current.members.some((x) => x.filename === window.currentFile) ? window.currentFile : null);
-    if (!pick) { toast("Select a file of this stack first (ctrl+click)."); return; }
-    afterChange(await api(`/api/stacks/${current.id}/cover`, { filename: pick }), "Cover set.");
+    if (!pick) { toast(T("select_one")); return; }
+    afterChange(await api(`/api/stacks/${current.id}/cover`, { filename: pick }), T("cover_set"));
   }
 
   /** @brief Take the selected members out of the stack. */
@@ -202,17 +204,17 @@
   async function removeSelected() {
     if (!current) return;
     const files = selectedMembers();
-    if (!files.length) { toast("Select the files to remove (ctrl+click)."); return; }
+    if (!files.length) { toast(T("select_remove")); return; }
     files.forEach((f) => selectedFiles.delete(f));
     const d = await api(`/api/stacks/${current.id}/remove`, { filenames: files });
-    afterChange(d, `${files.length} file(s) taken out of the stack.`);
+    afterChange(d, T("removed", { n: files.length }));
   }
 
   /** @brief Dissolve the open stack. */
 
   async function unstack() {
     if (!current) return;
-    afterChange(await api(`/api/stacks/${current.id}/unstack`, {}), "Unstacked.");
+    afterChange(await api(`/api/stacks/${current.id}/unstack`, {}), T("unstacked"));
   }
 
   /** @brief Store the open stack as one animation and open it. */
@@ -228,11 +230,11 @@
       remove_members: m.querySelector("#stacks_merge_remove").checked,
     };
     btn.disabled = true;
-    toast("Merging the stack into an animation...");
+    toast(T("merging"));
     const d = await api(`/api/stacks/${current.id}/merge`, body);
     btn.disabled = false;
-    if (!d.success) { toast(d.error || "Merge failed."); return; }
-    toast(`Stored ${d.filename} (${d.frames} frames).`);
+    if (!d.success) { toast(d.error || T("merge_failed")); return; }
+    toast(T("stored", { name: d.filename, n: d.frames }));
     closeStack();
     reloadGrid();
     if (typeof selectFile === "function" && d.filename) selectFile(d.filename);
@@ -242,11 +244,11 @@
   /** @brief Stack the gallery selection by hand. */
   async function stackSelected() {
     const files = (typeof selectedFiles !== "undefined") ? [...selectedFiles] : [];
-    if (files.length < 2) { toast("Select at least two files to stack."); return; }
+    if (files.length < 2) { toast(T("select_two")); return; }
     const cover = files.includes(window.currentFile) ? window.currentFile : files[0];
     const d = await api("/api/stacks/create", { filenames: files, cover });
-    if (!d.success) { toast(d.error || "Could not stack them."); return; }
-    toast(`Stacked ${files.length} files.`);
+    if (!d.success) { toast(d.error || T("stack_failed")); return; }
+    toast(T("stacked", { n: files.length }));
     if (typeof clearSelection === "function") clearSelection();
     reloadGrid();
   }
@@ -254,7 +256,7 @@
   /** @brief Rescan the library: raw pairs, and bursts when burst stacking is on. */
   async function rescan() {
     const d = await api("/api/stacks/rescan", { raw: true, burst: true });
-    toast(d.success ? "Stacks rescan started." : (d.error || "Rescan failed."));
+    toast(d.success ? T("rescan_started") : (d.error || T("rescan_failed")));
   }
 
   // -- viewer: the open file's stack, split an animation -------------------------------
@@ -265,7 +267,7 @@
     const st = viewerInfo && viewerInfo.stack;
     open.forEach((b) => {
       b.style.display = st ? "" : "none";
-      if (st) b.textContent = `Stack (${st.count})`;
+      if (st) b.textContent = T("stack_n", { n: st.count });
     });
     split.forEach((b) => { b.style.display = (viewerInfo && viewerInfo.animated) ? "" : "none"; });
   }
@@ -293,10 +295,10 @@
   async function splitCurrent() {
     const f = window.currentFile;
     if (!f) return;
-    toast("Splitting the animation into a stack...");
+    toast(T("splitting"));
     const d = await api("/api/stacks/split", { filename: f });
-    if (!d.success) { toast(d.error || "Split failed."); return; }
-    toast(`Split into ${d.files.length} frames.`);
+    if (!d.success) { toast(d.error || T("split_failed")); return; }
+    toast(T("split_done", { n: d.files.length }));
     reloadGrid();
     if (d.stack) openStack(d.stack.id);
   }
@@ -310,18 +312,18 @@
 
   function buildButtons() {
     if (!window.registerControlButton) return;
-    registerControlButton("gallery_bulk", { label: "Stack selected", onclick: "CIMStacks.stackSelected()",
+    registerControlButton("gallery_bulk", { label: T("btn.stack_selected"), onclick: "CIMStacks.stackSelected()",
       feature: FEATURE, variant: "secondary", cls: "stacks-bulk-btn",
-      title: "Show the selected files as one stack in the gallery" });
-    registerControlButton("review_actions", { label: "Rescan stacks", onclick: "CIMStacks.rescan()",
+      title: T("btn.stack_selected_title") });
+    registerControlButton("review_actions", { label: T("btn.rescan"), onclick: "CIMStacks.rescan()",
       feature: FEATURE, variant: "secondary", cls: "stacks-rescan-btn",
-      title: "Pair raws with their JPEGs across the library (and stack bursts when that is on)" });
-    registerControlButton("viewer_toggles", { label: "Stack", onclick: "CIMStacks.openViewerStack()",
+      title: T("btn.rescan_title") });
+    registerControlButton("viewer_toggles", { label: T("btn.stack"), onclick: "CIMStacks.openViewerStack()",
       feature: FEATURE, variant: "secondary", cls: "stacks-open-btn", hidden: true,
-      title: "Open the stack this file belongs to" });
-    registerControlButton("viewer_toggles", { label: "Split to stack", onclick: "CIMStacks.splitCurrent()",
+      title: T("btn.stack_title") });
+    registerControlButton("viewer_toggles", { label: T("btn.split"), onclick: "CIMStacks.splitCurrent()",
       feature: FEATURE, variant: "tertiary", cls: "stacks-split-btn", hidden: true,
-      title: "Store every frame of this animation as a still and stack them" });
+      title: T("btn.split_title") });
   }
   if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", buildButtons);
   else buildButtons();

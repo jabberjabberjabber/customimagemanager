@@ -2,5 +2,13 @@
   "module": {
     "name": "EasyOCR",
     "description": "EasyOCR (CRAFT detector + CRNN recogniser) as an OCR provider."
+  },
+  "models": {
+    "ocr": {
+      "easyocr": {
+        "label": "EasyOCR",
+        "note": "Deep detector + recogniser with 80+ languages; slower than RapidOCR, better on handwriting and unusual scripts. Weights download on first use."
+      }
+    }
   }
 }

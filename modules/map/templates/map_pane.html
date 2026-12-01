@@ -8,28 +8,28 @@
     <span id="map_count" class="text-gray-400">...</span>
     <span id="map_scan" class="text-gray-500"></span>
     <span class="flex-1"></span>
-    <label class="flex items-center gap-1 text-gray-400" title="Only files taken in this date range">
-      From <input type="date" id="map_from" onchange="mapFilterChanged()"
+    <label class="flex items-center gap-1 text-gray-400" title="{{ t('map.ui.dates_tip') }}">
+      {{ t('map.ui.from') }} <input type="date" id="map_from" onchange="mapFilterChanged()"
         class="bg-gray-700 border border-gray-600 rounded px-1 py-0.5 text-gray-200">
     </label>
     <label class="flex items-center gap-1 text-gray-400">
-      to <input type="date" id="map_to" onchange="mapFilterChanged()"
+      {{ t('map.ui.to') }} <input type="date" id="map_to" onchange="mapFilterChanged()"
         class="bg-gray-700 border border-gray-600 rounded px-1 py-0.5 text-gray-200">
     </label>
-    <button type="button" onclick="mapClearDates()" title="Clear the date range"
+    <button type="button" onclick="mapClearDates()" title="{{ t('map.ui.clear_dates') }}"
       class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">&times;</button>
     <label class="flex items-center gap-1 text-gray-300 cursor-pointer"
-      title="Show only what the gallery's current search / folder / album lists">
+      title="{{ t('map.ui.use_search_tip') }}">
       <input type="checkbox" id="map_use_search" onchange="mapFilterChanged()" class="accent-blue-500">
-      Gallery search
+      {{ t('map.ui.use_search') }}
     </label>
-    <button type="button" onclick="mapShowInGallery()" title="Filter the gallery to the area on screen"
-      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">Show in gallery</button>
-    <button type="button" onclick="mapFitAll()" title="Zoom to show every geotagged file"
-      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">Fit all</button>
+    <button type="button" onclick="mapShowInGallery()" title="{{ t('map.ui.show_in_gallery_tip') }}"
+      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">{{ t('map.ui.show_in_gallery') }}</button>
+    <button type="button" onclick="mapFitAll()" title="{{ t('map.ui.fit_all_tip') }}"
+      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">{{ t('map.ui.fit_all') }}</button>
     <button type="button" onclick="mapRescan()" id="map_rescan_btn"
-      title="Re-read GPS from every file and sidecar"
-      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">Rescan</button>
+      title="{{ t('map.ui.rescan_tip') }}"
+      class="bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-gray-200">{{ t('map.ui.rescan') }}</button>
   </div>
   <div id="map_canvas" class="flex-1 min-h-0 relative"></div>
 </div>

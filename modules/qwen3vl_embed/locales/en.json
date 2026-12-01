@@ -2,5 +2,19 @@
   "module": {
     "name": "Qwen3-VL-Embedding",
     "description": "Qwen3-VL-Embedding (2B / 8B) multimodal embeddings: images and text in one space, so text search works locally."
+  },
+  "models": {
+    "embed": {
+      "qwen3vl": {
+        "label": "Qwen3-VL-Embedding",
+        "note": "Images and text in one space: the local pick for text search. 2B fits most GPUs; 8B wants ~17 GB VRAM in bf16."
+      }
+    },
+    "embed_text": {
+      "qwen3vl": {
+        "label": "Qwen3-VL-Embedding",
+        "note": "One model for images and text. Caption-length training: a dedicated text model handles long book passages better."
+      }
+    }
   }
 }

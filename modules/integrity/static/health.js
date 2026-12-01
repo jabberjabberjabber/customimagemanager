@@ -1,10 +1,9 @@
-/* health.js - the integrity module's Review sections: "Corrupt files" (health.py damage,
- * and integrity's files that can't be read: empty, undecodable, changed under the same
- * date, broken sidecars), "Wrong metadata" (size tags vs pixels) and "Library issues"
- * (integrity's readable-but-wrong files: missing, unsupported / mislabeled, leftovers;
- * admins only).
- * Damaged images / videos, worst first, with a level filter, a damage bar and
- * Open / Re-check / Ignore / Delete per file; the count joins the Review badge. */
+/* health.js - the integrity module's Review sections: "Corrupt files" (health.py's
+ * decoded damage: images / videos worst first, with a level filter, a damage bar and
+ * Open / Repair / Re-check / Ignore / Delete per file), "Wrong metadata" (size tags vs
+ * pixels) and "Library issues" (integrity's own findings grouped by category, with
+ * bulk Fix / Purge / Re-check / Dismiss per group; admins only). Counts join the Review
+ * badge. Texts: modules/integrity/locales (under "integrity."). */
 (function () {
   "use strict";
   const LEVELS = ["minor", "moderate", "major", "severe", "unreadable"];
@@ -63,9 +62,9 @@
   const DELBTN = "bg-red-800 hover:bg-red-700 px-1.5 py-0.5 rounded flex-shrink-0";
 
   /** @brief What Delete / Purge does to an issue of this kind: [label, title]. */
-  const delWhat = i => i.kind === "missing" ? [T("row.remove"), T("row.remove_title")]
+  const delWhat = i => i.kind === "missing" ? [_t("common.remove"), T("row.remove_title")]
     : i.kind === "invalid_row" ? [T("row.remove_row"), T("row.remove_row_title")]
-    : [T("row.delete"), T(i.indexed ? "row.delete_title_sidecars" : "row.delete_title")];
+    : [_t("common.delete"), T(i.indexed ? "row.delete_title_sidecars" : "row.delete_title")];
 
   /** @brief One integrity issue: thumbnail (opens it), name, detail and what can be done:
    *  the category's Fix, Re-check, Accept / Dismiss, Delete. */
@@ -156,21 +155,24 @@
   }
 
   /** @brief One damaged file: thumbnail, name, level + bar, detail, actions. */
+  const levelName = l => T("level." + l);
   function row(it) {
     const rel = esc(it.filename);
     const col = LEVEL_CLS[it.level] || "#a3a3a3";
     const unknown = it.damage === null || it.damage === undefined || Number(it.damage) < 0;
     const w = unknown ? 0 : Math.max(2, Math.min(100, 100 * (Number(it.damage) || 0)));
+    const b = (act, cls, label, title) =>
+      `<button type="button" data-cf-act="${act}" class="${cls} px-1.5 py-0.5 rounded"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
     return `<div class="flex items-center gap-2 py-1 border-b border-gray-700/60" data-cf-row="${rel}">
       <div class="flex-shrink-0 w-12 h-12 rounded bg-gray-900 bg-center bg-cover cursor-pointer"
-           data-thumb="/api/thumb/${encodeURI(it.filename)}" data-cf-act="open" title="Open in the editor"></div>
+           data-thumb="/api/thumb/${encodeURI(it.filename)}" data-cf-act="open" title="${esc(T("row.open_title"))}"></div>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2 text-[11px]">
           <span class="truncate text-gray-200" title="${rel}">${rel}</span>
           <span class="flex-shrink-0 text-gray-500">${esc(it.kind)}</span>
         </div>
         <div class="flex items-center gap-2 mt-0.5">
-          <span class="text-[10px] font-bold uppercase w-16 flex-shrink-0" style="color:${col}">${esc(it.level)}</span>
+          <span class="text-[10px] font-bold uppercase w-16 flex-shrink-0" style="color:${col}">${esc(levelName(it.level))}</span>
           <div class="h-1.5 rounded bg-gray-700 overflow-hidden w-24 flex-shrink-0">
             <div class="h-full" style="width:${w}%;background:${col}"></div></div>
           <span class="text-[10px] text-gray-400 w-12 flex-shrink-0">${pct(it.damage)}</span>
@@ -180,12 +182,12 @@
       <div class="flex gap-1 flex-shrink-0 text-[11px] items-center">
         ${repairLabel(it)}
         ${unknown || (it.repair && it.repair.state === "running") ? "" :
-          '<button type="button" data-cf-act="repair" class="bg-sky-800 hover:bg-sky-700 px-1.5 py-0.5 rounded" title="Try to fix it: a song stored as video becomes its audio file; a video is remuxed or re-encoded; a truncated image loses its broken rows. The original is kept in .cim/repaired.">Repair</button>'}
-        <button type="button" data-cf-act="check" class="bg-gray-700 hover:bg-gray-600 px-1.5 py-0.5 rounded" title="Decode it again">Re-check</button>
-        <button type="button" data-cf-act="ignore" class="bg-gray-700 hover:bg-gray-600 px-1.5 py-0.5 rounded"
-          title="${showIgnored ? "List it again" : "Hide it from this list (it comes back if it gets worse)"}">${showIgnored ? "Unignore" : "Ignore"}</button>
-        ${unknown ? '<span class="text-[10px] text-blue-300 px-1" title="The check did not finish, so nothing is known about this file yet. Re-check it before deciding.">re-check first</span>'
-          : '<button type="button" data-cf-act="delete" class="bg-red-800 hover:bg-red-700 px-1.5 py-0.5 rounded">Delete</button>'}
+          b("repair", "bg-sky-800 hover:bg-sky-700", T("damage.repair"), T("damage.repair_title"))}
+        ${b("check", "bg-gray-700 hover:bg-gray-600", T("row.recheck"), T("damage.recheck_title"))}
+        ${b("ignore", "bg-gray-700 hover:bg-gray-600", T(showIgnored ? "damage.unignore" : "damage.ignore"),
+            T(showIgnored ? "damage.unignore_title" : "damage.ignore_title"))}
+        ${unknown ? `<span class="text-[10px] text-blue-300 px-1" title="${esc(T("damage.recheck_first_title"))}">${esc(T("damage.recheck_first"))}</span>`
+          : b("delete", "bg-red-800 hover:bg-red-700", _t("common.delete"))}
       </div>
     </div>`;
   }
@@ -195,17 +197,17 @@
     const r = it.repair;
     if (!r) return "";
     const col = r.state === "running" ? "text-sky-300" : r.state === "done" ? "text-green-300" : "text-red-300";
-    const txt = r.state === "running" ? "repairing..." : r.state === "done" ? "repaired" : "repair failed";
-    return `<span class="text-[10px] ${col}" title="${esc(r.detail || "")}">${txt}</span>`;
+    const txt = T(r.state === "running" ? "damage.repairing" : r.state === "done" ? "damage.repaired" : "damage.repair_failed_short");
+    return `<span class="text-[10px] ${col}" title="${esc(r.detail || "")}">${esc(txt)}</span>`;
   }
 
   /** @brief The scan line: how much of the library has been checked. */
   function progressLine(p) {
     if (!p) return "";
-    const s = `checked ${p.checked} of ${p.total}`;
-    const state = !p.enabled ? "background check off" : p.scanning ? (p.idle_only ? "scanning while idle" : "scanning")
-      : p.cycle_finished ? "last pass " + new Date(p.cycle_finished * 1000).toLocaleString() : "waiting";
-    return `${s}; ${state}`;
+    const state = !p.enabled ? T("damage.state_off") : p.scanning ? T(p.idle_only ? "damage.state_idle" : "damage.state_scanning")
+      : p.cycle_finished ? T("damage.state_last", { when: new Date(p.cycle_finished * 1000).toLocaleString() })
+      : T("damage.state_waiting");
+    return T("damage.progress", { checked: p.checked, total: p.total, state });
   }
 
   /** @brief Draw the section into `box`; returns the number of damaged files listed. */
@@ -218,27 +220,30 @@
     const all = LEVELS.reduce((n, l) => n + (counts[l] || 0), 0) + (counts.unknown || 0);
     if (!all && !showIgnored) { box.innerHTML = ""; return 0; }
     box.className = "mb-3";
-    const opts = LEVELS.map(l => `<option value="${l}"${l === minLevel ? " selected" : ""}>${l}${l === "unreadable" ? "" : " or worse"} (${
-      LEVELS.slice(LEVELS.indexOf(l)).reduce((n, x) => n + (counts[x] || 0), 0) + (l === "minor" ? (counts.unknown || 0) : 0)})</option>`).join("") +
-      `<option value="unknown"${minLevel === "unknown" ? " selected" : ""}>? check did not finish (${counts.unknown || 0})</option>`;
+    const opts = LEVELS.map(l => {
+      const n = LEVELS.slice(LEVELS.indexOf(l)).reduce((m, x) => m + (counts[x] || 0), 0) + (l === "minor" ? (counts.unknown || 0) : 0);
+      const text = T(l === "unreadable" ? "damage.min_only" : "damage.min_or_worse", { level: levelName(l), n });
+      return `<option value="${l}"${l === minLevel ? " selected" : ""}>${esc(text)}</option>`;
+    }).join("") +
+      `<option value="unknown"${minLevel === "unknown" ? " selected" : ""}>${esc(T("damage.min_unknown", { n: counts.unknown || 0 }))}</option>`;
     const chips = LEVELS.concat(["unknown"]).filter(l => counts[l]).map(l =>
-      `<span class="text-[10px]" style="color:${LEVEL_CLS[l]}">${l} ${counts[l]}</span>`).join(" ");
+      `<span class="text-[10px]" style="color:${LEVEL_CLS[l]}">${esc(levelName(l))} ${counts[l]}</span>`).join(" ");
     const more = d.total > d.items.length
-      ? `<button type="button" data-cf-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">Show more (${d.total - d.items.length} left)</button>` : "";
+      ? `<button type="button" data-cf-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">${esc(T("damage.show_more", { n: d.total - d.items.length }))}</button>` : "";
     setHTML(box, `<div class="bg-gray-800 rounded border border-rose-800 p-2">
       <div class="flex flex-wrap items-center gap-2 mb-1">
-        <span class="font-bold text-sm text-rose-300">Corrupt files</span>
+        <span class="font-bold text-sm text-rose-300">${esc(T("damage.title"))}</span>
         <span class="text-[10px] text-gray-500">${all}</span>
         ${chips}
         <span class="ml-auto flex items-center gap-2 text-[11px]">
           <select data-cf-min class="bg-gray-900 border border-gray-700 rounded px-1 py-0.5 text-[11px]">${opts}</select>
-          <label class="flex items-center gap-1 text-gray-400"><input type="checkbox" data-cf-ign${showIgnored ? " checked" : ""}> ignored</label>
-          ${isAdmin() ? '<button type="button" data-cf-act="scan" class="bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded" title="Check new and changed files now">Scan now</button>' : ""}
+          <label class="flex items-center gap-1 text-gray-400"><input type="checkbox" data-cf-ign${showIgnored ? " checked" : ""}> ${esc(T("damage.show_ignored"))}</label>
+          ${isAdmin() ? `<button type="button" data-cf-act="scan" class="bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded" title="${esc(T("damage.scan_title"))}">${esc(T("damage.scan"))}</button>` : ""}
         </span>
       </div>
-      <div class="text-[10px] text-gray-500 mb-1">${esc(progressLine(d.progress))}. Damage = share of the picture or of the frames that is lost or broken.</div>
+      <div class="text-[10px] text-gray-500 mb-1">${esc(progressLine(d.progress))} ${esc(T("damage.explain"))}</div>
       <div class="max-h-96 overflow-y-auto pr-1" data-keep="cf">${d.items.map(row).join("") ||
-        '<div class="text-[11px] text-gray-500 py-1">Nothing at this level.</div>'}</div>${more}
+        `<div class="text-[11px] text-gray-500 py-1">${esc(T("damage.nothing"))}</div>`}</div>${more}
     </div>`);
     wire(box);
     // while a repair runs, look again in a few seconds
@@ -264,30 +269,31 @@
       if (act === "more") { limit += PAGE; render(box); return; }
       if (act === "scan") {
         const d = await post("/api/corrupt/scan", {});
-        toast(d.success ? "Scanning new and changed files in the background." : "Scan failed: " + (d.error || ""));
+        toast(d.success ? T("damage.scan_started") : T("damage.scan_failed", { error: d.error || "" }));
         render(box); return;
       }
       if (act === "open") { if (typeof selectFile === "function") selectFile(rel); return; }
       if (act === "repair") {
         b.disabled = true; b.textContent = "...";
         const d = await post("/api/corrupt/repair", { filename: rel });
-        toast(d.success ? (d.started ? "Repair started." : "A repair of this file is already running.")
-                        : "Repair failed: " + (d.error || ""));
+        toast(d.success ? T(d.started ? "damage.repair_started" : "damage.repair_running")
+                        : T("damage.repair_failed", { error: d.error || "" }));
         render(box); return;
       }
       if (act === "check") {
         b.disabled = true; b.textContent = "...";
         const d = await post("/api/corrupt/check", { filenames: [rel] });
         const res = d.success && d.results ? d.results[rel] : null;
-        toast(res ? (res.damage ? `${res.level}: ${pct(res.damage)} damaged` : res.damage === 0 ? "Decodes cleanly now."
-                   : res.invalid ? "The check did not finish: " + res.detail : res.detail)
-                  : "Re-check failed.");
+        toast(!res ? T("damage.recheck_failed")
+          : res.damage ? T("damage.result", { level: levelName(res.level), pct: pct(res.damage) })
+          : res.damage === 0 ? T("damage.clean")
+          : res.invalid ? T("damage.unfinished", { detail: res.detail }) : res.detail);
       } else if (act === "ignore") {
         await post("/api/corrupt/ignore", { filename: rel, ignored: !showIgnored });
       } else if (act === "delete") {
-        if (!confirm(`Delete "${rel.split("/").pop()}" permanently?`)) return;
+        if (!confirm(T("damage.confirm_delete", { name: rel.split("/").pop() }))) return;
         await post("/api/delete", { filename: rel });
-        toast("Deleted.");
+        toast(T("damage.deleted"));
       }
       if (typeof refreshReviewCount === "function") refreshReviewCount();
       render(box);
@@ -319,21 +325,21 @@
     const tags = (it.tags || []).map(t => {
       const name = String(t.key || "").replace(/^Exif\.(Image|Photo)\./, "EXIF ").replace(/^Xmp\.(\w+)\./, "XMP $1:");
       return `<span class="whitespace-nowrap">${esc(name)} <s class="text-red-300">${esc(t.value < 0 ? "?" : t.value)}</s>
-        &rarr; <span class="text-green-300">${esc(t.want)}</span>${t.in === "sidecar" ? ' <span class="text-gray-500">(sidecar)</span>' : ""}</span>`;
+        &rarr; <span class="text-green-300">${esc(t.want)}</span>${t.in === "sidecar" ? ` <span class="text-gray-500">${esc(T("meta.in_sidecar"))}</span>` : ""}</span>`;
     }).join(" &middot; ");
     return `<div class="flex items-center gap-2 py-1 border-b border-gray-700/60" data-cm-row="${rel}">
       <div class="flex-shrink-0 w-12 h-12 rounded bg-gray-900 bg-center bg-cover cursor-pointer"
-           data-thumb="/api/thumb/${encodeURI(it.filename)}" data-cm-act="open" title="Open in the editor"></div>
+           data-thumb="/api/thumb/${encodeURI(it.filename)}" data-cm-act="open" title="${esc(T("row.open_title"))}"></div>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2 text-[11px]">
           <span class="truncate text-gray-200" title="${rel}">${rel}</span>
-          <span class="flex-shrink-0 text-gray-500">is ${esc(it.width)}&times;${esc(it.height)}</span>
+          <span class="flex-shrink-0 text-gray-500">${esc(T("meta.real_size", { w: it.width, h: it.height }))}</span>
         </div>
         <div class="text-[10px] text-gray-400 mt-0.5 flex flex-wrap gap-x-2" title="${esc(it.detail)}">${tags}</div>
       </div>
       <div class="flex gap-1 flex-shrink-0 text-[11px]">
-        ${metaIgnored ? "" : '<button type="button" data-cm-act="fix" class="bg-green-800 hover:bg-green-700 px-1.5 py-0.5 rounded" title="Write the real size into these tags">Fix</button>'}
-        <button type="button" data-cm-act="ignore" class="bg-gray-700 hover:bg-gray-600 px-1.5 py-0.5 rounded">${metaIgnored ? "Unignore" : "Ignore"}</button>
+        ${metaIgnored ? "" : `<button type="button" data-cm-act="fix" class="bg-green-800 hover:bg-green-700 px-1.5 py-0.5 rounded" title="${esc(T("meta.fix_title"))}">${esc(T("meta.fix"))}</button>`}
+        <button type="button" data-cm-act="ignore" class="bg-gray-700 hover:bg-gray-600 px-1.5 py-0.5 rounded">${esc(T(metaIgnored ? "damage.unignore" : "damage.ignore"))}</button>
       </div>
     </div>`;
   }
@@ -347,19 +353,19 @@
     if (!d.total && !metaIgnored) return 0;
     box.className = "mb-3";
     const more = d.total > d.items.length
-      ? `<button type="button" data-cm-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">Show more (${d.total - d.items.length} left)</button>` : "";
+      ? `<button type="button" data-cm-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">${esc(T("damage.show_more", { n: d.total - d.items.length }))}</button>` : "";
     setHTML(box, `<div class="bg-gray-800 rounded border border-amber-800 p-2">
       <div class="flex flex-wrap items-center gap-2 mb-1">
-        <span class="font-bold text-sm text-amber-300">Wrong metadata</span>
+        <span class="font-bold text-sm text-amber-300">${esc(T("meta.title"))}</span>
         <span class="text-[10px] text-gray-500">${d.total}</span>
         <span class="ml-auto flex items-center gap-2 text-[11px]">
-          <label class="flex items-center gap-1 text-gray-400"><input type="checkbox" data-cm-ign${metaIgnored ? " checked" : ""}> ignored</label>
-          ${metaIgnored || !d.available ? "" : '<button type="button" data-cm-act="fixall" class="bg-green-800 hover:bg-green-700 px-2 py-0.5 rounded">Fix all</button>'}
+          <label class="flex items-center gap-1 text-gray-400"><input type="checkbox" data-cm-ign${metaIgnored ? " checked" : ""}> ${esc(T("damage.show_ignored"))}</label>
+          ${metaIgnored || !d.available ? "" : `<button type="button" data-cm-act="fixall" class="bg-green-800 hover:bg-green-700 px-2 py-0.5 rounded">${esc(T("meta.fix_all"))}</button>`}
         </span>
       </div>
-      <div class="text-[10px] text-gray-500 mb-1">Width / height tags that disagree with the real image (the thumbnail's own tags are not counted). Fix writes the real size into only those tags; the pixels are not touched.${d.available ? "" : " pyexiv2 is not installed, so nothing can be fixed here."}</div>
+      <div class="text-[10px] text-gray-500 mb-1">${esc(T("meta.explain"))}${d.available ? "" : " " + esc(T("meta.no_pyexiv2"))}</div>
       <div class="max-h-96 overflow-y-auto pr-1" data-keep="cm">${d.items.map(metaRow).join("") ||
-        '<div class="text-[11px] text-gray-500 py-1">Nothing here.</div>'}</div>${more}
+        `<div class="text-[11px] text-gray-500 py-1">${esc(T("meta.nothing"))}</div>`}</div>${more}
     </div>`);
     const ign = box.querySelector("[data-cm-ign]");
     if (ign) ign.addEventListener("change", () => { metaIgnored = ign.checked; metaLimit = PAGE; renderMeta(box); });
@@ -374,13 +380,13 @@
       if (act === "fix" || act === "fixall") {
         b.disabled = true; b.textContent = "...";
         const res = await post("/api/corrupt/meta/fix", act === "fixall" ? { all: true } : { filenames: [rel] });
-        if (!res.success) toast("Fix failed: " + (res.error || ""));
+        if (!res.success) toast(T("meta.fix_failed", { error: res.error || "" }));
         else if (act === "fix") {
           const one = (res.results || {})[rel] || {};
-          toast(one.error ? "Not fixed: " + one.error : "Size tags fixed.");
+          toast(one.error ? T("meta.not_fixed", { error: one.error }) : T("meta.fixed_one"));
         } else {
-          toast(`Fixed ${res.fixed}` + (res.failed ? `, ${res.failed} failed` : "") +
-                (res.remaining ? `; ${res.remaining} left - press Fix all again` : "."));
+          toast(T(res.remaining ? "meta.fixed_some_left" : res.failed ? "meta.fixed_some_failed" : "meta.fixed_n",
+                  { n: res.fixed, failed: res.failed || 0, left: res.remaining || 0 }));
         }
       } else if (act === "ignore") {
         await post("/api/corrupt/meta/ignore", { filename: rel, ignored: !metaIgnored });
@@ -445,7 +451,7 @@
     box.onclick = async ev => {
       if (ev.target.closest("[data-ii-scan]")) {
         const d = await post("/api/integrity/recheck", {});
-        toast(d.success ? T("check.started") : T("check.failed", { error: d.error || "" }));
+        toast(d.success ? T("check.started") : _t("errors.failed_with", { error: d.error || "" }));
         return;
       }
       issueAction(ev, () => renderIssues(box));

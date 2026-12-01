@@ -3,6 +3,10 @@
 // decisions, benchmarks each size, and installs the active one.
 (function () {
   const $ = id => document.getElementById(id);
+  /** @brief This module's UI text (modules/dedup_train/locales, under "dedup_train.ui."). */
+  const T = (k, p) => _t("dedup_train.ui." + k, p);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let _timer = null;
   let _sizes = {};        // name -> {width, depth}
   let _bench = {};        // name -> bench row (from /bench or the last build)
@@ -51,7 +55,7 @@
       const picked = new Set(pickedSizes());
       _sizesKey = key;
       box.innerHTML = Object.entries(_sizes).map(([z, sp]) =>
-        `<label class="trck" title="width ${sp.width} x depth ${sp.depth}"><input type="checkbox" data-size="${z}" class="accent-indigo-500"${picked.has(z) ? ' checked' : ''}> ${z} <span class="text-gray-500" data-params="${z}"></span></label>`).join('');
+        `<label class="trck" title="${esc(T('size_tip', { width: sp.width, depth: sp.depth }))}"><input type="checkbox" data-size="${z}" class="accent-indigo-500"${picked.has(z) ? ' checked' : ''}> ${z} <span class="text-gray-500" data-params="${z}"></span></label>`).join('');
       const act = $('ddt_active').value;
       $('ddt_active').innerHTML = Object.keys(_sizes).map(z => `<option value="${z}">${z}</option>`).join('');
       $('ddt_active').value = _sizes[act] ? act : (s.active_size && _sizes[s.active_size] ? s.active_size : Object.keys(_sizes)[0]);
@@ -82,7 +86,7 @@
       if (!b.params && !r.params) continue;
       const ho = r.held_out && r.held_out.all != null ? r.held_out.all : '-';
       const act = _installed.includes(z)
-        ? `<button onclick="ddtActivate('${z}')" class="text-indigo-300 hover:text-indigo-200" title="Make this trained size the live one (copies models/dup_cnn_${z}.pt over dup_cnn.pt and reloads the scorer).">activate</button>` : '';
+        ? `<button onclick="ddtActivate('${z}')" class="text-indigo-300 hover:text-indigo-200" title="${esc(T('activate_tip', { size: z }))}">${esc(T('activate'))}</button>` : '';
       rows.push(`<tr><td>${z}</td><td class="text-right">${fmtN(r.params || b.params)}</td>` +
         `<td class="text-right">${cpu.ms_per_pair_b1 ?? '-'}</td>` +
         `<td class="text-right">${gpu.gpu_ms_per_pair_batch ?? (r.bench_gpu ? r.bench_gpu.ms_per_pair_batch : null) ?? '-'}</td>` +
@@ -97,27 +101,27 @@
   function fmtLive(s) {
     const c = s.scorer, fb = s.feedback || {};
     return [
-      `live CNN: ${c ? (c.available ? (c.trained ? `trained, size ${c.size || '?'} (${fmtN(c.params)} params)` : 'untrained, falls back to heuristic') : 'torch missing') : 'module off'}`,
-      `installed sizes: ${_installed.length ? _installed.join(', ') : 'none'}`,
-      `GPUs: ${(s.gpus || []).length ? s.gpus.map(g => g.label).join(', ') : 'none (training runs on CPU)'}`,
-      `library: ${s.library_images} images; your decisions: ${fb.dup || 0} duplicate, ${fb.not_dup || 0} not`,
-      `installs to: ${s.models_dir}`,
+      T('live.cnn', { state: c ? (c.available ? (c.trained ? T('live.trained', { size: c.size || '?', params: fmtN(c.params) }) : T('live.untrained')) : T('live.no_torch')) : T('live.module_off') }),
+      T('live.installed', { sizes: _installed.length ? _installed.join(', ') : T('none') }),
+      T('live.gpus', { gpus: (s.gpus || []).length ? s.gpus.map(g => g.label).join(', ') : T('live.no_gpus') }),
+      T('live.library', { images: s.library_images, dup: fb.dup || 0, not_dup: fb.not_dup || 0 }),
+      T('live.installs_to', { dir: s.models_dir }),
     ].join('\n');
   }
 
   function fmtReport(s) {
     const l = s.last;
-    if (!l) return 'no build yet';
-    const out = [l.ok ? `last build: OK in ${l.seconds || '?'} s, ${l.pairs} pairs from ${l.images} images, active ${l.active}`
-                      : `last build: ${l.error || 'failed'}`];
+    if (!l) return T('report.none');
+    const out = [l.ok ? T('report.ok', { seconds: l.seconds || '?', pairs: l.pairs, images: l.images, active: l.active })
+                      : T('report.failed', { error: l.error || _t('errors.failed') })];
     for (const [z, r] of Object.entries(l.sizes || {})) {
       if (r.held_out && Object.keys(r.held_out).length)
-        out.push(`  ${z} held-out: ` + Object.entries(r.held_out).map(([k, v]) => `${k} ${v}`).join(' '));
+        out.push('  ' + T('report.held_out', { size: z }) + ' ' + Object.entries(r.held_out).map(([k, v]) => `${k} ${v}`).join(' '));
     }
-    if (l.feedback_pairs) out.push(`  scored on ${l.feedback_pairs} of your decisions`);
-    if (l.written && l.written.length) out.push('  wrote:\n    ' + l.written.join('\n    '));
-    if (l.installed) out.push('  live scorer reloaded');
-    if (!s.torch) out.push('torch not installed: nothing can be trained here');
+    if (l.feedback_pairs) out.push('  ' + T('report.feedback', { n: l.feedback_pairs }));
+    if (l.written && l.written.length) out.push('  ' + T('report.wrote') + '\n    ' + l.written.join('\n    '));
+    if (l.installed) out.push('  ' + T('report.reloaded'));
+    if (!s.torch) out.push(T('report.no_torch'));
     return out.join('\n');
   }
 
@@ -135,11 +139,11 @@
     renderTable(s.last);
     const losses = Object.entries(s.loss || {}).map(([z, v]) => `${z} ${v}`).join(' ');
     $('ddt_phase').textContent = s.running
-      ? `${s.phase}, epoch ${s.epoch}/${s.epochs}, ${s.images_done}/${s.images_total} images, ${s.pairs} pairs` + (losses ? `, loss ${losses}` : '')
-      : (s.error ? `stopped: ${s.error}` : 'idle');
+      ? T('phase.running', { phase: s.phase, epoch: s.epoch, epochs: s.epochs, done: s.images_done, total: s.images_total, pairs: s.pairs }) + (losses ? T('phase.loss', { loss: losses }) : '')
+      : (s.error ? T('phase.stopped', { error: s.error }) : T('pane.idle'));
     $('ddt_build').disabled = !!s.running; $('ddt_stop').disabled = !s.running;
     $('ddt_report').textContent = fmtReport(s);
-    drawLoss('ddt_chart', s.history, 'chunk');
+    drawLoss('ddt_chart', s.history, esc(T('chunk')));
     fillLog('ddt_log', s.log);
     clearTimeout(_timer);
     if (s.running) _timer = setTimeout(ddtStatus, 2000);
@@ -151,14 +155,14 @@
                           body: JSON.stringify({ sizes: Object.keys(_sizes), sizes_text: $('ddt_sizes_text').value, batch: +($('ddt_micro').value || $('ddt_batch').value) }) })
       .then(r => r.json()).catch(() => null);
     $('ddt_bench').disabled = false;
-    if (!r || !r.success) { showToast('Dedup train: ' + (r?.error || 'benchmark failed')); return; }
+    if (!r || !r.success) { showToast(T('toast', { msg: r?.error || T('bench_failed') })); return; }
     for (const [z, b] of Object.entries(r.bench)) _bench[z] = Object.assign({}, _bench[z], b);
     renderSizes({}); renderTable(null);
   }
 
   async function ddtBuild() {
     const sizes = pickedSizes();
-    if (!sizes.length) { showToast('Dedup train: tick at least one size'); return; }
+    if (!sizes.length) { showToast(T('toast', { msg: T('tick_size') })); return; }
     const body = {
       sizes, sizes_text: $('ddt_sizes_text').value, active: $('ddt_active').value,
       use_library: $('ddt_use_library').checked, use_feedback: $('ddt_use_feedback').checked,
@@ -173,14 +177,14 @@
     };
     const r = await fetch('/api/dedup_train/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
-    if (!r || !r.success) showToast('Dedup train: ' + (r?.error || 'could not start'));
+    if (!r || !r.success) showToast(T('toast', { msg: r?.error || T('not_started') }));
     ddtStatus();
   }
 
   async function ddtActivate(size) {
     const r = await fetch('/api/dedup_train/activate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ size }) }).then(r => r.json()).catch(() => null);
-    showToast(r && r.success ? `Dedup CNN: ${size} is now live` : 'Dedup train: ' + (r?.error || 'activate failed'));
+    showToast(r && r.success ? T('activated', { size }) : T('toast', { msg: r?.error || T('activate_failed') }));
     ddtStatus();
   }
 
@@ -196,13 +200,13 @@
   let tries = 0;
   function init() {
     if (window.registerTrainerSubtab &&
-        registerTrainerSubtab({ id: 'dedup', label: 'Dedup', feature: 'tab.dedup_train',
+        registerTrainerSubtab({ id: 'dedup', label: T('subtab'), feature: 'tab.dedup_train',
                                 paneId: 'dedup_train_pane', onShow: ddtStatus,
-                                title: 'Train and benchmark the duplicate-detector CNN sizes on this library and your dedup decisions.' }))
+                                title: T('subtab_tip') }))
       return;
     if (tries++ < 20) { setTimeout(init, 100); return; }
     if (window.registerLeftTab)
-      registerLeftTab({ id: 'dedup_train', label: 'Dedup train', feature: 'tab.dedup_train',
+      registerLeftTab({ id: 'dedup_train', label: T('left_tab'), feature: 'tab.dedup_train',
                         paneId: 'dedup_train_pane', onShow: ddtStatus, group: 'tools' });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
@@ -210,6 +214,8 @@
 
 // -- timeline models (HEURDUV / HEARDU / HEURDU 1.0) --------------------------
 let _ddtsStatus=null, _ddtsTimer=null;
+/** @brief This module's timeline-model text (under "dedup_train.ui.seq."). */
+const _ddtsT = (k, p) => _t("dedup_train.ui.seq." + k, p);
 async function ddtsRefresh(){
   const s=await fetch('/api/dedup_train/seq/status').then(r=>r.json()).catch(()=>null);
   if(!s||!s.success||!s.kinds) return;   // no timeline-model status (module off / an error page)
@@ -218,8 +224,8 @@ async function ddtsRefresh(){
   const fol=document.getElementById('ddts_folders');
   if(document.activeElement!==fol) fol.value=k.folders||'';
   document.getElementById('ddts_info').innerText=
-    `${k.family}: ${k.library} in library, ${k.feedback} feedback pair(s), installed: ${(k.installed||[]).join(', ')||'none'}`+
-    (k.scorer?`; live: ${k.scorer.size||'-'}${k.scorer.trained?' (loaded)':''}${k.scorer.error?' - '+k.scorer.error:''}`:'');
+    _ddtsT("info", {family: k.family, library: k.library, feedback: k.feedback, installed: (k.installed||[]).join(', ')||_ddtsT("none")})+
+    (k.scorer?_ddtsT("live", {size: k.scorer.size||'-'})+`${k.scorer.trained?_ddtsT("loaded"):''}${k.scorer.error?' - '+k.scorer.error:''}`:'');
   const sz=document.getElementById('ddts_sizes');
   if(sz.dataset.kind!==kind){
     sz.dataset.kind=kind;
@@ -230,14 +236,14 @@ async function ddtsRefresh(){
   document.getElementById('ddts_stop').disabled=!s.running;
   document.getElementById('ddts_log').innerText=(s.log||[]).slice(-40).join('\n');
   if(s.running){
-    document.getElementById('ddts_report').innerText=`${s.kind}: ${s.phase}, epoch ${s.epoch}/${s.epochs}, ${s.items_done}/${s.items_total} items, ${s.pairs} pairs, loss ${JSON.stringify(s.loss)}`;
+    document.getElementById('ddts_report').innerText=_ddtsT("running", {kind: s.kind, phase: s.phase, epoch: s.epoch, epochs: s.epochs, done: s.items_done, total: s.items_total, pairs: s.pairs, loss: JSON.stringify(s.loss)});
     clearTimeout(_ddtsTimer); _ddtsTimer=setTimeout(ddtsRefresh,2000);
   } else if(s.last){
     const L=s.last;
     document.getElementById('ddts_report').innerText=L.error?`${L.kind}: ${L.error}`:
-      `${L.kind}: ${L.pairs} pairs from ${L.items} items in ${L.seconds}s; active ${L.active}${L.installed?' (live)':''}\n`+
-      Object.entries(L.sizes||{}).map(([z,r])=>`${z}: params ${r.params}, loss ${r.final_loss}, held-out ${JSON.stringify(r.held_out)}${r.feedback!=null?', feedback '+r.feedback:''}${r.from?', from '+r.from:''}`).join('\n')+
-      `\nwrote: ${(L.written||[]).join(', ')}`;
+      _ddtsT("done", {kind: L.kind, pairs: L.pairs, items: L.items, seconds: L.seconds, active: L.active})+`${L.installed?_ddtsT("live_suffix"):''}\n`+
+      Object.entries(L.sizes||{}).map(([z,r])=>_ddtsT("size_row", {size: z, params: r.params, loss: r.final_loss, held_out: JSON.stringify(r.held_out)})+`${r.feedback!=null?_ddtsT("feedback", {n: r.feedback}):''}${r.from?_ddtsT("from", {from: r.from}):''}`).join('\n')+
+      '\n'+_ddtsT("wrote", {files: (L.written||[]).join(', ')});
   }
 }
 async function ddtsBuild(){
@@ -249,7 +255,7 @@ async function ddtsBuild(){
       epochs:parseInt(document.getElementById('ddts_epochs').value)||3,steps:parseInt(document.getElementById('ddts_steps').value)||32,
       max_items:parseInt(document.getElementById('ddts_max').value)||20000,
       install:document.getElementById('ddts_install').checked,ship:document.getElementById('ddts_ship').checked})}).then(r=>r.json()).catch(()=>null);
-  if(!r||!r.success) showToast('Could not start: '+((r&&r.error)||'network error'));
+  if(!r||!r.success) showToast(_ddtsT("not_started", {error: (r&&r.error)||_t("errors.network_error")}));
   ddtsRefresh();
 }
 async function ddtsStop(){ await fetch('/api/dedup_train/seq/stop',{method:'POST'}).catch(()=>null); ddtsRefresh(); }

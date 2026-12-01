@@ -21,7 +21,7 @@ rem changed.
 rem
 rem Tools the app runs (cjxl, ffmpeg, tailwindcss) go into tools\ and run.bat
 rem puts that folder on PATH; nothing is installed system-wide unless winget
-rem is present, in which case Python (when missing) / git / ffmpeg / 7zip go
+rem is present, in which case Python (when missing) / git / ffmpeg / 7zip / mkvtoolnix go
 rem through it, per user.
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
@@ -86,17 +86,17 @@ echo      using: %PY%
 
 rem -- system tools (best effort: a missing CLI degrades, it doesn't crash) ----
 if "%SYSTEM%"=="1" (
-    call :step "command-line tools (git, ffmpeg, 7-zip; cjxl into tools\)"
+    call :step "command-line tools (git, ffmpeg, 7-zip, mkvtoolnix; cjxl into tools\)"
     where winget >nul 2>nul
     if !errorlevel!==0 (
-        for %%p in (Git.Git Gyan.FFmpeg 7zip.7zip) do (
+        for %%p in (Git.Git Gyan.FFmpeg 7zip.7zip MoritzBunkus.MKVToolNix) do (
             call :have_winget %%p || (
                 echo      winget: %%p
                 winget install --id %%p -e --silent --scope user --disable-interactivity --accept-package-agreements --accept-source-agreements >nul 2>nul || echo      warn: winget could not install %%p; continuing
             )
         )
     ) else (
-        echo      warn: winget not found - install git, ffmpeg and 7-zip yourself and put them on PATH
+        echo      warn: winget not found - install git, ffmpeg, 7-zip and mkvtoolnix yourself and put them on PATH
     )
     rem cjxl / djxl / jxlinfo: the libjxl release build, into tools\ (run.bat adds tools\ to PATH)
     if not exist tools\cjxl.exe call :get_zip https://github.com/libjxl/libjxl/releases/download/v0.11.1/jxl-x64-windows-static.zip tools\jxl

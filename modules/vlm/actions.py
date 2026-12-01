@@ -18,6 +18,11 @@ import common
 
 HOST = None
 
+
+def tr(key, **params):
+    """! @brief This module's text `key` ("vlm.<key>" in locales/) in the request's language."""
+    return HOST.core.t("vlm." + key, None, **params)
+
 DEFAULT_ACTIONS = [
     {"id": "1", "name": "Describe Scene", "prompt": "Describe the overall scene, lighting, and composition in a detailed paragraph.", "target": "description"},
     {"id": "2", "name": "Describe Clothes", "prompt": "Focus entirely on the subject's clothing, style, and accessories.", "target": "description"},
@@ -153,9 +158,9 @@ def run_llm():
     fp = HOST.safe_path(HOST.media_dir, request.json.get("filename", ""))
     action = _action(request.json.get("action_id", ""))
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)})
     if not action:
-        return jsonify({"success": False, "error": "Unknown AI action."})
+        return jsonify({"success": False, "error": tr("msg.unknown_action")})
     try:
         img = c.read_image(fp)
         if img is None:
@@ -177,7 +182,7 @@ def bulk_llm():
     filenames = request.json.get("filenames", [])
     action = _action(request.json.get("action_id", ""))
     if not action:
-        return jsonify({"success": False, "error": "Unknown AI action."})
+        return jsonify({"success": False, "error": tr("msg.unknown_action")})
     done, applied, errors = 0, 0, []
     total = len(filenames)
     lock = threading.Lock()

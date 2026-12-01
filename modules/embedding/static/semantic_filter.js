@@ -11,6 +11,7 @@
  * the box holds either form and rewrites one into the other. */
 (function () {
   "use strict";
+  const T = (k, p) => _t("embedding.ui.sem." + k, p);
 
   const ABOUT_RE = /(^|\s)about:(\S+)/i;
 
@@ -44,10 +45,8 @@
     btn.style.display = p && p.text ? "" : "none";
     if (!p) return;
     const rank = p.mode === "rank";
-    btn.textContent = rank ? "Filter" : "Rank";
-    btn.title = rank
-      ? "Ranked by similarity. Switch to a filter (about:): keeps the matches in the normal sort order; works with the timeline, select-all and other tokens"
-      : "Filtered by similarity (about:). Switch to ranking (sem:): best match first; other tokens are dropped";
+    btn.textContent = T(rank ? "filter" : "rank");
+    btn.title = T(rank ? "rank_title" : "filter_title");
   }
 
   /** @brief Rewrite the search box to the other form and run the search. */
@@ -65,8 +64,8 @@
 
   if (window.registerControlButton) {
     registerControlButton("search_tools", {
-      label: "Filter", id: "sem_mode_btn", variant: "neutral", hidden: true,
-      title: "Semantic search: rank / filter",
+      label: T("filter"), id: "sem_mode_btn", variant: "neutral", hidden: true,
+      title: T("btn_title"),
     });
   }
   document.addEventListener("click", e => {

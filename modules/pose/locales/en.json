@@ -2,5 +2,45 @@
   "module": {
     "name": "Pose (skeleton)",
     "description": "Body and whole-body pose estimation, drawn on the canvas and runnable in bulk."
+  },
+  "ui": {
+    "select_first": "Select an image first.",
+    "posing": "Posing...",
+    "bad_json": "Invalid JSON response: {text}",
+    "detected": "Pose: {n} person(s) detected.",
+    "none_detected": "No people detected.",
+    "failed": "Pose failed: {error}",
+    "network_error": "Network error during pose: {error}",
+    "remove_confirm": "Delete the stored skeleton for this image? This cannot be undone.",
+    "removed": "Skeleton removed.",
+    "remove_failed": "Remove failed: {error}",
+    "remove_network": "Network error removing skeleton.",
+    "bulk_start": "Estimating pose on {n} image(s)...",
+    "bulk_done": "Pose: {posed}/{done} had people{errors}.",
+    "bulk_errors": ", {n} errors",
+    "bulk_network": "Network error during pose estimation.",
+    "skeleton": "Skeleton",
+    "pose": "Pose",
+    "remove": "Remove skeleton",
+    "remove_tip": "Delete the current (bad) skeleton from this image",
+    "bulk_tip": "Estimate a skeleton/pose on every selected image and store it - this is what T-pose aggregation reads, so run it over a person's images before Estimate T-pose"
+  },
+  "msg": {
+    "no_people": "No people detected (or pose model unavailable)."
+  },
+  "models": {
+    "pose": {
+      "rtmpose": {
+        "label": "RTMPose",
+        "note": "OpenMMLab SimCC top-down body pose; strong accuracy per FLOP, official t..x sizes."
+      },
+      "rtmw": {
+        "label": "RTMW (whole-body)",
+        "note": "RTMPose whole-body: adds feet, hands and face keypoints. Official m/l/x."
+      }
+    }
+  },
+  "pipeline_stages": {
+    "pose": "Pose (skeleton)"
   }
 }

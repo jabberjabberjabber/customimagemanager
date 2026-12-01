@@ -34,7 +34,7 @@ MANIFEST = {
     "id":          "rating",
     "name":        "Rating & quality",
     "version":     "1.0.0",
-    "description": "Star ratings and image-quality scoring, per image, in bulk, or over the whole "
+    "description": "Star ratings and image-quality scoring, per file, in bulk, or over the whole "
                    "library.",
     "core":        False,
     "requires":    [],          # soft-needs an 'iqa' provider; degrades if none
@@ -69,6 +69,11 @@ def register(host):
                           section_label="AI Tooling", default="write")
 
     core = host.core
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("rating.<key>" in locales/) in the request's
+        language."""
+        return core.t("rating." + key, None, **params)
 
     ## @brief The rating module OWNS the iqa_model setting now: declaring it here seeds
     # the default, persists it, and - via on_change - points the broker at the
@@ -253,12 +258,12 @@ def register(host):
         stars = body.get("stars", None)
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         if stars is not None:
             try:
                 stars = int(max(0, min(5, round(float(stars)))))
             except Exception:
-                return jsonify({"success": False, "error": "Invalid stars value."})
+                return jsonify({"success": False, "error": tr("msg.bad_stars")})
         _write_user_rating(host.db(), fp, fn, stars)
         return jsonify({"success": True, "stars": stars})
 
@@ -272,7 +277,7 @@ def register(host):
             detect = host.request_model("iqa")
         except NoProviderError as e:
             return jsonify({"success": False,
-                            "error": f"No IQA model available: {e.reason}"})
+                            "error": tr("msg.no_model", reason=e.reason)})
         if not filenames:
             clauses = ["(comic_folder IS NULL OR comic_folder='')"]
             params = []
@@ -299,7 +304,7 @@ def register(host):
                 filenames.append(rp)
         if not filenames:
             return jsonify({"success": True, "scored": 0, "total": 0,
-                            "note": "Nothing to score (use force to rescan)."})
+                            "note": tr("msg.nothing")})
         total = len(filenames); host.config["discover_cancel"] = False; scored = 0
         for i, fn in enumerate(filenames):
             if host.config.get("discover_cancel"):
@@ -344,7 +349,7 @@ def register(host):
         try:
             detect = host.request_model("iqa")
         except NoProviderError as e:
-            return jsonify({"success": False, "error": f"No IQA model available: {e.reason}"})
+            return jsonify({"success": False, "error": tr("msg.no_model", reason=e.reason)})
         body = request.json or {}
         db = host.db()
         filenames = body.get("filenames") or []
@@ -355,7 +360,7 @@ def register(host):
                                if not (r["width"] and r["height"])
                                or min(r["width"], r["height"]) >= core.object_grouping.MIN_IMAGE_PX)
         if not filenames:
-            return jsonify({"success": False, "error": "No eligible images found."})
+            return jsonify({"success": False, "error": tr("msg.none_eligible")})
         bb = body.get("brisque_bad"); qb = body.get("quality_bad")
         write_flags = bool(body.get("flag_junk", True)) and not body.get("dry_run")
         total = len(filenames); host.config["discover_cancel"] = False

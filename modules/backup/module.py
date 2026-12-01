@@ -332,6 +332,10 @@ def register(host):
     """! @brief Settings tab, backup_runs table, scheduler thread, routes and the Info section."""
     log = host.logger
     core = host.core
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("backup.<key>" in locales/) in the request's language."""
+        return core.t("backup." + key, None, **params)
     lock = threading.Lock()
     started_at = time.time()
 
@@ -583,7 +587,7 @@ def register(host):
         """! @brief POST /api/backup/run: back up now (no idle wait; still one at a time)."""
         rec = run_backup()
         if rec is None:
-            return jsonify({"success": False, "error": "a backup is already running"}), 409
+            return jsonify({"success": False, "error": tr("msg.already_running")}), 409
         return jsonify({"success": bool(rec["ok"]), "run": rec, "error": rec["error"]})
 
     def api_verify():
@@ -591,7 +595,7 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         ok, err = verify_copy(p)
         set_verified(name, ok)
         return jsonify({"success": True, "name": name, "ok": ok, "error": err})
@@ -601,11 +605,11 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         ok, err = verify_copy(p)
         set_verified(name, ok)
         if not ok:
-            return jsonify({"success": False, "error": "verify failed: " + err}), 400
+            return jsonify({"success": False, "error": tr("msg.verify_failed", error=err)}), 400
         target = db_path(host.media_dir) + ".restore"
         tmp = target + ".tmp"
         try:
@@ -628,7 +632,7 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         try:
             os.remove(p)
         except OSError as e:
@@ -653,14 +657,14 @@ def register(host):
         items = list_backups(folder())
         last = items[0] if items else None
         when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last["created"])) \
-            if last and last["created"] else "never"
-        rows = [{"label": "Last backup", "value": when},
-                {"label": "Backups kept", "value": "%d (keep %d)" % (len(items), cfg("backup_keep"))},
-                {"label": "Folder", "value": folder()}]
+            if last and last["created"] else tr("ui.never")
+        rows = [{"label": tr("info.last_backup"), "value": when},
+                {"label": tr("info.kept"), "value": tr("info.kept_value", n=len(items), keep=cfg("backup_keep"))},
+                {"label": tr("info.folder"), "value": folder()}]
         lr = last_run()
         if lr and not lr["ok"]:
-            rows.append({"label": "Last run", "value": "failed: %s" % lr["error"]})
-        return {"id": "backups", "title": "Backups", "rows": rows}
+            rows.append({"label": tr("info.last_run"), "value": core.t("errors.failed_with", None, error=lr["error"])})
+        return {"id": "backups", "title": tr("info.title"), "rows": rows}
     host.on("info.sections", info_section)
 
     host.add_asset("backup.js")

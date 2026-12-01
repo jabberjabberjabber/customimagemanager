@@ -2,5 +2,40 @@
   "module": {
     "name": "Export / Save As",
     "description": "Export images (and albums) as jpg / png / original / jxl+xmp."
+  },
+  "msg": {
+    "nothing": "nothing to export"
+  },
+  "buttons": {
+    "export_file": {
+      "label": "⬇ Export",
+      "title": "Download in the picked format (several files: a zip)",
+      "options": {
+        "jpg": "jpg",
+        "png": "png",
+        "original": "original",
+        "jxl": "jxl+xmp"
+      }
+    },
+    "export_selection": {
+      "label": "⬇ Export",
+      "title": "Download in the picked format (several files: a zip)",
+      "options": {
+        "jpg": "jpg",
+        "png": "png",
+        "original": "original",
+        "jxl": "jxl+xmp"
+      }
+    },
+    "export_album": {
+      "label": "⬇ Export",
+      "title": "Download in the picked format (several files: a zip)",
+      "options": {
+        "jpg": "jpg",
+        "png": "png",
+        "original": "original",
+        "jxl": "jxl+xmp"
+      }
+    }
   }
 }

@@ -117,9 +117,24 @@ def register_acl(host, policy, mod):
         if v not in ("",) + mod.SCOPES:
             raise ValueError("choose public, private or personal")
         return v
+
+    def _server_scope(v):
+        v = str(v or "").strip().lower() or "public"
+        if v not in mod.SCOPES:
+            raise ValueError("choose public, private or personal")
+        return v
+    # what "Server default" in each account's "Uploads default to" means
+    host.add_config_key(mod.SERVER_UPLOAD_KEY, default="public", validate=_server_scope, tab="general")
+    host.add_settings_field(
+        key=mod.SERVER_UPLOAD_KEY, label="Uploads default to", kind="select", section="defaults",
+        options=[{"value": "public", "label": "Public (shared library; folder permissions apply)"},
+                 {"value": "private", "label": "Private (only the uploader until shared)"},
+                 {"value": "personal", "label": "The uploader's personal folder (users/<name>/)"}],
+        help="For accounts that leave \"Uploads default to\" on Server default. Upload-only and "
+             "view-only accounts get Private instead of a personal folder.")
     host.add_user_setting(
         mod.UPLOAD_PREF, label="Uploads default to", kind="select", default="",
-        options=[{"value": "", "label": "Server default"},
+        options=[{"value": "", "label": "Server default (Settings -> General)"},
                  {"value": "public", "label": "Public (shared library; folder permissions apply)"},
                  {"value": "private", "label": "Private (only me until I share it)"},
                  {"value": "personal", "label": "My personal folder (users/<me>/)"}],
@@ -163,17 +178,21 @@ def register_acl(host, policy, mod):
     def _err(msg, code=400):
         return jsonify({"success": False, "error": msg}), code
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("ownership.<key>" in locales/) in the request's language."""
+        return host.core.t("ownership." + key, None, **params)
+
     def _target(src):
         """! @brief (path, is_dir) from a request body / args, or an error response."""
         path = _norm_path(src.get("path"))
         if path is None:
-            return None, None, _err("path must be inside the library")
+            return None, None, _err(tr("msg.path_outside"))
         kind = str(src.get("kind") or "").lower()
         exists_dir = policy.is_dir(path)
         if kind == "dir" or exists_dir:
             return path, True, None
         if not os_path_isfile(path):
-            return None, None, _err("no such file or folder", 404)
+            return None, None, _err(tr("msg.no_such_path"), 404)
         return path, False, None
 
     def os_path_isfile(path):
@@ -188,13 +207,21 @@ def register_acl(host, policy, mod):
 
     _names = {}
 
+    def core_t(key, default):
+        """! @brief `key` in the request's language, `default` when no catalog has it."""
+        return host.core.t(key, default)
+
+    def _special(who):
+        """! @brief The display label of a special principal (OWNER@, ...)."""
+        return core_t("ownership.ui.acl.special." + who.rstrip("@").lower(), SPECIAL_LABELS[who])
+
     def _principal(who):
         """! @brief {who, label, kind[, username]} for display."""
         if who in SPECIAL_LABELS:
-            return {"who": who, "label": SPECIAL_LABELS[who], "kind": "special"}
+            return {"who": who, "label": _special(who), "kind": "special"}
         kind, _, ident = who.partition(":")
         if kind == "host":
-            return {"who": who, "kind": "host", "label": f"Host: {ident}"}
+            return {"who": who, "kind": "host", "label": tr("ui.acl.host_label", ident=ident)}
         key = (kind, ident)
         if key not in _names or time.time() - _names[key][1] > 30:
             if kind == "user":
@@ -242,7 +269,7 @@ def register_acl(host, policy, mod):
                 mine |= acl.READ_ACL | acl.WRITE_ACL
         if not (host.is_admin() or features_mod.has_level((u or {}).get("features") or {}, F, "write")):
             mine &= ~(acl.WRITE_ACL | acl.WRITE_OWNER)    # the controls are read-only for this account
-        anc = [{"path": p, "label": p or "(library root)", "has_acl": p in dirs}
+        anc = [{"path": p, "label": p or tr("ui.acl.library_root"), "has_acl": p in dirs}
                for p in reversed(acl.ancestors(path))]
         return {
             "success": True, "path": path, "is_dir": is_dir,
@@ -364,7 +391,7 @@ def register_acl(host, policy, mod):
             return err
         if not _can(path, is_dir, acl.READ_ACL):
             policy.audit_access("access.denied", path, "read_acl via GET /api/acl", False, _me())
-            return _err("You may not see the permissions of this item.", 403)
+            return _err(tr("msg.no_read_acl"), 403)
         return jsonify(_payload(path, is_dir))
 
     def _base_for_copy(path):
@@ -392,10 +419,10 @@ def register_acl(host, policy, mod):
             return err
         if not _can(path, is_dir, acl.WRITE_ACL):
             policy.audit("acl.set", path, "refused: no change-permissions right", False)
-            return _err("You may not change the permissions of this item.", 403)
+            return _err(tr("msg.no_write_acl"), 403)
         raw = d.get("entries")
         if not isinstance(raw, list) or len(raw) > MAX_ENTRIES:
-            return _err(f"entries must be a list of at most {MAX_ENTRIES}")
+            return _err(tr("msg.entries_list", n=MAX_ENTRIES))
         try:
             aces = [acl.normalize_ace(a, is_dir) for a in raw]
         except (ValueError, KeyError) as e:
@@ -430,17 +457,17 @@ def register_acl(host, policy, mod):
         try:
             uid = int(d.get("user_id"))
         except (TypeError, ValueError):
-            return _err("user_id required")
+            return _err(tr("msg.user_id_required"))
         target = db().execute("SELECT id, username FROM auth_users WHERE id=?", (uid,)).fetchone()
         if target is None:
-            return _err("no such user", 404)
+            return _err(tr("msg.no_such_user"), 404)
         me = _me()
         cur = policy.owner_id(path)
         ok = host.is_admin() or (me and (
             (uid == me["id"] and _can(path, is_dir, acl.WRITE_OWNER)) or cur == me["id"]))
         if not ok:
             policy.audit("owner.set", path, f"refused -> {target['username']}", False)
-            return _err("Only the owner, an account with take-ownership, or an admin can change the owner.", 403)
+            return _err(tr("msg.owner_denied"), 403)
         policy.set_owner(path, uid)
         policy.audit("owner.set", path, f"{cur} -> {target['username']} ({uid})")
         return jsonify(_payload(path, is_dir))
@@ -451,17 +478,17 @@ def register_acl(host, policy, mod):
         if err:
             return err
         if not _can(path, is_dir, acl.READ_ACL):
-            return _err("You may not see the permissions of this item.", 403)
+            return _err(tr("msg.no_read_acl"), 403)
         raw = str(request.args.get("user_id") or "")
         if raw == "anonymous":
-            who, label = None, SPECIAL_LABELS["ANONYMOUS@"]
+            who, label = None, _special("ANONYMOUS@")
         else:
             try:
                 row = db().execute("SELECT * FROM auth_users WHERE id=?", (int(raw),)).fetchone()
             except ValueError:
                 row = None
             if row is None:
-                return _err("no such user", 404)
+                return _err(tr("msg.no_such_user"), 404)
             who = authmgr._row_to_user(row)
             label = who.get("display_name") or who["username"]
             if who.get("is_admin"):
@@ -483,9 +510,12 @@ def register_acl(host, policy, mod):
             "SELECT id, username, display_name FROM auth_users WHERE disabled=0 ORDER BY username")])
         groups = [dict(r) for r in db().execute("SELECT id, name, role FROM auth_groups ORDER BY name")]
         return jsonify({"success": True, "users": users, "groups": groups,
-                        "special": [{"who": k, "label": v} for k, v in SPECIAL_LABELS.items()],
-                        "rights": [{"name": n, "bit": b, "file": f, "dir": dd} for n, b, f, dd in acl.RIGHTS],
-                        "presets": [{"name": k, "label": acl.PRESET_LABELS[k], "mask": v}
+                        "special": [{"who": k, "label": _special(k)} for k in SPECIAL_LABELS],
+                        "rights": [{"name": n, "bit": b, "file": core_t(f"ownership.ui.acl.rights.{n}.file", f),
+                                    "dir": core_t(f"ownership.ui.acl.rights.{n}.dir", dd)}
+                                   for n, b, f, dd in acl.RIGHTS],
+                        "presets": [{"name": k, "label": core_t(f"ownership.ui.acl.preset.{k}", acl.PRESET_LABELS[k]),
+                                     "mask": v}
                                     for k, v in acl.PRESETS.items()],
                         "applies_to": list(acl.APPLIES_TO)})
 
@@ -495,9 +525,9 @@ def register_acl(host, policy, mod):
         path = _norm_path(a.get("path")) if a.get("path") is not None else None
         if not host.is_admin():
             if path is None:
-                return _err("admin only", 403)
+                return _err(tr("msg.admin_only"), 403)
             if not _can(path, policy.is_dir(path), acl.READ_ACL):
-                return _err("You may not see the audit log of this item.", 403)
+                return _err(tr("msg.no_audit"), 403)
         where, params = [], []
         if path is not None and path != "":
             where.append("(path = ? OR substr(path, 1, ?) = ?)")
@@ -515,14 +545,14 @@ def register_acl(host, policy, mod):
                 try:
                     where.append(f"ts {op} ?"); params.append(float(a[k]))
                 except ValueError:
-                    return _err(f"{k} must be a unix time")
+                    return _err(tr("msg.unix_time", field=k))
         sql = "SELECT * FROM acl_audit" + (" WHERE " + " AND ".join(where) if where else "")
         total = db().execute(sql.replace("SELECT *", "SELECT COUNT(*) n", 1), params).fetchone()["n"]
         try:
             limit = max(1, min(int(a.get("limit", 200)), 100000 if a.get("format") == "csv" else 1000))
             offset = max(0, int(a.get("offset", 0)))
         except ValueError:
-            return _err("limit / offset must be numbers")
+            return _err(tr("msg.limit_offset"))
         rows = [dict(r) for r in db().execute(sql + " ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
                                                params + [limit, offset])]
         if a.get("format") == "csv":
@@ -593,24 +623,24 @@ def register_acl(host, policy, mod):
         if err:
             return err
         if not _can(path, is_dir, acl.READ_ACL):
-            return _err("You may not see the permissions of this item.", 403)
+            return _err(tr("msg.no_read_acl"), 403)
         return jsonify(_disk_payload(path, is_dir))
 
     @host.route("/api/acl/disk/push", methods=["POST"], feature=F, level="write")
     def acl_disk_push():
         d = request.get_json(silent=True) or {}
         if not hostacl.active():
-            return _err("Host ACLs are off: " + hostacl.status().get("reason", ""), 409)
+            return _err(tr("msg.host_acl_off", reason=hostacl.status().get("reason", "")), 409)
         if d.get("path") is None:
             if not host.is_admin():
-                return _err("admin only", 403)
+                return _err(tr("msg.admin_only"), 403)
             started = hostacl.push_all()
             return jsonify({"success": True, "started": started, "status": hostacl.status()})
         path, is_dir, err = _target(d)
         if err:
             return err
         if not _can(path, is_dir, acl.WRITE_ACL):
-            return _err("You may not change the permissions of this item.", 403)
+            return _err(tr("msg.no_write_acl"), 403)
         warn = hostacl.push(path, is_dir)
         policy.audit("host_acl.push", path, "; ".join(warn))
         return jsonify(dict(_disk_payload(path, is_dir), warnings=warn))
@@ -619,17 +649,17 @@ def register_acl(host, policy, mod):
     def acl_disk_import():
         d = request.get_json(silent=True) or {}
         if not hostacl.active():
-            return _err("Host ACLs are off: " + hostacl.status().get("reason", ""), 409)
+            return _err(tr("msg.host_acl_off", reason=hostacl.status().get("reason", "")), 409)
         if d.get("path") is None:
             if not host.is_admin():
-                return _err("admin only", 403)
+                return _err(tr("msg.admin_only"), 403)
             started = hostacl.import_all(include_files=bool(d.get("files")))
             return jsonify({"success": True, "started": started, "status": hostacl.status()})
         path, is_dir, err = _target(d)
         if err:
             return err
         if not _can(path, is_dir, acl.WRITE_ACL):
-            return _err("You may not change the permissions of this item.", 403)
+            return _err(tr("msg.no_write_acl"), 403)
         u = _me() or {}
         hostacl.import_object(path, is_dir, by=u.get("username") or "host")
         return jsonify(dict(_payload(path, is_dir), disk=_disk_payload(path, is_dir)))

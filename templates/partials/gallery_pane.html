@@ -73,7 +73,7 @@
               </div>
               <div class="flex gap-2">
                 <button type="button" onclick="applyDateFilter()"
-                  class="flex-1 bg-blue-700 hover:bg-blue-600 rounded px-2 py-1 font-bold">{{ t('gallery.apply') }}</button>
+                  class="flex-1 bg-blue-700 hover:bg-blue-600 rounded px-2 py-1 font-bold">{{ t('common.apply') }}</button>
                 <button type="button" onclick="clearDateFilter()"
                   class="flex-1 bg-gray-700 hover:bg-gray-600 rounded px-2 py-1">{{ t('gallery.clear') }}</button>
               </div>
@@ -139,7 +139,7 @@
         <button onclick="addSelectedToAlbum()" title="{{ t('gallery.add_every_selected_image_to') }}" data-feature="tab.albums.edit"
           class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">📁 {{ t('gallery.album') }}</button>
         <button onclick="bulkDelete()" data-feature="data.delete" class="text-xs bg-red-700 hover:bg-red-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">🗑
-          {{ t('gallery.delete') }}</button>
+          {{ t('common.delete') }}</button>
         <button id="bulk_more_btn" onclick="toggleBulkMore()" aria-expanded="false" title="{{ t('gallery.more_actions_for_the_selection') }}"
           class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold whitespace-nowrap">{{ t('gallery.more') }} ▾</button>
         <button onclick="clearSelection()" class="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1.5 rounded whitespace-nowrap">✕
@@ -185,10 +185,10 @@
       <!-- Pagination bar -->
       <div id="gallery_pager_bar" class="flex items-center gap-2 px-4 py-2 flex-shrink-0 text-xs text-gray-400">
         <button id="btn_prev" onclick="changePage(-1)"
-          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('gallery.prev') }}</button>
+          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('common.prev') }}</button>
         <span id="page_info">{{ t('gallery.page_1') }}</span>
         <button id="btn_next" onclick="changePage(1)"
-          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('gallery.next') }} ▶</button>
+          class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('common.next') }} ▶</button>
         <button id="btn_select_all" onclick="selectAllMatching()" title="{{ t('gallery.select_all_title') }}"
           class="hidden bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">{{ t('gallery.select_all') }}</button>
         <span class="ml-auto" id="showing_info"></span>

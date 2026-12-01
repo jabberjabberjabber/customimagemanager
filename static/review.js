@@ -329,7 +329,7 @@ async function rvSave(advance){
         body:JSON.stringify({filename:it.filename,decisions})}).then(r=>r.json());
       it.unconfirmed=res.remaining_unconfirmed??0;
       if(window.currentFile===it.filename) selectFile(it.filename);
-    }catch(e){ showToast(_t('settings.save_failed')); return; }
+    }catch(e){ showToast(_t('errors.save_failed')); return; }
   }
   showToast(_t('review.boxes_saved'));
   if(advance){

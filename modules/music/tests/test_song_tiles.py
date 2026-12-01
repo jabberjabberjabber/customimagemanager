@@ -180,3 +180,22 @@ def test_section_track_listed_with_its_picture(app, client, songs):
     items = client.get("/api/list?folder=music/Art/Alb").get_json()["files"]
     item = next(f for f in items if f.get("rel_path") == rel)
     assert item["kind"] == "audio" and item["art"]["w"] == 4 * item["art"]["h"]
+
+def test_turning_covers_on_gives_existing_songs_a_waveform(app, client, host, songs):
+    """Songs indexed while waveform covers were off get one when the setting is turned
+    on, and on the next library sync, though the files did not change."""
+    host.set_config("music_generate_covers", False, save=False)
+    rels = [songs("loose_songs/was_off.mp3"), songs("music/Art/Alb/was_off.mp3")]
+    for rel in rels:
+        assert _art_row(app, rel)["art"] == ""
+    r = client.post("/api/update_settings", json={"music_generate_covers": True}).get_json()
+    assert r["success"] and not r.get("errors"), r
+    import time
+    for _ in range(150):
+        if all(_art_row(app, rel)["art"] for rel in rels):
+            break
+        time.sleep(0.1)
+    for rel in rels:
+        assert _art_row(app, rel)["ours"] == 1 and _art_row(app, rel)["art"]
+        assert _ml().generated_cover(os.path.join(app.MEDIA_DIR, rel))
+        _art(client, rel)

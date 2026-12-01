@@ -14,6 +14,9 @@
   const st = { bell: null, badge: null, panel: null, poll: 60, latest: null, unread: 0,
                timer: null, stopped: false, items: [] };
 
+  /** @brief This module's UI text (modules/notifications/locales, under "notifications.ui."). */
+  const T = (k, p) => _t("notifications.ui." + k, p);
+
   /** @brief HTML-escape a string. */
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -23,10 +26,10 @@
   /** @brief "5m ago" style age of an epoch-seconds timestamp. */
   function ago(t) {
     const s = Math.max(0, Date.now() / 1000 - (t || 0));
-    if (s < 60) return 'just now';
-    if (s < 3600) return Math.floor(s / 60) + 'm ago';
-    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
-    if (s < 86400 * 30) return Math.floor(s / 86400) + 'd ago';
+    if (s < 60) return T('ago.now');
+    if (s < 3600) return T('ago.m', { n: Math.floor(s / 60) });
+    if (s < 86400) return T('ago.h', { n: Math.floor(s / 3600) });
+    if (s < 86400 * 30) return T('ago.d', { n: Math.floor(s / 86400) });
     return new Date(t * 1000).toLocaleDateString();
   }
 
@@ -48,8 +51,8 @@
     if (!st.badge) return;
     st.badge.textContent = st.unread > 99 ? '99+' : String(st.unread);
     st.badge.hidden = st.unread <= 0;
-    st.bell.title = st.unread ? st.unread + ' unread notification' + (st.unread === 1 ? '' : 's')
-                              : 'Notifications';
+    st.bell.title = st.unread ? _tn('notifications.ui.unread', st.unread)
+                              : T('title');
   }
 
   /** @brief No access to the feature: remove the bell and stop polling. */
@@ -84,7 +87,7 @@
     const j = await api('?unread=1&limit=10');
     const fresh = ((j && j.items) || []).filter(it => it.id > since);
     if (fresh.length === 1) window.showToast(fresh[0].title);
-    else if (fresh.length > 1) window.showToast(fresh.length + ' new notifications: ' + fresh[0].title);
+    else if (fresh.length > 1) window.showToast(T('n_new', { n: fresh.length, title: fresh[0].title }));
   }
 
   /** @brief Place the dropdown under the bell, right-aligned to it. */
@@ -100,9 +103,9 @@
     p.className = 'cim-notif-panel';
     p.hidden = true;
     p.setAttribute('data-feature', FEATURE);
-    p.innerHTML = '<div class="cim-notif-head"><strong>Notifications</strong>' +
-      '<button type="button" data-act="read">Mark all read</button>' +
-      '<button type="button" data-act="clear">Clear</button></div>' +
+    p.innerHTML = '<div class="cim-notif-head"><strong>' + esc(T('title')) + '</strong>' +
+      '<button type="button" data-act="read">' + esc(T('mark_read')) + '</button>' +
+      '<button type="button" data-act="clear">' + esc(T('clear')) + '</button></div>' +
       '<div class="cim-notif-list"></div>';
     p.querySelector('[data-act="read"]').onclick = async () => {
       const j = await api('/read', { all: true });
@@ -132,10 +135,10 @@
   async function loadPanel() {
     const list = st.panel.querySelector('.cim-notif-list');
     const j = await api('?limit=50');
-    if (!j) { list.innerHTML = '<div class="cim-notif-empty">Could not load notifications.</div>'; return; }
+    if (!j) { list.innerHTML = '<div class="cim-notif-empty">' + esc(T('load_failed')) + '</div>'; return; }
     st.items = j.items || [];
     setUnread(j.unread);
-    if (!st.items.length) { list.innerHTML = '<div class="cim-notif-empty">No notifications.</div>'; return; }
+    if (!st.items.length) { list.innerHTML = '<div class="cim-notif-empty">' + esc(T('empty')) + '</div>'; return; }
     list.innerHTML = st.items.map(it =>
       '<div class="cim-notif-item lv-' + esc(it.level) + (it.read ? ' is-read' : '') +
       '" data-id="' + it.id + '" title="' + esc(new Date(it.created * 1000).toLocaleString()) + '">' +
@@ -176,7 +179,7 @@
     b.type = 'button';
     b.className = 'cim-notif-bell';
     b.setAttribute('data-feature', FEATURE);
-    b.setAttribute('aria-label', 'Notifications');
+    b.setAttribute('aria-label', T('title'));
     b.innerHTML = BELL_SVG + '<span class="cim-notif-badge" hidden></span>';
     b.onclick = e => { e.stopPropagation(); toggle(); };
     st.bell = b;

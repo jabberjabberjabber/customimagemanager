@@ -246,15 +246,23 @@ def _redraw_one(rp, ap, fmt, known):
 
 def backfill_covers(limit=50) -> int:
     """! @brief Books indexed before covers were generated (or while it was off): give the
-    next `limit` of them a cover. @return how many got one."""
+    first `limit` of them a cover. @return how many got one."""
+    return _backfill_page("", limit)[0]
+
+
+def _backfill_page(after, limit):
+    """! @brief One page of coverless books after `after` (by rel_path) given a cover.
+    @return (how many got one, the last rel_path looked at, how many were looked at)."""
     if not CTX.get("generate_covers", lambda: True)():
-        return 0
+        return 0, after, 0
     db = _db()
     rows = db.execute("SELECT rel_path, fmt FROM books WHERE COALESCE(cover, '')='' AND kind='book' "
-                      "AND reader!='paged' ORDER BY rel_path LIMIT ?", (limit,)).fetchall()
+                      "AND reader!='paged' AND rel_path > ? ORDER BY rel_path LIMIT ?",
+                      (after, limit)).fetchall()
     n = 0
     for r in rows:
         rp, fmt = r["rel_path"], r["fmt"]
+        after = rp
         ap = _abs(rp)
         if not ap or not os.path.exists(ap):
             continue
@@ -262,7 +270,31 @@ def backfill_covers(limit=50) -> int:
         if not _store_cover(rp, ap, jpg, file_changed=written):
             continue
         n += 1
-    return n
+    return n, after, len(rows)
+
+
+_backfill_lock = threading.Lock()
+
+
+def backfill_all() -> int:
+    """! @brief Every coverless book given a cover, and covers in an older style redrawn:
+    after a scan, and when "Make covers for books without one" is turned on. Pages
+    through by name, so books that can't get a cover never stop the rest.
+    @return how many got a new cover (0 too when another backfill is running)."""
+    if not _backfill_lock.acquire(blocking=False):
+        return 0
+    try:
+        total, after = 0, ""
+        while True:
+            n, after, seen = _backfill_page(after, 50)
+            total += n
+            if not seen:
+                break
+        while redraw_generated_covers(50):
+            pass
+        return total
+    finally:
+        _backfill_lock.release()
 
 
 def _upsert_book(rel_path, abs_path, verdict, force=False) -> bool:
@@ -458,10 +490,7 @@ def _index_background(force=False):
         # books shelved before covers were generated (or while it was off), and
         # covers drawn in an older style
         try:
-            while backfill_covers(50):
-                pass
-            while redraw_generated_covers(50):
-                pass
+            backfill_all()
         except Exception as e:
             _log().warning(f"books: cover backfill: {e}")
 
@@ -1293,6 +1322,11 @@ def register(host, ctx: dict):
     CTX.clear()
     CTX.update(ctx)
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("books.<key>" in locales/) in the request's
+        language."""
+        return host.core.t("books." + key, None, **params)
+
     try:
         bi.ensure_tables(ctx["db"]())
     except Exception as e:
@@ -1365,8 +1399,7 @@ def register(host, ctx: dict):
         force = bool((request.json or {}).get("force"))
         if not ctx["embed_enabled"]():
             return jsonify({"success": False,
-                            "error": "Pick a text embedding model first "
-                                     "(Settings → Models → Text embedding)."})
+                            "error": tr("msg.pick_embed_model")})
         threading.Thread(target=_embed_background, args=(force,), daemon=True).start()
         return jsonify({"success": True})
 
@@ -1599,21 +1632,21 @@ def register(host, ctx: dict):
         rp = d.get("rel_path", "")
         mode = d.get("mode", "both")
         if book_state["comic"]:
-            busy = book_state["comic_book"] or "another book"
+            busy = book_state["comic_book"] or tr("msg.another_book")
             return jsonify({"success": False,
-                            "error": f"Already analysing {busy}. Cancel it first."})
+                            "error": tr("msg.already_analysing", book=busy)})
         row = _db().execute("SELECT reader, kind FROM books WHERE rel_path=?",
                             (rp,)).fetchone()
         if not row:
             return jsonify({"success": False, "error": "not found"}), 404
         if row["reader"] != "paged":
             return jsonify({"success": False,
-                            "error": "Only paged books (pdf / cb*) have pages to analyse."})
+                            "error": tr("msg.only_paged")})
         do_panels = mode in ("panels", "both")
         do_ocr = mode in ("ocr", "both")
         if do_ocr and not CTX.get("ocr_fn"):
             return jsonify({"success": False,
-                            "error": "No OCR engine available on the server."})
+                            "error": tr("msg.no_ocr")})
         threading.Thread(
             target=_comic_background,
             args=(rp, do_panels, do_ocr, bool(d.get("force")),
@@ -1776,7 +1809,7 @@ def register(host, ctx: dict):
         q = (d.get("q") or "").strip()
         limit = min(100, int(d.get("limit", 30)))
         if not q:
-            return jsonify({"success": False, "error": "empty query"})
+            return jsonify({"success": False, "error": tr("msg.empty_query")})
         # books whose title / author / file name match come back too, so a passage
         # search never hides "Hulk" from someone who has comics called that
         matches = _title_matches(q)
@@ -1784,8 +1817,7 @@ def register(host, ctx: dict):
         def _no_passages(why):
             return jsonify({"success": True, "matches": matches, "results": [], "note": why})
         if not ctx["embed_enabled"]():
-            return _no_passages("Passage search needs a text embedding model "
-                                "(Settings > Models > Text embedding).")
+            return _no_passages(tr("msg.passages_need_model"))
         sig = bi.emb_sig(ctx["embed_tag"]())
         db = _db()
         n = db.execute("SELECT COUNT(*) n FROM book_chunks WHERE emb_sig=? "
@@ -1794,12 +1826,11 @@ def register(host, ctx: dict):
             other = db.execute("SELECT DISTINCT emb_sig FROM book_chunks "
                                "LIMIT 1").fetchone()
             if other:
-                return _no_passages(f"Stored passage vectors use '{other['emb_sig']}', not "
-                                    f"the current model. Re-embed to search passages.")
-            return _no_passages("No passage embeddings yet - run Embed.")
+                return _no_passages(tr("msg.passages_other_model", sig=other['emb_sig']))
+            return _no_passages(tr("msg.no_passages"))
         qv = (ctx.get("embed_query") or ctx["embed_text"])(q)
         if qv is None:
-            return _no_passages("Could not embed the query.")
+            return _no_passages(tr("msg.embed_query_failed"))
 
         w, wp = _where(["emb_sig=?", "emb IS NOT NULL"], [sig])
         rows = db.execute(

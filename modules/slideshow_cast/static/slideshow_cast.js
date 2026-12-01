@@ -18,6 +18,9 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** @brief This module's UI text (modules/slideshow_cast/locales, under "slideshow_cast.ui."); H escapes it. */
+  const T = (k, p) => _t("slideshow_cast.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const C = { token: null, url: null, mode: "mirror", playlistId: null, sentPlaylist: null,
               pres: null, presConn: null, win: null, pushing: null, queued: null, open: false,
               seen: false };
@@ -38,7 +41,7 @@
   async function ensureSession() {
     if (C.token) return C.token;
     const d = await post("/api/slideshow_cast/session");
-    if (!d || !d.success) throw new Error((d && d.error) || "could not create a cast session");
+    if (!d || !d.success) throw new Error((d && d.error) || T("no_session"));
     C.token = d.token; C.url = d.url; C.sentPlaylist = null;
     return C.token;
   }
@@ -75,16 +78,16 @@
   // -- ways to open the receiver ----------------------------------------------
   async function viaPresentation() {
     await ensureSession();
-    if (!("PresentationRequest" in window)) { note("This browser has no cast picker (Presentation API). Use a second screen window or the link."); return; }
+    if (!("PresentationRequest" in window)) { note(T("no_picker")); return; }
     try {
       C.pres = new window.PresentationRequest([C.url]);
       const conn = await C.pres.start();
       C.presConn = conn;
       conn.onclose = conn.onterminate = () => { C.presConn = null; renderStatus(); };
-      note("Casting to " + (conn.id ? "the selected display" : "display"));
+      note(conn.id ? T("casting_selected") : T("casting"));
       push({ state: "start" });
     } catch (e) {
-      note("Cast cancelled or no display found: " + (e && e.message ? e.message : e));
+      note(T("cancelled", { error: e && e.message ? e.message : e }));
     }
     renderStatus();
   }
@@ -97,9 +100,9 @@
         const det = await window.getScreenDetails();
         const other = det.screens.find(s => s !== det.currentScreen) || det.screens[0];
         if (other) feat += `,left=${other.availLeft},top=${other.availTop},width=${other.availWidth},height=${other.availHeight}`;
-        if (det.screens.length < 2) note("Only one screen is known to the browser; opening a window here. Extend or mirror a display (Miracast / AirPlay) first for a second screen.");
+        if (det.screens.length < 2) note(T("one_screen"));
       } else {
-        note("Opening the receiver in a new window; drag it to the other screen and press F for full screen.");
+        note(T("new_window"));
       }
     } catch (e) { /* permission refused: plain popup */ }
     C.win = window.open(C.url, "cim_slideshow_receiver", feat);
@@ -135,23 +138,23 @@
     p.className = "ssc-panel hidden";
     p.setAttribute("data-feature", FEATURE);
     p.innerHTML = `
-      <div class="ssc-title">Cast the slideshow <button type="button" class="ssc-x" data-ssc="hide" title="Close">&#10005;</button></div>
+      <div class="ssc-title">${H("title")} <button type="button" class="ssc-x" data-ssc="hide" title="${esc(_t("common.close"))}">&#10005;</button></div>
       <div class="ssc-row">
-        <label><input type="radio" name="ssc_mode" value="mirror" checked> Mirror this screen</label>
-        <label><input type="radio" name="ssc_mode" value="auto"> Play on its own (this device may sleep)</label>
+        <label><input type="radio" name="ssc_mode" value="mirror" checked> ${H("mirror")}</label>
+        <label><input type="radio" name="ssc_mode" value="auto"> ${H("auto")}</label>
       </div>
       <div class="ssc-row ssc-actions">
-        <button type="button" class="ss-btn ss-btn-sm" data-ssc="pres" title="The browser's cast picker: Chromecast, Miracast displays (Windows), AirPlay (Safari)">Cast picker</button>
-        <button type="button" class="ss-btn ss-btn-sm" data-ssc="screen" title="Open the receiver full screen on another monitor (also a display mirrored or extended over Miracast / AirPlay)">Second screen</button>
-        <button type="button" class="ss-btn ss-btn-sm" data-ssc="link" title="A link and QR code any TV browser can open">Link / QR</button>
-        <button type="button" class="ss-btn ss-btn-sm ss-btn-close" data-ssc="off" title="End the cast session">Disconnect</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ssc="pres" title="${H("picker_tip")}">${H("picker")}</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ssc="screen" title="${H("screen_tip")}">${H("screen")}</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ssc="link" title="${H("link_tip")}">${H("link")}</button>
+        <button type="button" class="ss-btn ss-btn-sm ss-btn-close" data-ssc="off" title="${H("off_tip")}">${H("off")}</button>
       </div>
       <div id="ssc_link" class="ssc-row ssc-link hidden">
-        <img id="ssc_qr" alt="QR code of the receiver link" class="ssc-qr">
+        <img id="ssc_qr" alt="${H("qr_alt")}" class="ssc-qr">
         <div class="ssc-linkbox">
           <input id="ssc_url" type="text" readonly class="ssc-url">
-          <button type="button" class="ss-btn ss-btn-sm" data-ssc="copy">Copy</button>
-          <div class="ssc-help">Open it on the TV's browser. It works until the session expires, without a login, and only for the pictures in this show.</div>
+          <button type="button" class="ss-btn ss-btn-sm" data-ssc="copy">${H("copy")}</button>
+          <div class="ssc-help">${H("link_help")}</div>
         </div>
       </div>
       <div id="ssc_status" class="ssc-status"></div>
@@ -166,7 +169,7 @@
       else if (a === "screen") viaSecondScreen().catch(err => note(String(err.message || err)));
       else if (a === "link") viaLink().catch(err => note(String(err.message || err)));
       else if (a === "off") disconnect();
-      else if (a === "copy") { const u = $("ssc_url"); u.select(); try { navigator.clipboard.writeText(u.value); note("Link copied"); } catch (err) { document.execCommand && document.execCommand("copy"); } }
+      else if (a === "copy") { const u = $("ssc_url"); u.select(); try { navigator.clipboard.writeText(u.value); note(T("copied")); } catch (err) { document.execCommand && document.execCommand("copy"); } }
     });
     p.addEventListener("mousemove", e => e.stopPropagation());
     p.querySelectorAll("input[name=ssc_mode]").forEach(r => r.addEventListener("change", () => {
@@ -178,9 +181,9 @@
   }
   function renderStatus() {
     const st = $("ssc_status"); if (!st) return;
-    if (!C.token) { st.textContent = "Not casting."; const l = $("ssc_link"); if (l) l.classList.add("hidden"); return; }
-    st.textContent = (C.seen ? "A screen is connected." : "Session open, waiting for a screen...") +
-                     (C.presConn ? " (cast picker)" : "") + (C.win && !C.win.closed ? " (second screen window)" : "");
+    if (!C.token) { st.textContent = T("status.off"); const l = $("ssc_link"); if (l) l.classList.add("hidden"); return; }
+    st.textContent = (C.seen ? T("status.connected") : T("status.waiting")) +
+                     (C.presConn ? T("status.via_picker") : "") + (C.win && !C.win.closed ? T("status.via_window") : "");
     const u = $("ssc_url"); if (u) u.value = C.url || "";
     const q = $("ssc_qr"); if (q && C.token) q.src = "/api/slideshow_cast/session/" + encodeURIComponent(C.token) + "/qr.png?ts=" + Date.now();
   }
@@ -190,8 +193,8 @@
 
   function registerButton() {
     if (typeof registerControlButton !== "function") return;
-    registerControlButton("slideshow_tools", { label: "Cast", id: "ssc_btn", variant: "tertiary", feature: FEATURE,
-      onclick: "CIMSlideshowCast.toggle()", title: "Play this slideshow on another screen" });
+    registerControlButton("slideshow_tools", { label: T("button"), id: "ssc_btn", variant: "tertiary", feature: FEATURE,
+      onclick: "CIMSlideshowCast.toggle()", title: T("button_tip") });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", registerButton);
   else registerButton();

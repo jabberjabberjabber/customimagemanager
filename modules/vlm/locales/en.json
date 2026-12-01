@@ -30,7 +30,12 @@
       "help": "Match the server's parallel slots (llama-server -np N)."
     },
     "oai_verify_mode": {
-      "label": "Confirm answers with a second model"
+      "label": "Confirm answers with a second model",
+      "options": {
+        "off": "Off",
+        "flagged": "Only flagged answers (malformed, cut off, unsure)",
+        "always": "Every answer"
+      }
     },
     "oai_verify_endpoint": {
       "label": "Confirming endpoint",
@@ -57,5 +62,112 @@
   },
   "tabs": {
     "vlm": "AI actions"
+  },
+  "ui": {
+    "select_action": "Select an action.",
+    "flagged": "🚩 Flagged for deletion: {reason}",
+    "keep": "AI says keep.",
+    "ai_failed": "AI failed: {error}",
+    "network_error": "Network error running AI action.",
+    "ai": "AI",
+    "no_action": "No AI action selected. Add actions in the Vision LLM module settings.",
+    "running": "Running \"{name}\" on {n} {what}...",
+    "images_word": "image(s)",
+    "pages_word": "page(s)",
+    "applied": "Applied \"{name}\" to {applied}/{done} {what}{errors}.",
+    "errors": ", {n} errors",
+    "run_failed": "Run AI failed: {error}",
+    "open_page": "Open a page to review.",
+    "target": {
+      "description": "📝 Desc",
+      "tags": "🏷 Tags",
+      "regions": "📦 Boxes",
+      "segment": "Segment",
+      "flag": "🚩 Flag",
+      "body": "Body"
+    },
+    "actions": "AI actions",
+    "actions_hint": "(named prompts you can run on an image)",
+    "add": "+ Add",
+    "no_actions": "No actions yet. Add one to run a custom prompt on any image.",
+    "new_action": "New Action",
+    "remove": "Remove action",
+    "name": "Name",
+    "prompt": "Prompt",
+    "action": "Action",
+    "save_failed": "AI actions failed to save",
+    "bulk_select_tip": "AI action to run on each selected image",
+    "run_ai": "Run AI",
+    "bulk_run_tip": "Run the chosen AI action on every selected image",
+    "comic_select_tip": "AI action to run on every page",
+    "comic_run_tip": "Run the chosen AI action on every page",
+    "book_tags_tip": "Suggest tags (genre, themes, setting, audience) with the chat model",
+    "book_blurb_tip": "Write a jacket blurb with the chat model"
+  },
+  "msg": {
+    "unknown_action": "Unknown AI action.",
+    "not_configured": "Set the OAI endpoint and chat model first (Settings > Modules > Vision LLM).",
+    "books_off": "The Books module is off.",
+    "open_book": "Open a book first.",
+    "no_text": "No text extracted from this book yet - run Extract first.",
+    "no_tags": "no tags in the response",
+    "tags_added": "Added {n} tag(s): {tags}",
+    "no_new_tags": "No new tags suggested.",
+    "empty_response": "empty response"
+  },
+  "models": {
+    "detect": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Open vocabulary: finds whatever you describe. Slow and API-bound; boxes are rough. Foreground only (needs a prompt)."
+      }
+    },
+    "classify": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Asks the model for the image's category, one of the Image categories setting. {classes} in the prompt expands to that list."
+      }
+    },
+    "tag": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Free-form tags from the chat model. Ranked by order given; no real confidences (a WD-style tagger gives those)."
+      }
+    },
+    "describe": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Caption / description from the chat model."
+      }
+    },
+    "ocr": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Reads text with the chat model. Handles handwriting and context the engines miss; boxes are rough or absent."
+      }
+    },
+    "embed": {
+      "oai": {
+        "label": "OpenAI-compatible embeddings"
+      }
+    },
+    "embed_text": {
+      "oai": {
+        "label": "OpenAI-compatible embeddings"
+      }
+    },
+    "iqa": {
+      "vlm": {
+        "label": "Vision LLM",
+        "note": "Asks the model for a 0..1 quality judgement. Slow, subjective and not comparable across models ."
+      }
+    }
+  },
+  "ai_actions": {
+    "vlm_1": "Describe Scene",
+    "vlm_2": "Describe Clothes",
+    "vlm_3": "Booru Tags",
+    "vlm_4": "Box Objects",
+    "vlm_5": "Flag if bad"
   }
 }

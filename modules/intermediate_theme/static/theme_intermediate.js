@@ -13,6 +13,7 @@
 (function () {
   "use strict";
   const LAYOUT = "intermediate";
+  const T = (k, p) => _t("intermediate_theme.ui." + k, p);
   let observer = null;
 
   function sync() {
@@ -67,7 +68,7 @@
         if (f && f.cluster_id >= 0) {
           c.dataset.cluster = f.cluster_id;
           c.classList.add("iv-link");
-          c.title = `Show every photo of ${(r && r.region_name) || f.name || "this person"}`;
+          c.title = T("show_person", { name: (r && r.region_name) || f.name || T("this_person") });
           c.addEventListener("click", () => P.search(f.cluster_id));
         }
         if (P.isFace(r) && !c.querySelector(".iv-change")) {
@@ -76,7 +77,7 @@
           b.className = "iv-change";
           b.dataset.feature = "tab.faces";
           b.setAttribute("data-write-gate", "tab.faces");
-          b.title = "Change person";
+          b.title = T("change_person");
           b.textContent = "✎";
           b.addEventListener("click", e => { e.stopPropagation(); P.changeRegion(i); });
           c.appendChild(b);

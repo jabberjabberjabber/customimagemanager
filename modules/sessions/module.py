@@ -102,6 +102,10 @@ def session_id(token):
 def register(host):
     """! @brief Wire the module into the app: side table, activity hook, routes, tab."""
     db, authmgr, audit = host.db, host.core.authmgr, host.core.audit
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("sessions.<key>" in locales/) in the request's language."""
+        return host.core.t("sessions." + key, None, **params)
     lock = threading.Lock()
     # token -> epoch of the last activity write (process memory; the table is the record)
     last_write = {}
@@ -195,27 +199,27 @@ def register(host):
     def _list():
         """! @brief The caller's sessions; empty with a note when auth is off or no cookie session."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off: nobody is signed in, so there are no sessions.")
+            return empty(tr("msg.auth_off_long"))
         cur = current_token()
         out = [public(r, cur) for r in rows_for(g.user["id"])]
         resp = {"success": True, "sessions": out, "is_admin": host.is_admin()}
         if cur is None:
-            resp["note"] = "This request used an API key, which is not a session."
+            resp["note"] = tr("msg.api_key_request")
         if any(t.get("id") == "api_keys" for t in host.settings_tabs):
-            resp["api_keys_note"] = "API keys are not sessions; manage them in the API keys tab."
+            resp["api_keys_note"] = tr("msg.api_keys_note")
         return jsonify(resp)
 
     @host.route("/api/sessions/revoke", methods=["POST"], feature=FEATURE, level="write")
     def _revoke():
         """! @brief Log one of the caller's devices out; the current one only with current=true."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off.")
+            return empty(tr("msg.auth_off"))
         d = request.get_json(silent=True) or {}
         r = find(g.user["id"], d.get("id"))
         if r is None:
-            return jsonify({"success": False, "error": "no such session"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_session")}), 404
         if r["token"] == current_token() and not d.get("current"):
-            return jsonify({"success": False, "error": "that is this device; pass current=true to log it out"}), 400
+            return jsonify({"success": False, "error": tr("msg.this_device")}), 400
         authmgr.revoke(r["token"])
         prune(db())
         audit("session_revoke", f"id={session_id(r['token'])} device={device_label(r['user_agent'])!r}")
@@ -225,7 +229,7 @@ def register(host):
     def _revoke_others():
         """! @brief Log out every device of the caller except this one."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off.")
+            return empty(tr("msg.auth_off"))
         cur = current_token()
         n = 0
         for r in rows_for(g.user["id"]):
@@ -240,11 +244,11 @@ def register(host):
     def _label():
         """! @brief Name one of the caller's devices."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off.")
+            return empty(tr("msg.auth_off"))
         d = request.get_json(silent=True) or {}
         r = find(g.user["id"], d.get("id"))
         if r is None:
-            return jsonify({"success": False, "error": "no such session"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_session")}), 404
         label = str(d.get("label") or "").strip()[:60]
         conn = db()
         conn.execute(
@@ -258,9 +262,9 @@ def register(host):
     def _all():
         """! @brief Admin: the sessions of one account (?user_id=), or of every account."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off.")
+            return empty(tr("msg.auth_off"))
         if not host.is_admin():
-            return jsonify({"success": False, "error": "admin required"}), 403
+            return jsonify({"success": False, "error": tr("msg.admin_required")}), 403
         uid = request.args.get("user_id", type=int)
         conn = db()
         prune(conn)
@@ -280,14 +284,14 @@ def register(host):
     def _revoke_user():
         """! @brief Admin: log an account out of every device."""
         if not authmgr.enabled() or not signed_in():
-            return empty("Authentication is off.")
+            return empty(tr("msg.auth_off"))
         if not host.is_admin():
-            return jsonify({"success": False, "error": "admin required"}), 403
+            return jsonify({"success": False, "error": tr("msg.admin_required")}), 403
         d = request.get_json(silent=True) or {}
         try:
             uid = int(d.get("user_id"))
         except (TypeError, ValueError):
-            return jsonify({"success": False, "error": "user_id required"}), 400
+            return jsonify({"success": False, "error": tr("msg.user_id_required")}), 400
         n = len(rows_for(uid))
         authmgr.revoke_user_sessions(uid)
         prune(db())

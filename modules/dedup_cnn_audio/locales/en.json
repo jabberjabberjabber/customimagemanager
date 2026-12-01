@@ -2,5 +2,19 @@
   "module": {
     "name": "Audio duplicates (HEARDU)",
     "description": "Learned duplicate scorer for audio: the same song across codecs, bitrates, loudness and cuts. Needs torch."
+  },
+  "capabilities": {
+    "dedup_audio": {
+      "label": "Audio duplicate scorer",
+      "summary": "Fraction of two tracks that is the same recording (0..1)."
+    }
+  },
+  "models": {
+    "dedup_audio": {
+      "heardu": {
+        "label": "HEARDU",
+        "note": "Sequence CNN over 1 s log-mel windows + DTW. Sizes download from huggingface.co/yggdrasil75/HEARDU on first use; until one exists the naive audio score answers."
+      }
+    }
   }
 }

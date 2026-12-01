@@ -210,3 +210,25 @@ def test_owner_follows_moves_and_take_ownership(app, client, team, upload):
     assert host_acl["owner_id"]("acl_mv/moved.jxl") == alice["id"]
     app.module_host.emit("file.renamed", old_rel="acl_mv/moved.jxl", new_rel=rel)
     upload.made.append(rel)
+
+
+def test_server_default_upload_scope(app, client, team):
+    """ "Server default" in an account's "Uploads default to" follows the General setting."""
+    bob = team["acl_bob"]
+    try:
+        r = client.post("/api/update_settings", json={"upload_default_server": "private"}).get_json()
+        assert r["success"] and not r.get("errors"), r
+        with as_(app, bob):
+            assert client.get("/api/acl/me").get_json()["default_scope"] == "private"
+        # a viewer can't have a personal folder: a personal server default becomes private
+        client.post("/api/update_settings", json={"upload_default_server": "personal"})
+        with as_(app, {**bob, "role": "viewer", "effective_role": "viewer"}):
+            assert client.get("/api/acl/me").get_json()["default_scope"] == "private"
+        assert client.post("/api/update_settings",
+                           json={"upload_default_server": "everyone"}).get_json().get("errors")
+        # the field is on General, in its Defaults section
+        f = next(x for x in client.get("/api/modules").get_json()["settings_fields"]
+                 if x["key"] == "upload_default_server")
+        assert (f.get("pane") or "general") == "general" and f["section"] == "defaults"
+    finally:
+        client.post("/api/update_settings", json={"upload_default_server": "public"})

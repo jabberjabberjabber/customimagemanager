@@ -433,6 +433,11 @@ APPLY = {"album": Runner.apply_album, "tag": Runner.apply_tag, "move": Runner.ap
 
 def register(host):
     """! @brief Settings, tables, routes, the automatic schedule and the `library_pipeline` service."""
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("library_pipeline.<key>" in locales/)."""
+        return host.core.t("library_pipeline." + key, None, **params)
+
     host.add_table(DDL, kind="state")   # albums it made (so re-runs update them) and its runs
     host.add_config_key("library_pipeline_graph", default=engine.DEFAULT_GRAPH, validate=_clean_graph,
                         tab="pipeline")
@@ -460,25 +465,25 @@ def register(host):
         mode = "apply" if d.get("mode") == "apply" else "preview"
         graph = d.get("graph")
         if graph is not None and not engine.is_graph(graph):
-            return jsonify({"success": False, "error": "not a library/1 graph"}), 400
+            return jsonify({"success": False, "error": tr("msg.not_graph")}), 400
         only = d.get("files")
         if only is not None and not (isinstance(only, list) and all(isinstance(f, str) for f in only)):
-            return jsonify({"success": False, "error": "files must be a list of paths"}), 400
+            return jsonify({"success": False, "error": tr("msg.files_list")}), 400
         rid = runner.start(mode, graph, only or None)
         if rid is None:
-            return jsonify({"success": False, "error": "a run is already going"}), 409
+            return jsonify({"success": False, "error": tr("msg.running")}), 409
         return jsonify({"success": True, "run_id": rid})
 
     def api_apply():
         d = request.get_json(silent=True) or {}
         row = runner.run_row(d.get("run_id"))
         if not row or row["status"] not in ("planned", "done"):
-            return jsonify({"success": False, "error": "no finished plan to apply"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_plan")}), 400
         ids = d.get("ids")
         if ids is None:
             ids = [e["id"] for e in row["plan"]]
         if not runner.apply_async(row["id"], ids):
-            return jsonify({"success": False, "error": "a run is already going"}), 409
+            return jsonify({"success": False, "error": tr("msg.running")}), 409
         return jsonify({"success": True, "run_id": row["id"]})
 
     def api_cancel():

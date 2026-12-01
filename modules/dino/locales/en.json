@@ -2,5 +2,27 @@
   "module": {
     "name": "DINO (v2 / v3 backbones)",
     "description": "DINOv2/DINOv3 ViT embeddings for whole-image similarity and person-box re-id."
+  },
+  "models": {
+    "embed": {
+      "dinov2": {
+        "label": "DINOv2",
+        "note": "Public, ungated self-supervised ViT. The reliable default; 's' is enough for album re-id."
+      },
+      "dinov3": {
+        "label": "DINOv3",
+        "note": "Newer backbone, gated on HuggingFace: accept the licence and log in (huggingface-cli) or loading fails."
+      }
+    },
+    "embed_bodies": {
+      "dinov2": {
+        "label": "DINOv2",
+        "note": "Public, ungated self-supervised ViT. The reliable default; 's' is enough for album re-id."
+      },
+      "dinov3": {
+        "label": "DINOv3",
+        "note": "Newer backbone, gated on HuggingFace: accept the licence and log in (huggingface-cli) or loading fails."
+      }
+    }
   }
 }

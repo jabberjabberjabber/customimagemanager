@@ -222,6 +222,10 @@ def register(host):
     the public client config route and the link's lifecycle. The module being enabled
     is the on switch; it does nothing until a phone or family peer is paired."""
     log = host.logger
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("remote_access.<key>" in locales/) in the request's language."""
+        return host.core.t("remote_access." + key, None, **params)
     runner = Runner(log)
     # beside library.db (a dot-file: the library scan skips it)
     runner.dht_state_path = os.path.join(os.path.abspath(host.media_dir), ".remote_access_dht.json")
@@ -351,42 +355,43 @@ def register(host):
         c = cfg()
         st = runner.call(lambda srv: srv.status()) if runner.running() else None
         if st is None:
-            why = ("not running: " + runner.error) if runner.error else (state["note"] or "not running")
-            rows = [{"label": "Link", "value": why}]
+            why = tr("status.not_running_why", error=runner.error) if runner.error \
+                else (state["note"] or tr("status.not_running"))
+            rows = [{"label": tr("status.link"), "value": why}]
         else:
-            rows = [{"label": "Link", "value": "listening on UDP %s for %d phone(s) / peer(s)%s" % (
-                        st["port"], st["devices"], "" if st["ipv6"] else ", IPv4 only")},
-                    {"label": "Reachable at", "value": ", ".join(st["candidates"]) or "(no address yet)"}]
+            rows = [{"label": tr("status.link"), "value": tr("status.listening", port=st["port"], n=st["devices"])
+                     + ("" if st["ipv6"] else tr("status.ipv4_only"))},
+                    {"label": tr("status.reachable_at"), "value": ", ".join(st["candidates"]) or tr("status.no_address")}]
             for g in c["gateways"]:
                 age = st["gateways"].get(g)
-                rows.append({"label": "Gateway " + g,
-                             "value": "answered %ds ago" % age if age is not None else "no answer yet"})
+                rows.append({"label": tr("status.gateway", host=g),
+                             "value": tr("status.answered", s=age) if age is not None else tr("status.no_answer")})
             if c["remote_access_dht"]:
                 d = st["dht"]
                 if d.get("announce_ok") is None:
-                    v = "announcing..."
+                    v = tr("status.announcing")
                 elif d.get("announce_ok"):
-                    v = "announced on %d node(s)" % d["stored"]
+                    v = tr("status.announced", n=d["stored"])
                 else:
-                    v = ("no node took the record yet (attempt %d, retrying with backoff)" % d.get("fails", 0)
+                    v = (tr("status.no_node", n=d.get("fails", 0))
                          + (": " + d["error"] if d.get("error") else ""))
-                rows.append({"label": "DHT", "value": v})
-                rows.append({"label": "DHT nodes", "value": "%d known, %d queries sent" % (
-                    d.get("nodes", 0), d.get("queries", 0))})
+                rows.append({"label": tr("status.dht"), "value": v})
+                rows.append({"label": tr("status.dht_nodes"), "value": tr("status.dht_nodes_value",
+                    nodes=d.get("nodes", 0), queries=d.get("queries", 0))})
             for ln in st["links"]:
-                rows.append({"label": "Linked: " + ln["label"],
-                             "value": "via %s, rtt %s ms, %.1f MB in / %.1f MB out" % (
-                                 ln["peer"], ln["rtt_ms"], ln["bytes_in"] / 1e6, ln["bytes_out"] / 1e6)})
+                rows.append({"label": tr("status.linked", name=ln["label"]),
+                             "value": tr("status.link_stats", peer=ln["peer"], rtt=ln["rtt_ms"],
+                                         mb_in="%.1f" % (ln["bytes_in"] / 1e6), mb_out="%.1f" % (ln["bytes_out"] / 1e6))})
             for o in st.get("peers_out", []):
-                rows.append({"label": "To family peer " + o["name"],
-                             "value": ("linked via " + o["via"]) if o["up"]
-                             else "not linked" + (": " + o["error"] if o["error"] else "")})
+                rows.append({"label": tr("status.to_peer", name=o["name"]),
+                             "value": tr("status.linked_via", via=o["via"]) if o["up"]
+                             else tr("status.not_linked") + (": " + o["error"] if o["error"] else "")})
         if not c["gateways"] and not c["remote_access_dht"]:
-            rows.append({"label": "Warning", "value": "no gateway and the DHT is off: phones cannot find this server"})
+            rows.append({"label": tr("status.warning"), "value": tr("status.no_way")})
         return rows, st
 
-    host.on("info.sections", lambda **_: {"id": "remote_access", "title": "Remote access",
-                                          "description": "The direct link to paired phones and family peers.",
+    host.on("info.sections", lambda **_: {"id": "remote_access", "title": tr("info.title"),
+                                          "description": tr("info.description"),
                                           "rows": status_rows()[0]})
 
     def api_status():

@@ -97,20 +97,24 @@ def register(host, configured):
     host.add_settings_field(key="vlm_prompt_book_describe", label="Book blurb prompt",
                             kind="textarea", pane="module")
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("vlm.<key>" in locales/) in the request's language."""
+        return host.core.t("vlm." + key, None, **params)
+
     def _prompt(key):
         return (host.config.get(f"vlm_prompt_{key}") or "").strip() or PROMPTS[key]
 
     def _content(body):
         if not configured():
-            raise RuntimeError("Set the OAI endpoint and chat model first (Settings > Modules > Vision LLM).")
+            raise RuntimeError(tr("msg.not_configured"))
         books = host.get_service("books")
         if not books or not books.get("content"):
-            raise RuntimeError("The Books module is off.")
+            raise RuntimeError(tr("msg.books_off"))
         c = books["content"](body.get("rel_path") or "")
         if not c:
-            raise RuntimeError("Open a book first.")
+            raise RuntimeError(tr("msg.open_book"))
         if not c.get("text") and c.get("image") is None:
-            raise RuntimeError("No text extracted from this book yet - run Extract first.")
+            raise RuntimeError(tr("msg.no_text"))
         return books, c
 
     def _tags(body):
@@ -121,17 +125,17 @@ def register(host, configured):
             q += " Reuse these existing tags where they fit: " + ", ".join(vocab) + "."
         tags = parse_tags(_ask(c, q))
         if not tags:
-            return {"success": False, "error": "no tags in the response"}
+            return {"success": False, "error": tr("msg.no_tags")}
         have = {str(t).lower() for t in c.get("tags") or []}
         new = [t for t in tags if t not in have]
         return {"tags": tags,
-                "message": f"Added {len(new)} tag(s): {', '.join(new)}" if new else "No new tags suggested."}
+                "message": tr("msg.tags_added", n=len(new), tags=", ".join(new)) if new else tr("msg.no_new_tags")}
 
     def _describe(body):
         _books, c = _content(body)
         text = _ask(c, _prompt("book_describe")).strip()
         if not text:
-            return {"success": False, "error": "empty response"}
+            return {"success": False, "error": tr("msg.empty_response")}
         return {"description": text}
 
     def _route(fn):

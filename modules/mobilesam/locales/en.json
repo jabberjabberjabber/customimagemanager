@@ -2,5 +2,13 @@
   "module": {
     "name": "MobileSAM",
     "description": "Lightweight distilled SAM: box-promptable masks and segment-everything on CPU-class hardware."
+  },
+  "models": {
+    "segment": {
+      "mobilesam": {
+        "label": "MobileSAM",
+        "note": "Tiny distilled SAM. Runs fine on CPU; masks are rougher than SAM 2. Good choice for a background segment-everything sweep."
+      }
+    }
   }
 }

@@ -2,5 +2,18 @@
   "module": {
     "name": "OCR (text in images)",
     "description": "Detect text lines as regions and append them to the description, with whichever OCR model is picked (RapidOCR, EasyOCR, vision LLM)."
+  },
+  "buttons": {
+    "ocr": {
+      "label": "OCR",
+      "title": "Read text in this image with the picked OCR model (Models > OCR); lines become regions and the text is appended to the description.",
+      "busy": "Reading..."
+    }
+  },
+  "ai_actions": {
+    "OCR_read": "Read text"
+  },
+  "pipeline_stages": {
+    "ocr": "OCR (read text)"
   }
 }

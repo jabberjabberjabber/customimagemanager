@@ -82,6 +82,10 @@ def _face_skip(msg):
 def _face_log(msg, *args):
     access_logger.info("face: " + (msg % args if args else msg))
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("people.<key>" in locales/) in the request's language."""
+    return HOST.core.t("people." + key, None, **params)
+
 def _face_err(msg, *args):
     """! @brief Problems, not progress. access_logger carries the shared ERROR handler, so
     anything logged here also lands in logs/error.log - which is where you look
@@ -1358,7 +1362,7 @@ def api_body_deny():
     d = request.json or {}
     bid = int(d.get("id", -1))
     if bid < 0:
-        return jsonify({"success": False, "error": "id required"})
+        return jsonify({"success": False, "error": tr("msg.id_required")})
     db = _db()
     _rows("body_regions", "id=? AND COALESCE(confirmed,0)=0", (bid,),
           set={"cluster_id": -1, "face_id": None, "name": ""}, commit=True)
@@ -1371,7 +1375,7 @@ def api_body_name():
     cid  = int(d.get("cluster_id", -1))
     name = (d.get("name") or "").strip()
     if cid < 0 or not name:
-        return jsonify({"success": False, "error": "cluster_id and name required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_and_name")})
     rows = _db().execute(
         "SELECT rel_path,cx,cy,w,h FROM body_regions WHERE cluster_id=?",
         (cid,)).fetchall()
@@ -1471,7 +1475,7 @@ def api_person_tag_suggestions(cluster_id):
     can grey them out."""
     person_uuid = person_for_cluster(cluster_id, create=True)
     if not person_uuid:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     desc = personlib.read(MEDIA_DIR, person_uuid) or {}
     have = set()
     for k in personlib.LIST_FIELDS:
@@ -1489,7 +1493,7 @@ def api_person_get(cluster_id):
     stored date disagrees with their embedding era (advisory, never auto-applied)."""
     person_uuid = person_for_cluster(cluster_id, create=True)
     if not person_uuid:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     desc = personlib.read(MEDIA_DIR, person_uuid)
     for app in desc["appearances"]:
         app["has_tpose"] = personlib.read_member(
@@ -1739,7 +1743,7 @@ def api_face_name():
     cid  = int(d.get("cluster_id", -1))
     name = (d.get("name") or "").strip()
     if cid < 0 or not name:
-        return jsonify({"success": False, "error": "cluster_id and name required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_and_name")})
 
     rows = _db().execute(
         "SELECT rel_path,cx,cy,w,h FROM face_regions WHERE cluster_id=?",
@@ -1773,7 +1777,7 @@ def api_face_split():
         ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
 
     db = _db()
     ph = ",".join("?" * len(ids))
@@ -1954,7 +1958,7 @@ def api_face_not_face():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     rows = _face_rows_by_ids(ids)
     for _id, rel, cx, cy, _w, _h, _n in rows:
         _strip_mwg_region(rel, cx, cy)
@@ -1979,7 +1983,7 @@ def api_face_unknown():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     db = _db()
     ph = ",".join("?" * len(ids))
     _rows("face_regions", f"id IN ({ph})", [int(i) for i in ids], commit=True,
@@ -1999,9 +2003,9 @@ def api_face_unknown_cluster():
     try:
         cluster_id = int(d.get("cluster_id", -1))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     if cluster_id < 0:
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     db = _db()
     rels = _rels_of_cluster(cluster_id)
     n = _rows("face_regions", "cluster_id=?", (cluster_id,), commit=True,
@@ -2021,13 +2025,13 @@ def api_face_not_real_cluster():
     except (TypeError, ValueError):
         cluster_id = -1
     if cluster_id < 0:
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     db = _db()
     rows = db.execute(
         "SELECT id, rel_path, cx, cy, embedding, embed_mode FROM face_regions WHERE cluster_id=?",
         (cluster_id,)).fetchall()
     if not rows:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     vecs = [np.frombuffer(r[4], np.float32) for r in rows if r[4]]
     remembered = False
     if vecs:
@@ -2057,7 +2061,7 @@ def api_face_unmark():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     db = _db()
     ph = ",".join("?" * len(ids))
     _rows("face_regions", f"id IN ({ph})", [int(i) for i in ids],
@@ -2077,9 +2081,9 @@ def api_face_cluster_faces():
         offset = max(0, int(request.args.get("offset", 0)))
         limit = max(1, min(500, int(request.args.get("limit", 200))))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "bad cluster_id / offset / limit"}), 400
+        return jsonify({"success": False, "error": tr("msg.bad_paging")}), 400
     if cid < 0:
-        return jsonify({"success": False, "error": "cluster_id required"}), 400
+        return jsonify({"success": False, "error": tr("msg.cluster_required")}), 400
     order = request.args.get("order", "uncertain")
     rows = _db().execute(
         "SELECT r.id, r.rel_path, r.cx, r.cy, r.w, r.h, f.d_original_epoch FROM face_regions r "
@@ -2109,7 +2113,7 @@ def api_face_merge_candidates():
     except (TypeError, ValueError):
         target = -1
     if target < 0:
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     rows = _db().execute(
         "SELECT cluster_id, embed_mode, embedding FROM face_regions WHERE cluster_id>=0 "
         "AND embedding IS NOT NULL AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0").fetchall()
@@ -2151,13 +2155,13 @@ def api_face_merge():
     over. Everything in `src` is repointed to `dst`."""
     d = request.json or {}
     if not d.get("confirm"):
-        return jsonify({"success": False, "error": "merge not confirmed"})
+        return jsonify({"success": False, "error": tr("msg.merge_unconfirmed")})
     try:
         src = int(d.get("src", -1)); dst = int(d.get("dst", -1))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "src and dst required"})
+        return jsonify({"success": False, "error": tr("msg.src_dst")})
     if src < 0 or dst < 0 or src == dst:
-        return jsonify({"success": False, "error": "need two distinct clusters"})
+        return jsonify({"success": False, "error": tr("msg.two_clusters")})
     db = _db()
     dname = db.execute(
         "SELECT name FROM face_regions WHERE cluster_id=? AND name<>'' LIMIT 1",
@@ -2187,7 +2191,7 @@ def api_body_split():
         ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no body id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_body_ids")})
 
     db = _db()
     ph = ",".join("?" * len(ids))
@@ -2279,7 +2283,7 @@ def api_person_favorite():
     d = request.json or {}
     uid = _person_uuid_from(d)
     if not uid:
-        return jsonify({"success": False, "error": "no such person"})
+        return jsonify({"success": False, "error": tr("msg.no_such_person")})
     on = bool(d.get("on", True))
     set_favorite(uid, on)
     return jsonify({"success": True, "uuid": uid, "favorite": on})
@@ -2291,7 +2295,7 @@ def api_person_hide():
     d = request.json or {}
     uid = _person_uuid_from(d)
     if not uid:
-        return jsonify({"success": False, "error": "no such person"})
+        return jsonify({"success": False, "error": tr("msg.no_such_person")})
     hidden = bool(d.get("hidden", True))
     personlib.set_hidden(MEDIA_DIR, uid, hidden)
     return jsonify({"success": True, "uuid": uid, "hidden": hidden})
@@ -2429,7 +2433,7 @@ def _assign_target(d):
     if pid:
         desc = descs.get(str(pid))
         if desc is None:
-            return None, "no such person", None
+            return None, tr("msg.no_such_person"), None
         cids = desc["clusters"].get("face") or sorted(c for c, u in by_cluster.items() if u == desc["uuid"])
         target = cids[0] if cids else _new_cluster_id(descs)
         _link_cluster(desc, target)
@@ -2438,9 +2442,9 @@ def _assign_target(d):
         try:
             cid = int(cid)
         except (TypeError, ValueError):
-            return None, "bad cluster_id", None
+            return None, tr("msg.bad_cluster"), None
         if cid < 0:
-            return None, "bad cluster_id", None
+            return None, tr("msg.bad_cluster"), None
         uid = by_cluster.get(cid)
         nm = (descs[uid].get("name") or "").strip() if uid else ""
         if not nm:
@@ -2462,12 +2466,12 @@ def _face_request():
     d = request.json or {}
     rel = (d.get("filename") or "").strip()
     if rel and not HOST.check_path(rel, True):
-        return None, (jsonify({"success": False, "error": "forbidden"}), 403)
+        return None, (jsonify({"success": False, "error": tr("msg.forbidden")}), 403)
     row = _face_row(rel, d.get("face_id", d.get("id")), d.get("region"))
     if row is None:
-        return None, jsonify({"success": False, "error": "face not found"})
+        return None, jsonify({"success": False, "error": tr("msg.face_not_found")})
     if not HOST.check_path(row[1], True):
-        return None, (jsonify({"success": False, "error": "forbidden"}), 403)
+        return None, (jsonify({"success": False, "error": tr("msg.forbidden")}), 403)
     return row, None
 
 
@@ -2512,7 +2516,7 @@ def api_faces_in_file():
     @return {faces: [{id, cx, cy, w, h, cluster_id, name, unknown, uuid, favorite, hidden}]}."""
     rel = request.args.get("filename", "")
     if not rel or not HOST.check_path(rel, False):
-        return jsonify({"success": False, "error": "filename required"})
+        return jsonify({"success": False, "error": tr("msg.filename_required")})
     faces = [{"id": r[0], "cx": r[1], "cy": r[2], "w": r[3], "h": r[4],
               "cluster_id": r[5], "name": r[6] or "", "unknown": bool(r[7])}
              for r in _db().execute(

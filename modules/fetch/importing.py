@@ -399,7 +399,7 @@ class Importer:
         d = self._request.get_json(silent=True) or {}
         src = self.source(d.get("id"))
         if src is None:
-            return self._jsonify({"ok": False, "error": "no such source"}), 404
+            return self._jsonify({"ok": False, "error": self.host.core.t("fetch.msg.no_such_source")}), 404
         if src["status"]:
             return self._jsonify({"ok": False, "error": f"{src['label']}: {src['status']}"}), 409
         if d.get("retry_failed"):
@@ -417,7 +417,7 @@ class Importer:
         d = self._request.get_json(silent=True) or {}
         src = self.source(d.get("id"))
         if src is None:
-            return self._jsonify({"ok": False, "error": "no such source"}), 404
+            return self._jsonify({"ok": False, "error": self.host.core.t("fetch.msg.no_such_source")}), 404
         self._fetch().watch(self.target(src["id"]), "", None, self.fid)
         def _do():
             db = self.host.db(); db.execute("DELETE FROM import_sources WHERE id=?", (src["id"],)); db.commit()
@@ -429,7 +429,7 @@ class Importer:
         src = self.source(d.get("id"))
         fn = self.actions.get(str(d.get("action") or ""))
         if src is None or fn is None:
-            return self._jsonify({"ok": False, "error": "unknown source or action"}), 404
+            return self._jsonify({"ok": False, "error": self.host.core.t("fetch.msg.unknown_action")}), 404
         try:
             res = fn(src, d) or {}
         except ValueError as e:

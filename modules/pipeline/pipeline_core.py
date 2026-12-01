@@ -25,6 +25,12 @@ _run_person = _merge_regions = tag_name = make_tag = _coerce_bgr3 = None
 _rel = _clamp_box = save_classes = None
 
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("pipeline.<key>" in locales/) in the request's
+    language."""
+    return HOST.core.t("pipeline." + key, None, **params)
+
+
 def _bind(host):
     c = host.core
     globals().update({
@@ -194,8 +200,10 @@ def agent_tools():
     hooks = _agent_hooks(dict(pose_fn=_pose_stage_fn(), ocr_fn=_ocr_fn(), stage_fns=_module_stage_fns(),
                               person_fn=_person_fn if _person_available() else None, panel_fn=_panel_fn,
                               seg_fn=_seg_fn()), None)
+    why_key = {v: k for k, v in agent.MISSING_WHY.items()}
     return {"available": {k: v[0] for k, v in agent.available_tools(hooks).items()},
-            "missing": agent.missing_tools(hooks)}
+            "missing": {k: tr("missing." + why_key[v]) if v in why_key else v
+                        for k, v in agent.missing_tools(hooks).items()}}
 
 
 def _person_available():
@@ -525,12 +533,12 @@ def run_pipeline_route():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)})
     if not state.get("oai_endpoint") or not state.get("oai_model"):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": tr("msg.llm_not_configured")})
     img = read_jxl(fp)
     if img is None:
-        return jsonify({"success": False, "error": "Decode failed."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.decode_failed", None)})
     bgr  = _to_bgr(img)
     pid = str(request.json.get("pipeline") or "") or None
 
@@ -556,7 +564,7 @@ def bulk_pipeline():
     """! @brief Run the Smart Tag pipeline across many files (mass processing)."""
     filenames = request.json.get("filenames", [])
     if not state.get("oai_endpoint") or not state.get("oai_model"):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": tr("msg.llm_not_configured")})
     pid = str(request.json.get("pipeline") or "") or None
     total = len(filenames)
     done, errors, by_pipeline = 0, [], {}

@@ -289,6 +289,11 @@ def register(host):
     core = host.core
     links = Links(host)
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("shared_links.<key>" in locales/) in the request's
+        language."""
+        return core.t("shared_links." + key, None, **params)
+
     host.add_table(DDL, kind="state")
     host.register_feature(FEATURE, "Shared links", section="sharing", section_label="Sharing",
                           default="write", role_defaults={"viewer": "block"})
@@ -336,12 +341,12 @@ def register(host):
         if kind == "album":
             album = str(data.get("album") if "album" in data else (row["album"] if row else "")).strip()
             if not album:
-                return "", [], (jsonify({"success": False, "error": "album required"}), 400)
+                return "", [], (jsonify({"success": False, "error": tr("msg.album_required")}), 400)
             exists = host.db().execute("SELECT 1 FROM albums WHERE name=?", (album,)).fetchone()
             if not exists:
-                return "", [], (jsonify({"success": False, "error": "no such album"}), 404)
+                return "", [], (jsonify({"success": False, "error": tr("msg.no_album")}), 404)
             if host.album_level(album) not in ("owner", "write"):
-                return "", [], (jsonify({"success": False, "error": "no write access to that album"}), 403)
+                return "", [], (jsonify({"success": False, "error": tr("msg.no_album_access")}), 403)
             return album, [], None
         raw = data.get("files") if "files" in data else (json.loads(row["files"] or "[]") if row else [])
         files = []
@@ -349,7 +354,7 @@ def register(host):
             rel = _norm_rel(rel)
             fp = host.safe_path(host.media_dir, rel) if rel else None
             if not fp or not os.path.isfile(fp):
-                return "", [], (jsonify({"success": False, "error": f"not found: {rel}"}), 404)
+                return "", [], (jsonify({"success": False, "error": tr("msg.not_found", rel=rel)}), 404)
             own = host.get_service("ownership") or {}
             if own.get("public_ok") and not own["public_ok"](rel):
                 return "", [], (jsonify({"success": False, "error":
@@ -358,7 +363,7 @@ def register(host):
             if rel not in files:
                 files.append(rel)
         if not files:
-            return "", [], (jsonify({"success": False, "error": "files required"}), 400)
+            return "", [], (jsonify({"success": False, "error": tr("msg.files_required")}), 400)
         return "", files, None
 
     # -- management (signed in) ----------------------------------------------------
@@ -378,14 +383,14 @@ def register(host):
         data = request.get_json(silent=True) or {}
         kind = str(data.get("kind") or "").strip()
         if kind not in KINDS:
-            return jsonify({"success": False, "error": "kind must be album or files"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_kind")}), 400
         album, files, err = _check_target(kind, data)
         if err:
             return err
         try:
             _, expires = _parse_expires(data)
         except (ValueError, TypeError) as e:
-            return jsonify({"success": False, "error": f"bad expiry: {e}"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_expiry", error=e)}), 400
         pw = str(data.get("password") or "")
         token = secrets.token_urlsafe(16)
         now = time.time()
@@ -409,9 +414,9 @@ def register(host):
         data = request.get_json(silent=True) or {}
         row = links.get(str(data.get("token") or ""))
         if row is None:
-            return jsonify({"success": False, "error": "unknown link"}), 404
+            return jsonify({"success": False, "error": tr("msg.unknown_link")}), 404
         if not _may_manage(row):
-            return jsonify({"success": False, "error": "not your link"}), 403
+            return jsonify({"success": False, "error": tr("msg.not_yours")}), 403
         sets, params = [], []
         if "album" in data or "files" in data:
             album, files, err = _check_target(row["kind"], data, row)
@@ -433,7 +438,7 @@ def register(host):
         try:
             present, expires = _parse_expires(data)
         except (ValueError, TypeError) as e:
-            return jsonify({"success": False, "error": f"bad expiry: {e}"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_expiry", error=e)}), 400
         if present:
             sets.append("expires=?"); params.append(expires)
         if sets:
@@ -448,9 +453,9 @@ def register(host):
         data = request.get_json(silent=True) or {}
         row = links.get(str(data.get("token") or ""))
         if row is None:
-            return jsonify({"success": False, "error": "unknown link"}), 404
+            return jsonify({"success": False, "error": tr("msg.unknown_link")}), 404
         if not _may_manage(row):
-            return jsonify({"success": False, "error": "not your link"}), 403
+            return jsonify({"success": False, "error": tr("msg.not_yours")}), 403
         host.db().execute("DELETE FROM shared_links WHERE token=?", (row["token"],))
         host.db().commit()
         return jsonify({"success": True})
@@ -460,9 +465,9 @@ def register(host):
         """! @brief GET /api/shared_links/<token>/qr.png: the link URL as a QR code."""
         row = links.get(token)
         if row is None or not _may_manage(row):
-            return jsonify({"success": False, "error": "unknown link"}), 404
+            return jsonify({"success": False, "error": tr("msg.unknown_link")}), 404
         if not _HAVE_QR:
-            return jsonify({"success": False, "error": "qrcode is not installed (pip install qrcode)"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_qrcode")}), 404
         img = qrcode.make(_url(token))
         buf = io.BytesIO()
         img.save(buf, format="PNG")
@@ -485,9 +490,9 @@ def register(host):
         """! @brief The link row for a public request, or (None, response) when it may not be served."""
         row = links.get(token)
         if row is None or _is_expired(row):
-            return None, (jsonify({"success": False, "error": "this link has expired or does not exist"}), 410)
+            return None, (jsonify({"success": False, "error": tr("msg.gone")}), 410)
         if not links.unlocked(row):
-            return None, (jsonify({"success": False, "error": "password required", "locked": True}), 401)
+            return None, (jsonify({"success": False, "error": tr("msg.password_required"), "locked": True}), 401)
         return row, None
 
     def pub_page(token):
@@ -508,11 +513,11 @@ def register(host):
         """! @brief POST .../unlock {password}: set the unlock cookie."""
         row = links.get(token)
         if row is None or _is_expired(row):
-            return jsonify({"success": False, "error": "this link has expired or does not exist"}), 410
+            return jsonify({"success": False, "error": tr("msg.gone")}), 410
         data = request.get_json(silent=True) or request.form or {}
         pw = str(data.get("password") or "")
         if row["password_hash"] and not check_password_hash(row["password_hash"], pw):
-            return jsonify({"success": False, "error": "wrong password"}), 403
+            return jsonify({"success": False, "error": tr("msg.wrong_password")}), 403
         resp = make_response(jsonify({"success": True}))
         if row["password_hash"]:
             resp.set_cookie(COOKIE_PREFIX + token, links.unlock_cookie(token), max_age=UNLOCK_MAX_AGE,
@@ -573,7 +578,7 @@ def register(host):
         if err:
             return err
         if not row["allow_download"]:
-            return jsonify({"success": False, "error": "downloads are off for this link"}), 403
+            return jsonify({"success": False, "error": tr("msg.downloads_off")}), 403
         rel, fp = _member_path(row, rel)
         return send_file(fp, mimetype=host.media.mime_for(fp), conditional=True,
                          as_attachment=True, download_name=os.path.basename(fp))
@@ -585,7 +590,7 @@ def register(host):
         if err:
             return err
         if not row["allow_download"]:
-            return jsonify({"success": False, "error": "downloads are off for this link"}), 403
+            return jsonify({"success": False, "error": tr("msg.downloads_off")}), 403
         rels = links.members(row)
         tf = tempfile.TemporaryFile(prefix="cim-share-")
         seen = set()
@@ -610,14 +615,14 @@ def register(host):
         if err:
             return err
         if not row["allow_upload"]:
-            return jsonify({"success": False, "error": "uploads are off for this link"}), 403
+            return jsonify({"success": False, "error": tr("msg.uploads_off")}), 403
         files = request.files.getlist("files") or request.files.getlist("file")
         if not files:
-            return jsonify({"success": False, "error": "no files"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_files")}), 400
         folder = row["upload_folder"] or ("shared/" + token)
         tdir = host.safe_path(host.media_dir, folder)
         if not tdir:
-            return jsonify({"success": False, "error": "bad upload folder"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_folder")}), 400
         os.makedirs(tdir, exist_ok=True)
         meta = {"albums": [row["album"]]} if row["kind"] == "album" and row["album"] else {}
         metadata = json.dumps(meta)

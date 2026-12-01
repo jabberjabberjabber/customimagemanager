@@ -15,8 +15,9 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const toast = (m) => (window.showToast ? showToast(m) : console.log(m));
-  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : "never");
-  const SCOPE_LABEL = { personal: "my personal folder only", all: "everything my account can see" };
+  const T = (k, p) => _t("family_share.ui.devices." + k, p);
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : T("never"));
+  const SCOPE_LABEL = { personal: T("scope_personal"), all: T("scope_all") };
 
   /** @brief POST JSON to the devices API; throws with the server's message. */
   async function post(path, body) {
@@ -31,27 +32,27 @@
 
   /** @brief Scope picker for a device row. */
   function scopeSel(cur) {
-    return `<select class="fd-scope" title="What the device sees of the library">${["personal", "all"].map((s) =>
+    return `<select class="fd-scope" title="${esc(T("scope_title"))}">${["personal", "all"].map((s) =>
       `<option value="${s}" ${cur === s ? "selected" : ""}>${esc(SCOPE_LABEL[s])}</option>`).join("")}</select>`;
   }
 
   /** @brief One device row: settings, pairing state and actions. */
   function row(dv) {
     const status = dv.paired
-      ? (dv.last_ok ? `<span class="fs-ok">last seen ${esc(when(dv.last_ok))}</span>` : "paired, not seen yet")
-      : `<span class="fs-err">not paired: paste the app's code</span>`;
+      ? (dv.last_ok ? `<span class="fs-ok">${esc(T("last_seen", { when: when(dv.last_ok) }))}</span>` : esc(T("not_seen")))
+      : `<span class="fs-err">${esc(T("not_paired"))}</span>`;
     return `<tr data-id="${dv.id}">
       <td><input class="fd-name" value="${esc(dv.name)}"></td>
-      <td><input class="fd-folder" value="${esc(dv.folder || "")}" placeholder="(my phone/${esc(dv.name)})"></td>
+      <td><input class="fd-folder" value="${esc(dv.folder || "")}" placeholder="${esc(T("folder_ph", { name: dv.name }))}"></td>
       <td>${scopeSel(dv.scope)}</td>
       <td><input class="fd-en" type="checkbox" ${dv.enabled ? "checked" : ""}></td>
-      <td><input class="fd-code" placeholder="${dv.paired ? "paired - paste a new code to re-pair" : "paste the app's pairing code"}">
-          <div class="fs-why">${status}${dv.fingerprint ? ` | key ${esc(dv.fingerprint)}` : ""}</div></td>
+      <td><input class="fd-code" placeholder="${esc(dv.paired ? T("code_ph_paired") : T("code_ph"))}">
+          <div class="fs-why">${status}${dv.fingerprint ? esc(T("key", { fp: dv.fingerprint })) : ""}</div></td>
       <td class="fs-actions">
-        <button class="fs-btn fs-btn-sm fd-save">Save</button>
-        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-key" title="The code you paste into the app">Code for the app</button>
-        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-rotate" title="Invalidate the key the app holds">Rotate</button>
-        <button class="fs-btn fs-btn-sm fs-btn-danger fd-del">Remove</button></td></tr>`;
+        <button class="fs-btn fs-btn-sm fd-save">${esc(_t("common.save"))}</button>
+        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-key" title="${esc(T("code_title"))}">${esc(T("code_btn"))}</button>
+        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-rotate" title="${esc(T("rotate_title"))}">${esc(_t("family_share.ui.rotate"))}</button>
+        <button class="fs-btn fs-btn-sm fs-btn-danger fd-del">${esc(_t("common.remove"))}</button></td></tr>`;
   }
 
   /** @brief Show the server's pairing code for a device under the table. The code
@@ -63,26 +64,24 @@
     async function fill(mode) {
       const d = await post("/key", { id, mode });
       const qr = d.qr_png
-        ? `<div class="fd-qr"><img src="${d.qr_png}" alt="pairing QR code"
+        ? `<div class="fd-qr"><img src="${d.qr_png}" alt="${esc(T("qr_alt"))}"
              style="width:240px;height:240px;image-rendering:pixelated;background:#fff;padding:4px;border-radius:4px">
-             <div class="fs-why">Scan with the app (Pair with server -> Scan QR code), or copy the code below.</div></div>`
-        : `<div class="fs-why">QR code unavailable (pip install qrcode); copy the code below into the app.</div>`;
-      box.innerHTML = `${qr}<div>Paste or scan this into the app on <b>${esc(name)}</b> (Pair with server). It names this server
-        <b>${esc(d.name)}</b>, carries how to reach it and its public key (fingerprint <code>${esc(d.fingerprint)}</code>)
-        and the secret the device uses, so send it only to yourself.</div>
-        <div><label>Reach this server by
+             <div class="fs-why">${esc(T("qr_scan"))}</div></div>`
+        : `<div class="fs-why">${esc(T("qr_unavailable"))}</div>`;
+      box.innerHTML = `${qr}<div>${T("code_box", { device: esc(name), name: esc(d.name), fp: esc(d.fingerprint) })}</div>
+        <div><label>${esc(T("reach_by"))}
           <select class="fd-mode">
-            <option value="remote" ${mode !== "lan" ? "selected" : ""}>remote access (works away from home)${d.url ? " + " + esc(d.url) : ""}</option>
-            <option value="lan" ${mode === "lan" ? "selected" : ""}>local address only, no DHT / gateways</option>
+            <option value="remote" ${mode !== "lan" ? "selected" : ""}>${esc(T("mode_remote"))}${d.url ? " + " + esc(d.url) : ""}</option>
+            <option value="lan" ${mode === "lan" ? "selected" : ""}>${esc(T("mode_lan"))}</option>
           </select></label>
-          ${d.url ? ` <span class="fs-why">URL in the code: ${esc(d.url)}</span>` : ` <span class="fs-why">no URL in the code: the app finds the server through remote access</span>`}
+          ${d.url ? ` <span class="fs-why">${esc(T("url_in_code", { url: d.url }))}</span>` : ` <span class="fs-why">${esc(T("no_url_in_code"))}</span>`}
           ${d.note ? `<div class="fs-err">${esc(d.note)}</div>` : ""}</div>
-        <input readonly value="${esc(d.pairing_code)}"><button class="fs-btn fs-btn-sm fd-copy">Copy</button>
-        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-close">Close</button>`;
+        <input readonly value="${esc(d.pairing_code)}"><button class="fs-btn fs-btn-sm fd-copy">${esc(_t("family_share.ui.copy"))}</button>
+        <button class="fs-btn fs-btn-sm fs-btn-ghost fd-close">${esc(_t("common.close"))}</button>`;
       const input = box.querySelector("input");
       input.addEventListener("focus", (e) => e.target.select());
       box.querySelector(".fd-copy").addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(d.pairing_code); toast("Copied"); } catch (_) { input.select(); }
+        try { await navigator.clipboard.writeText(d.pairing_code); toast(_t("family_share.ui.copied")); } catch (_) { input.select(); }
       });
       box.querySelector(".fd-close").addEventListener("click", () => box.remove());
       box.querySelector(".fd-mode").addEventListener("change", (e) => fill(e.target.value).catch((er) => toast(er.message)));
@@ -92,30 +91,23 @@
 
   function render() {
     const p = pane(); if (!p) return;
-    const me = data.me.display_name || data.me.username || "this account";
+    const me = data.me.display_name || data.me.username || T("this_account");
     const devs = data.devices;
     p.innerHTML = `<div class="fs-root">
       <section class="fs-card">
-        <h3>My devices <small>phones and other clients, paired as <b>${esc(me)}</b></small></h3>
-        ${data.inbound ? "" : `<p class="fs-err">Receiving from devices is switched off on this server (Peer share options).</p>`}
-        <table class="fs-table"><thead><tr><th>Name</th><th>Uploads land in</th><th>The device sees</th><th>On</th>
-          <th>Pairing</th><th></th></tr></thead>
+        <h3>${esc(T("title"))} <small>${T("sub", { name: esc(me) })}</small></h3>
+        ${data.inbound ? "" : `<p class="fs-err">${esc(T("inbound_off"))}</p>`}
+        <table class="fs-table"><thead><tr><th>${esc(_t("family_share.ui.col.name"))}</th><th>${esc(T("col_folder"))}</th><th>${esc(T("col_sees"))}</th><th>${esc(_t("family_share.ui.col.on"))}</th>
+          <th>${esc(T("col_pairing"))}</th><th></th></tr></thead>
           <tbody>${devs.map(row).join("")}
           <tr class="fs-new"><td><input class="fd-name" placeholder="${esc((data.me.username || "my") + "-device")}"></td>
-            <td><input class="fd-folder" placeholder="(my phone/&lt;name&gt;)"></td><td>${scopeSel("personal")}</td>
+            <td><input class="fd-folder" placeholder="${esc(T("folder_ph_new"))}"></td><td>${scopeSel("personal")}</td>
             <td><input class="fd-en" type="checkbox" checked></td><td></td>
-            <td class="fs-actions"><button class="fs-btn fs-btn-sm fd-add">Add</button></td></tr></tbody></table>
-        <p class="fs-help">A device acts as your account: it can only see and fetch what you may see (<i>my personal folder
-        only</i> confines it to your own folder), its photos are stored in your personal folder (or the folder you name,
-        when you may write there) and count against your storage quota. If your account is disabled the phone stops
-        working; if it is deleted, its devices are removed.</p>
-        <p class="fs-help">Pairing: 1. add the device here and click <b>Code for the app</b>; paste that code into the app
-        (<a href="/static/app/cim-family.apk" download>download APK</a>). 2. The app then shows <i>its</i> code: paste it
-        into the device's row here and click Save. Compare the fingerprints the two sides show.</p>
-        <p class="fs-help">This server: <b>${esc(data.server.name)}</b>, key <code>${esc(data.server.fingerprint)}</code>${
-          data.server.my_url ? "" : `. No public URL is set (an admin sets it in Peer share): a remote-access code
-          lets the app find the server through the DHT / gateways instead; <i>local address only</i> uses this
-          server's address on your network.`}</p>
+            <td class="fs-actions"><button class="fs-btn fs-btn-sm fd-add">${esc(_t("common.add"))}</button></td></tr></tbody></table>
+        <p class="fs-help">${T("help_account")}</p>
+        <p class="fs-help">${T("help_pairing")}</p>
+        <p class="fs-help">${T("this_server", { name: esc(data.server.name), fp: esc(data.server.fingerprint) })}${
+          data.server.my_url ? "" : T("no_public_url")}</p>
       </section></div>`;
     p.querySelectorAll("tbody tr").forEach((tr) => {
       const id = Number(tr.dataset.id || 0);
@@ -130,23 +122,23 @@
       const add = q(".fd-add"); if (add) add.addEventListener("click", async () => {
         try {
           const d = await post("/save", body());
-          toast("Device added"); await load();
+          toast(T("added")); await load();
           const tr2 = pane().querySelector(`tr[data-id="${d.id}"]`);
           if (tr2) await showCode(d.id, d.peer.name, tr2.closest("table"));
         } catch (e) { toast(e.message); }
       });
       const save = q(".fd-save"); if (save) save.addEventListener("click", async () => {
-        try { await post("/save", body()); toast("Device saved"); await load(); } catch (e) { toast(e.message); }
+        try { await post("/save", body()); toast(T("saved")); await load(); } catch (e) { toast(e.message); }
       });
       const key = q(".fd-key"); if (key) key.addEventListener("click", async () => {
         try { await showCode(id, q(".fd-name").value, tr.closest("table")); } catch (e) { toast(e.message); }
       });
       const rot = q(".fd-rotate"); if (rot) rot.addEventListener("click", async () => {
-        if (!confirm("Rotate the key this device uses? Paste the new code into the app afterwards.")) return;
-        try { await post("/save", { ...body(), rotate_key_in: true }); toast("Rotated"); await load(); } catch (e) { toast(e.message); }
+        if (!confirm(T("rotate_confirm"))) return;
+        try { await post("/save", { ...body(), rotate_key_in: true }); toast(_t("family_share.ui.rotated")); await load(); } catch (e) { toast(e.message); }
       });
       const del = q(".fd-del"); if (del) del.addEventListener("click", async () => {
-        if (!confirm(`Remove '${q(".fd-name").value}'? The app stops working; photos already uploaded stay.`)) return;
+        if (!confirm(T("remove_confirm", { name: q(".fd-name").value }))) return;
         try { await post("/delete", { id }); await load(); } catch (e) { toast(e.message); }
       });
     });

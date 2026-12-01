@@ -15,30 +15,30 @@
   <!-- header -->
   <div class="px-3 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 flex-shrink-0">
     <span class="text-xs font-bold text-blue-400 truncate flex-1"
-          id="person_pane_name">Person</span>
+          id="person_pane_name">{{ t('people.ui.mesh.person') }}</span>
     <span id="person_pane_era" class="text-[11px] text-gray-400 truncate"></span>
     <div id="person_view_toggle" class="hidden flex items-center rounded overflow-hidden border border-gray-600 flex-shrink-0">
       <button id="person_view_face" onclick="personSetView('face')"
-        class="text-[11px] px-2 py-0.5 bg-gray-700 text-gray-300">Face</button>
+        class="text-[11px] px-2 py-0.5 bg-gray-700 text-gray-300">{{ t('people.ui.mesh.face') }}</button>
       <button id="person_view_body" onclick="personSetView('body')"
-        class="text-[11px] px-2 py-0.5 bg-blue-600 text-white">Body</button>
+        class="text-[11px] px-2 py-0.5 bg-blue-600 text-white">{{ t('people.ui.mesh.body') }}</button>
     </div>
-    <button onclick="closePersonView()" title="Back to images"
-      class="text-[11px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">✕ Close</button>
+    <button onclick="closePersonView()" title="{{ t('people.ui.mesh.back') }}"
+      class="text-[11px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">✕ {{ t('common.close') }}</button>
   </div>
 
   <!-- 3D viewport -->
   <div id="person_mesh_container" class="flex-1 bg-black overflow-hidden relative" style="min-height:120px">
     <div id="person_mesh_empty"
       class="absolute inset-0 flex items-center justify-center text-gray-600 text-sm pointer-events-none">
-      No mesh or T-pose for this appearance yet - estimate one in the Person tab.
+      {{ t('people.ui.mesh.empty') }}
     </div>
   </div>
 
   <!-- Appearance scrub bar: drag across the person's eras over time -->
   <div class="px-3 py-2 bg-gray-800 border-t border-gray-700 flex flex-col gap-1 flex-shrink-0">
     <div class="flex items-center gap-2">
-      <span class="text-[10px] text-gray-500 uppercase tracking-wider font-bold w-16 flex-shrink-0">Appearance</span>
+      <span class="text-[10px] text-gray-500 uppercase tracking-wider font-bold w-16 flex-shrink-0">{{ t('people.ui.mesh.appearance') }}</span>
       <!-- Track + ticks share ONE column so they line up. The ticks are absolutely
            positioned by their fractional value (left:N%), matching where the range
            thumb sits, instead of a flex justify-between that drifts out of step. -->

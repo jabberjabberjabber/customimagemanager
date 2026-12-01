@@ -17,6 +17,7 @@ is on (new uploads; existing videos with a job), and rebuilds them for playing,
 downloading and publishing. Core module, registered by manager.py before the plugins.
 """
 import os
+import re
 from types import SimpleNamespace
 
 from flask import jsonify, request
@@ -163,12 +164,63 @@ def register(host):
         help="Settings -> Media: simple shows output formats and one quality slider per kind; "
              "expert shows every codec option.", order=200)
 
+    def _reason(cap, english):
+        """! @brief probe.reason(cap) in the request's language ("encoding.reason.<cap>")."""
+        if not cap:
+            return english
+        parts = []
+        for c in str(cap).split("|"):
+            c = c.strip()
+            if c.startswith("enc:"):
+                parts.append(host.core.t("encoding.reason.no_encoder", None, name=c[4:]))
+            elif c in probe.REASONS:
+                parts.append(host.core.t("encoding.reason." + c, probe.REASONS[c]))
+            else:
+                parts.append(host.core.t("encoding.reason.missing", None, cap=c))
+        return " / ".join(parts)
+
+    def _localize(out):
+        """! @brief schema.build's texts in the request's language: labels and hints are
+        looked up under "encoding.schema.<group id>." / "encoding.schema.<field key>.", with
+        schema.py's English as the default (locales/en.json holds the same text)."""
+        t = host.core.t
+
+        def opt_id(v):
+            return re.sub(r"\W", "_", str(v)) or "_"
+
+        def tr_keys(d, base, keys):
+            for k in keys:
+                if isinstance(d.get(k), str) and d[k]:
+                    d[k] = t(base + k, d[k])
+
+        for g in out.get("groups") or []:
+            gid = g["id"]
+            tr_keys(g, f"encoding.schema.{gid}.", ("label", "hint"))
+            if g.get("reason"):
+                g["reason"] = _reason(schema.GROUP_NEEDS.get(gid), g["reason"])
+            if g.get("simple"):
+                tr_keys(g["simple"], f"encoding.schema.{gid}.simple.", ("label", "hint"))
+            for f in g.get("fields") or []:
+                base = f"encoding.schema.{f['key']}."
+                tr_keys(f, base, ("label", "hint", "long_hint", "notice", "warn"))
+                if f.get("reason"):
+                    f["reason"] = _reason(f.get("needs"), f["reason"])
+                src = {o["value"]: o for o in (schema.BY_KEY.get(f["key"]) or {}).get("options") or []}
+                for o in f.get("options") or []:
+                    tr_keys(o, f"{base}options.{opt_id(o['value'])}.", ("label", "hint"))
+                for o in f.get("unavailable") or []:
+                    tr_keys(o, f"{base}options.{opt_id(o['value'])}.", ("label",))
+                    need = (src.get(o["value"]) or {}).get("needs")
+                    o["reason"] = (_reason(need, o["reason"]) if need else
+                                   t("encoding.reason.no_encoder", None, name=o["label"]))
+        return out
+
     def api_schema():
         """! @brief GET: the pane's fields, values, options and the viewer's view."""
         refresh = request.args.get("refresh") == "1" and host.is_admin()
         c = probe.capabilities(refresh=refresh)
         view = host.user_setting(VIEW_KEY) or "simple"
-        out = schema.build(host.config, c, _kinds(host), expert=view == "expert")
+        out = _localize(schema.build(host.config, c, _kinds(host), expert=view == "expert"))
         for k in REENCODE_KINDS:
             out["values"][keep_key(k)] = _keep_originals(host, k)
         out.update(success=True, view=view, is_admin=host.is_admin(), streams_available=demux.available(),

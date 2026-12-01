@@ -2,5 +2,13 @@
   "module": {
     "name": "FastSAM",
     "description": "Real-time segment-everything with CLIP text filtering."
+  },
+  "models": {
+    "segment": {
+      "fastsam": {
+        "label": "FastSAM",
+        "note": "One-pass everything masks (YOLOv8-seg) with CLIP text grounding: text prompts work without an LLM but are coarse. Fastest text-capable option."
+      }
+    }
   }
 }

@@ -8,12 +8,13 @@
   function add() {
     if (done || typeof window.registerBookTool !== 'function') return;
     done = true;
-    registerBookTool('tags', { id: 'vlm_book_tags', label: 'AI', url: '/api/vlm/book/tags',
+    const T = (k, p) => _t('vlm.ui.' + k, p);
+    registerBookTool('tags', { id: 'vlm_book_tags', label: T('ai'), url: '/api/vlm/book/tags',
       variant: 'warn', feature: 'ai.llm', busy: '...',
-      title: 'Suggest tags (genre, themes, setting, audience) with the chat model' });
-    registerBookTool('description', { id: 'vlm_book_describe', label: 'AI', url: '/api/vlm/book/describe',
+      title: T('book_tags_tip') });
+    registerBookTool('description', { id: 'vlm_book_describe', label: T('ai'), url: '/api/vlm/book/describe',
       variant: 'warn', feature: 'ai.llm', busy: '...',
-      title: 'Write a jacket blurb with the chat model' });
+      title: T('book_blurb_tip') });
   }
   add();
   if (!done) window.addEventListener('cim:book-tools', add, { once: true });

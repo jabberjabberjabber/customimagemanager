@@ -16,6 +16,10 @@ from . import dates, tag_tree
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("metadata.<key>" in locales/) in the request's language."""
+        return host.core.t("metadata." + key, None, **params)
+
     host.register_feature("metadata_tabs", "Metadata editors",
                           section="metadata_tabs", section_label="Metadata editors",
                           default="read")
@@ -71,11 +75,11 @@ def register(host):
         if err:
             return err
         if not isinstance(patch, dict):
-            return jsonify({"success": False, "error": "patch must be an object"}), 400
+            return jsonify({"success": False, "error": tr("msg.patch_object")}), 400
         if kind not in ("exif", "xmp"):
             # IPTC is read-only
             return jsonify({"success": False,
-                            "error": f"{kind} write not supported"}), 400
+                            "error": tr("msg.write_unsupported", kind=kind)}), 400
         try:
             result = m.update_file(fp, **{kind: patch})
             res = result.get(kind) or {"success": False, "error": result.get("error")}

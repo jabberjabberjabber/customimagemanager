@@ -48,6 +48,10 @@ cv2, _HAVE_CV2 = optional_import("cv2")
 
 def register(host):
     # -- auth features ------------------------------------------------------
+    def tr(key, **params):
+        """! @brief This module's text `key` ("embedding.<key>" in locales/) in the request's language."""
+        return host.core.t("embedding." + key, None, **params)
+
     host.register_feature("tab.review", "Review tab (embeddings, clustering, search)",
                           section="gallery_tabs", section_label="Gallery tabs",
                           default="read", role_defaults={"viewer": "read"})
@@ -1163,7 +1167,7 @@ def register(host):
             file_list = [r[0] for r in db.execute(
                 "SELECT rel_path FROM files WHERE media_kind='image' ORDER BY rel_path").fetchall()]
         if not file_list:
-            return jsonify({"success": False, "error": "No eligible images found."})
+            return jsonify({"success": False, "error": tr("msg.no_eligible_images_found")})
 
         try:
             n, backend = _run_embed(db, file_list, force=force)
@@ -1205,7 +1209,7 @@ def register(host):
         body = request.json or {}
         filenames = body.get("filenames") or []
         if not filenames:
-            return jsonify({"success": False, "error": "No filenames provided"})
+            return jsonify({"success": False, "error": tr("msg.no_filenames_provided")})
         db = host.db()
 
         try:
@@ -1227,7 +1231,7 @@ def register(host):
         db = host.db()
         if _embedding_count(db) == 0:
             return jsonify({"success": False,
-                            "error": "No image embeddings yet - run generate first."})
+                            "error": tr("msg.no_image_embeddings_yet_run_generate_fir")})
         n = _stage_cluster_images(db, eps=eps, min_cluster=min_cluster)
         return jsonify({"success": True, "clusters": n,
                         "embeddings": _embedding_count(db)})
@@ -1253,17 +1257,17 @@ def register(host):
         query = (body.get("q") or "").strip()
         top_k = min(200, int(body.get("top_k", 60)))
         if not query:
-            return jsonify({"success": False, "error": "empty query"})
+            return jsonify({"success": False, "error": tr("msg.empty_query")})
         db = host.db()
         if _embedding_count(db) == 0:
-            return jsonify({"success": False, "error": "No embeddings - generate first."})
+            return jsonify({"success": False, "error": tr("msg.no_embeddings_generate_first")})
         embed_text = _text_embedder()
         if embed_text is None:
             return jsonify({"success": False,
-                            "error": "The picked embedding model can't embed text."})
+                            "error": tr("msg.the_picked_embedding_model_can_t_embed_t")})
         qv = embed_text(query)
         if qv is None:
-            return jsonify({"success": False, "error": "failed to embed query"})
+            return jsonify({"success": False, "error": tr("msg.failed_to_embed_query")})
         hits = _search_by_vector(db, qv, top_k=top_k)
         return jsonify({"success": True, "results": [
             {"filename": n, "score": round(s, 4)} for n, s in hits
@@ -1319,13 +1323,13 @@ def register(host):
         else:
             filename = src.get("filename", "")
             if not filename:
-                return jsonify({"success": False, "error": "filename or file required"})
+                return jsonify({"success": False, "error": tr("msg.filename_or_file_required")})
             fp, err = host.core.resolve_media(filename)
             if err:
                 return err
             img = _img_loader(filename)
         if img is None:
-            return jsonify({"success": False, "error": "could not read image"}), 400
+            return jsonify({"success": False, "error": tr("msg.could_not_read_image")}), 400
         db = host.db()
         try:
             hits = _visible_hits(db, _search_by_image(db, img, top_k=top_k))
@@ -1363,7 +1367,7 @@ def register(host):
         filename = body.get("filename", "")
         top_k = min(200, int(body.get("top_k", 60)))
         if not filename:
-            return jsonify({"success": False, "error": "filename required"})
+            return jsonify({"success": False, "error": tr("msg.filename_required")})
         fp, err = host.core.resolve_media(filename)
         if err:
             return err

@@ -2,5 +2,10 @@
   "module": {
     "name": "Layout: Intermediate",
     "description": "Timeline, Albums, People, Music and Books tabs on the left; pictures open full screen."
+  },
+  "ui": {
+    "show_person": "Show every photo of {name}",
+    "this_person": "this person",
+    "change_person": "Change person"
   }
 }

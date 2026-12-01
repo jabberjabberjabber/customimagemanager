@@ -7,6 +7,8 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  const T = (k, p) => _t("public_library.ui." + k, p);
+  const esc = (s) => (window._esc ? _esc(s) : String(s ?? ""));
   const toast = (m) => { if (typeof showToast === "function") showToast(m); else alert(m); };
 
   async function post(url, body) {
@@ -18,15 +20,13 @@
   /** @brief Publish the gallery selection. */
   async function publishSelected() {
     const files = [...(window.selectedFiles || [])];
-    if (!files.length) { toast("Nothing selected."); return; }
-    if (!confirm(`Publish ${files.length} file(s) to the public libraries?\n\n` +
-                 "They move out of the private folder into movies / tv / music / books, " +
-                 "named for Plex and Jellyfin, and every account can see them.")) return;
+    if (!files.length) { toast(_t("errors.nothing_selected")); return; }
+    if (!confirm(T("publish_confirm", { n: files.length }))) return;
     const d = await post("/api/public_library/publish", { filenames: files });
-    if (!d.success) { toast(d.error || "Publish failed."); return; }
+    if (!d.success) { toast(d.error || T("publish_failed")); return; }
     const sk = (d.skipped || []).length;
-    toast(`Published ${d.moved} file(s)` + (d.carried ? `, ${d.carried} beside them` : "") +
-          (sk ? `; ${sk} skipped (${d.skipped[0][1]})` : "") + ".");
+    toast(T("published", { n: d.moved }) + (d.carried ? T("carried", { n: d.carried }) : "") +
+          (sk ? T("skipped", { n: sk, why: d.skipped[0][1] }) : "") + ".");
     if (window.selectedFiles) window.selectedFiles.clear();
     if (typeof loadGallery === "function") loadGallery();
   }
@@ -39,21 +39,21 @@
     row.className = "flex items-center gap-2 mt-1 text-xs";
     row.setAttribute("data-feature", "library.publish");
     row.innerHTML = '<button type="button" id="pl_arrange" class="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600" ' +
-      'title="Rename what is already in the public movies, tv, music and books folders into the Plex / Jellyfin layout">' +
-      "Arrange now</button><span id=\"pl_msg\" class=\"text-gray-400\"></span>";
+      `title="${esc(T("arrange_title"))}">` +
+      esc(T("arrange")) + "</button><span id=\"pl_msg\" class=\"text-gray-400\"></span>";
     box.parentNode.appendChild(row);
     $("pl_arrange").addEventListener("click", async () => {
       const d = await post("/api/public_library/arrange", {});
-      $("pl_msg").textContent = d.success ? "Arranging in the background..." : (d.error || "failed");
+      $("pl_msg").textContent = d.success ? T("arranging") : (d.error || _t("errors.failed"));
     });
     if (window.CIMFeatures) CIMFeatures.apply(row);
   }
 
   function register() {
     if (window.registerControlButton) {
-      registerControlButton("gallery_bulk", { label: "Publish", onclick: "publicLibraryPublish()",
+      registerControlButton("gallery_bulk", { label: T("publish"), onclick: "publicLibraryPublish()",
         feature: "library.publish", variant: "neutral",
-        title: "Move the selected private items into the public movies / tv / music / books libraries" });
+        title: T("publish_title") });
     }
   }
   window.publicLibraryPublish = publishSelected;

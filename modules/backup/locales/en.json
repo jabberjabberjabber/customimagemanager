@@ -24,5 +24,59 @@
     "backup_idle_seconds": {
       "label": "Wait for this many idle seconds"
     }
+  },
+  "tabs": {
+    "backup": "Database backups"
+  },
+  "ui": {
+    "never": "never",
+    "run_now": "Back up now",
+    "run_now_title": "Copy and verify the database now (does not wait for the server to be idle)",
+    "verified_at": "Verified {when}",
+    "verified": "verified",
+    "failed_check": "failed check",
+    "not_checked": "not checked",
+    "last_run": "Last run: {when}",
+    "ok": "ok",
+    "next_due": "Next due: {when} (when idle {seconds} s)",
+    "auto_off": "Automatic backups are off.",
+    "folder": "Folder: {dir}",
+    "running": " - a backup is running",
+    "verify": "Verify",
+    "verify_title": "Re-check this copy read-only",
+    "restore": "Restore",
+    "restore_title": "Replace the database with this copy at the next restart",
+    "col_date": "Date",
+    "col_size": "Size",
+    "col_check": "Check",
+    "none": "No backups yet.",
+    "backing_up": "Backing up...",
+    "written": "Backup written: {name}",
+    "backup_failed": "Backup failed: {error}",
+    "error": "error",
+    "verifying": "Verifying {name}...",
+    "is_ok": "{name} is ok.",
+    "name_failed": "{name} failed: {error}",
+    "verify_failed": "Verify failed: {error}",
+    "restore_confirm": "Restore {name}?\n\nThe current database is kept aside and replaced by this copy when the server restarts; a full sync with the files follows.",
+    "restore_staged": "Restore staged.",
+    "restore_staged_long": "Restore of {name} is staged. Restart the server to apply it.",
+    "restore_failed": "Restore failed: {error}",
+    "delete_confirm": "Delete the backup {name}?",
+    "deleted": "Deleted {name}.",
+    "delete_failed": "Delete failed: {error}"
+  },
+  "msg": {
+    "already_running": "a backup is already running",
+    "unknown": "unknown backup",
+    "verify_failed": "verify failed: {error}"
+  },
+  "info": {
+    "last_backup": "Last backup",
+    "kept": "Backups kept",
+    "kept_value": "{n} (keep {keep})",
+    "folder": "Folder",
+    "last_run": "Last run",
+    "title": "Backups"
   }
 }

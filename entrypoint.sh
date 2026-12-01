@@ -10,4 +10,12 @@ else
     echo "Android app not built into this image (build with --build-arg BUILD_ANDROID=1)"
 fi
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
+# as run.sh: install the pip deps of enabled modules (a module enabled in Settings ->
+# Modules gets them on the next start; CIM_NO_AUTO_INSTALL=1 skips this), then drop
+# stale compiled modules
+if [ -z "${CIM_NO_AUTO_INSTALL:-}" ]; then
+    echo "==> checking module deps"
+    python module_deps.py || echo "warn: module dep check failed; starting anyway" >&2
+fi
+python native_build.py --check || echo "warn: native build check failed; starting anyway" >&2
 exec python manager.py

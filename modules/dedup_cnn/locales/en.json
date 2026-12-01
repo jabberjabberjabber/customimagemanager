@@ -2,5 +2,19 @@
   "module": {
     "name": "Advanced heuristic duplicates (CNN)",
     "description": "Learned CNN duplicate scorers for images and video. Higher accuracy on hard near-dupes; needs torch."
+  },
+  "capabilities": {
+    "dedup_pair": {
+      "label": "Duplicate pair scorer",
+      "summary": "Probability that two images are the same asset (0..1)."
+    }
+  },
+  "models": {
+    "dedup_pair": {
+      "heurdu": {
+        "label": "HEURDU",
+        "note": "Siamese CNN duplicate scorer, trained on public photo sets. nano/small for a Pi, medium for most, large+ if you have the GPU. Sizes download from huggingface.co/yggdrasil75/HEURDU on first use."
+      }
+    }
   }
 }

@@ -193,6 +193,10 @@ def register(host):
     """! @brief The tag_tree table, its event hooks, the tagpath: token and the routes."""
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("metadata.<key>" in locales/) in the request's language."""
+        return host.core.t("metadata." + key, None, **params)
+
     host.add_table("""
         CREATE TABLE IF NOT EXISTS tag_tree (
             path     TEXT NOT NULL,     -- keyword path, segments joined with '/'
@@ -400,18 +404,18 @@ def register(host):
         src = hierarchy.norm_path(data.get("from") or "")
         dst = hierarchy.norm_path(data.get("to") or "")
         if not src or not dst:
-            return jsonify({"success": False, "error": "from and to are required"}), 400
+            return jsonify({"success": False, "error": tr("msg.from_to_required")}), 400
         if src == dst:
-            return jsonify({"success": False, "error": "from and to are the same"}), 400
+            return jsonify({"success": False, "error": tr("msg.from_to_same")}), 400
         if job["running"]:
-            return jsonify({"success": False, "error": "a tag rename is already running"}), 409
+            return jsonify({"success": False, "error": tr("msg.rename_running")}), 409
         sub, params = _node_clause(src)
         rels = [r[0] for r in host.db().execute(
             f"SELECT DISTINCT rel_path FROM tag_tree WHERE rel_path IN ({sub}) ORDER BY rel_path",
             params).fetchall()]
         rels = [r for r in rels if host.check_path(r, write=True)]
         if not rels:
-            return jsonify({"success": False, "error": f"no files carry {src}"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_files_carry", tag=src)}), 404
         if len(rels) > RENAME_INLINE_MAX:
             threading.Thread(target=run_rename, args=(rels, src, dst), daemon=True,
                              name="tag_rename").start()

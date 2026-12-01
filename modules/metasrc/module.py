@@ -312,8 +312,15 @@ def register(host):
         return res.get("success", False), ""
 
     # -- routes ------------------------------------------------------------
+    def _source_label(sid, label):
+        """! @brief A source's name in the request's language: "metasrc.sources.<id>" in this
+        module's catalog, the source's own label as the default."""
+        return host.core.t("metasrc.sources." + str(sid).replace(".", "_"), label) if label else label
+
     def api_sources():
-        return jsonify({"success": True, "sources": reg.listing()})
+        listing = {k: [dict(s, label=_source_label(s["id"], s["label"])) for s in v]
+                   for k, v in reg.listing().items()}
+        return jsonify({"success": True, "sources": listing})
 
     def api_search():
         d = request.get_json(force=True, silent=True) or {}
@@ -342,6 +349,8 @@ def register(host):
                 cands += out
                 if err:
                     errors.append(err)
+        for c in cands:      # the workers have no request: label them here
+            c["source_label"] = _source_label(c.get("source"), c.get("source_label"))
         return jsonify({"success": True, "query": query["q"], "current": query["current"],
                         "candidates": cands, "errors": errors})
 

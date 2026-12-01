@@ -254,12 +254,34 @@ def migrate_perms(old):
     return out
 
 
+## @brief fn(key, default) -> text in the request's language (set by the app); None = English.
+_translate = None
+
+
+def set_translator(fn):
+    """! @brief Translate the catalog's labels: features under "features.<key>" and sections
+    under "feature_sections.<key>" ("." in a key becomes "_"); the registered English is
+    the default."""
+    global _translate
+    _translate = fn
+
+
+def _t(key, default):
+    if _translate is None:
+        return default
+    try:
+        return _translate(key, default)
+    except Exception:
+        return default
+
+
 def catalog():
+    kid = lambda k: str(k).replace(".", "_")
     return {
         "levels": ["block", "read", "write", "inherit", "default"],
         "sections": [
-            {"key": skey, "label": s["label"],
-             "features": [{"key": k, "label": lbl,
+            {"key": skey, "label": _t("feature_sections." + kid(skey), s["label"]),
+             "features": [{"key": k, "label": _t("features." + kid(k), lbl),
                            "default": LEVEL_NAMES.get(dflt, "read")}
                           for k, lbl, dflt in s["features"]]}
             for skey, s in FEATURE_SECTIONS.items()

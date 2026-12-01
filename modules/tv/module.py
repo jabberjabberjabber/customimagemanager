@@ -89,6 +89,11 @@ _SHOW_SORTS = {
 
 def register(host):
     db = host.db
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("tv.<key>" in locales/) in the request's language."""
+        return host.core.t("tv." + key, None, **params)
+
     log = host.logger
     host.register_library_section(SECTION, label="TV", kinds={"video", "image", "book"},
                                   sidecars={".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup"})
@@ -415,15 +420,16 @@ def register(host):
         show_rel = request.args.get("show", "")
         s = _show_row(show_rel)
         if s is None:
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         w, wp = where(["show_rel=?", "extra IS NULL"], [show_rel])
         rows = db().execute(f"SELECT season, COUNT(*) episodes, MIN(season_poster_rel) poster_rel "
                             f"FROM tv_episodes{w} GROUP BY season ORDER BY (season IS NULL), season", wp).fetchall()
         return jsonify({"success": True, "show": show_dict(s),
                         "seasons": [{"season": r["season"], "episodes": r["episodes"],
                                      "poster_rel": r["poster_rel"] or s["poster_rel"],
-                                     "label": "Specials" if r["season"] == 0 else
-                                     (f"Season {r['season']}" if r["season"] is not None else "Unknown season")}
+                                     "label": tr("msg.specials") if r["season"] == 0 else
+                                     (tr("msg.season", n=r["season"]) if r["season"] is not None
+                                      else tr("msg.unknown_season"))}
                                     for r in rows]})
 
     def episodes():
@@ -431,7 +437,7 @@ def register(host):
         show_rel = a.get("show", "")
         s = _show_row(show_rel)
         if s is None:
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         clauses, params = ["show_rel=?"], [show_rel]
         if a.get("season", "").strip() != "":
             try:
@@ -448,7 +454,7 @@ def register(host):
     def episode():
         rp = request.args.get("rel_path", "")
         if not rp or not host.check_path(rp):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         w, wp = where(["rel_path=?"], [rp])
         r = db().execute(f"SELECT * FROM tv_episodes{w}", wp).fetchone()
         if r is None:
@@ -457,7 +463,7 @@ def register(host):
                 upsert(rp, ap)
                 r = db().execute(f"SELECT * FROM tv_episodes{w}", wp).fetchone()
         if r is None:
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         d = ep_dict(r)
         s = _show_row(r["show_rel"])
         d["show"] = show_dict(s) if s else None
@@ -470,16 +476,16 @@ def register(host):
         e = db().execute(f"SELECT COUNT(*) n FROM tv_episodes{w}", wp).fetchone()["n"]
         return jsonify({"success": True, "state": state, "shows": n, "episodes": e,
                         "folders": host.core.section_folders(SECTION),
-                        "view": {"rows": [{"label": "Shows", "value": n}, {"label": "Episodes", "value": e},
-                                          {"label": "Status", "value": state["status"]}],
+                        "view": {"rows": [{"label": tr("msg.row_shows"), "value": n}, {"label": tr("msg.row_episodes"), "value": e},
+                                          {"label": tr("msg.row_status"), "value": state["status"]}],
                                  "busy": state["indexing"]}})
 
     def reindex():
         if state["indexing"]:
-            return jsonify({"success": True, "message": "Already scanning the tv folders."})
+            return jsonify({"success": True, "message": tr("msg.already_scanning")})
         threading.Thread(target=index_all, args=(bool((request.json or {}).get("force")),),
                          daemon=True).start()
-        return jsonify({"success": True, "message": "Scanning the tv folders..."})
+        return jsonify({"success": True, "message": tr("msg.scanning")})
 
     def subtitle(filename):
         """! @brief A subtitle file of the section as WebVTT, for a <track> element."""
@@ -487,7 +493,7 @@ def register(host):
         if (not fp or not os.path.exists(fp) or not host.check_path(filename)
                 or host.core.library_section(filename)[0] != SECTION
                 or os.path.splitext(filename)[1].lower() not in movie_import.SUBTITLE_EXTS):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         return Response(movie_import.srt_to_vtt(_read_text(fp)), mimetype="text/vtt")
 
     R, W = "read", "write"

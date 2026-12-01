@@ -13,6 +13,9 @@
   const KEY = "task_pipelines";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** @brief This module's UI text (modules/task_pipeline/locales, under "task_pipeline.ui."); H escapes it. */
+  const T = (k, p) => _t("task_pipeline.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const toast = (m) => { if (typeof showToast === "function") showToast(m); };
   const last = {};   // pid -> the /api/task_pipelines/graph answer last loaded
 
@@ -25,7 +28,7 @@
 
   /** @brief Post the task_pipelines value; {ok, error} like the editor expects. */
   async function postValue(value) {
-    if (typeof window.postSettings !== "function") return { ok: false, error: "settings unavailable" };
+    if (typeof window.postSettings !== "function") return { ok: false, error: T("settings_unavailable") };
     const res = await window.postSettings({ [KEY]: value });
     if (!res.ok) return res;
     const err = res.data && res.data.errors && res.data.errors[KEY];
@@ -44,17 +47,17 @@
       ${out.length ? `<ul class="text-[11px] text-amber-300 list-disc pl-4 mb-1">${out.join("")}</ul>` : ""}
       <div class="flex items-center gap-2">
         <button type="button" data-tp-reset class="text-[11px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded"
-          ${d.customised ? "" : "disabled title=\"This pipeline already runs its default\""}>Reset to default</button>
-        <span class="text-[10px] text-gray-500">${d.customised ? "Changed from the default." : "The default graph."}</span>
+          ${d.customised ? "" : `disabled title="${H("is_default")}"`}>${H("reset")}</button>
+        <span class="text-[10px] text-gray-500">${d.customised ? H("changed") : H("default_graph")}</span>
       </div>`;
     const b = el.querySelector("[data-tp-reset]");
     b.addEventListener("click", async () => {
-      if (!confirm(`Reset "${p.label}" to its default graph?`)) return;
+      if (!confirm(T("reset_confirm", { label: p.label }))) return;
       const rest = Object.assign({}, d.saved || {});
       delete rest[p.id];
       const r = await postValue(rest);
-      if (!r.ok) { toast("Task pipelines: " + r.error); return; }
-      toast(p.label + " reset to its default.");
+      if (!r.ok) { toast(T("error", { error: r.error })); return; }
+      toast(T("reset_done", { label: p.label }));
       if (api && api.open) api.open("task:" + p.id);
     });
   }
@@ -62,10 +65,8 @@
   /** @brief One task pipeline as a graph source. */
   function source(p) {
     return {
-      id: "task:" + p.id, label: p.label, group: "Task pipelines",
-      hint: "Each wire carries the batch of files. A step runs on the files no earlier step stopped and "
-          + "passes the batch on (passed / stopped split it); set enabled = no to pass it through untouched. "
-          + "A step runs when something downstream of it reaches End.",
+      id: "task:" + p.id, label: p.label, group: T("group"),
+      hint: T("hint"),
       async load() {
         const d = await getJson("/api/task_pipelines/graph?id=" + encodeURIComponent(p.id));
         last[p.id] = d;

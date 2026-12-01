@@ -15,10 +15,55 @@
       "label": "Slideshow: loop at the end"
     },
     "slideshow_transition": {
-      "label": "Slideshow: transition"
+      "label": "Slideshow: transition",
+      "options": {
+        "fade": "Cross-fade",
+        "kenburns": "Ken Burns (slow zoom and pan)",
+        "none": "None (cut)"
+      }
     },
     "slideshow_videos": {
-      "label": "Slideshow: videos"
+      "label": "Slideshow: videos",
+      "options": {
+        "play": "Play to the end, then advance",
+        "interval": "Advance on the interval, like a picture",
+        "skip": "Skip videos"
+      }
     }
+  },
+  "ui": {
+    "transition": {
+      "fade": "Cross-fade",
+      "kenburns": "Ken Burns",
+      "none": "Cut"
+    },
+    "videos": {
+      "play": "Play to the end",
+      "interval": "On the interval",
+      "skip": "Skip videos"
+    },
+    "prev": "Previous (Left)",
+    "toggle": "Pause / resume (Space)",
+    "next": "Next (Right)",
+    "slower": "Longer interval (-)",
+    "faster": "Shorter interval (+)",
+    "shuffle_tip": "Shuffle (S)",
+    "shuffle": "Shuffle",
+    "loop_tip": "Loop at the end",
+    "loop": "Loop",
+    "transition_tip": "Transition",
+    "videos_tip": "Videos",
+    "fullscreen_tip": "Fullscreen (F)",
+    "fullscreen": "Fullscreen",
+    "stop": "Stop (Esc)",
+    "no_playlist": "Could not build the playlist",
+    "nothing": "Nothing to show",
+    "play": "Play",
+    "play_tip": "Slideshow from this picture over the gallery (search / folder / album)",
+    "button": "Slideshow",
+    "button_tip": "Slideshow of the selection, or of everything listed"
+  },
+  "msg": {
+    "no_semantic": "A slideshow over a semantic search is not available; select the pictures and start it from the selection."
   }
 }

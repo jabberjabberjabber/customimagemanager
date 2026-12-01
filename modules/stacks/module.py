@@ -824,6 +824,10 @@ def register(host):
         return {"id": sid, "kind": row["kind"], "cover": row["cover"], "auto": bool(row["auto"]),
                 "count": len(mem), "members": out}
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("stacks.<key>" in locales/) in the request's language."""
+        return core.t("stacks." + key, None, **params)
+
     def _bad(msg, code=400):
         """! @brief A JSON error reply."""
         return jsonify({"success": False, "error": msg}), code
@@ -872,7 +876,7 @@ def register(host):
         """! @brief GET /api/stacks/of: the stack a file is in, and whether it is animated."""
         rel = _rel_of(request.args.get("filename", ""))
         if rel is None:
-            return _bad("file not found", 404)
+            return _bad(core.t("errors.file_not_found", None), 404)
         sid = _stack_of(rel)
         fp = host.safe_path(host.media_dir, rel)
         animated = bool(host.media.jxl_anim_info(fp).get("animated")) if fp else False
@@ -882,7 +886,7 @@ def register(host):
         """! @brief GET /api/stacks/<id>: one stack."""
         p = _payload(sid)
         if p is None:
-            return _bad("no such stack", 404)
+            return _bad(tr("msg.no_such_stack"), 404)
         return jsonify({"success": True, "stack": p})
 
     def api_status():
@@ -901,10 +905,10 @@ def register(host):
         d = request.get_json(silent=True) or {}
         rels = [_rel_of(f) for f in (d.get("filenames") or [])]
         if any(r is None for r in rels):
-            return _bad("a file was not found")
+            return _bad(tr("msg.a_file_missing"))
         rels = list(dict.fromkeys(rels))
         if len(rels) < 2:
-            return _bad("a stack needs at least two files")
+            return _bad(tr("msg.two_files"))
         cover = _rel_of(d.get("cover")) if d.get("cover") else None
         sid = _create("manual", rels, cover=cover, auto=False)
         return jsonify({"success": True, "stack": _payload(sid)})
@@ -912,10 +916,10 @@ def register(host):
     def api_cover(sid):
         """! @brief POST /api/stacks/<id>/cover: pick the tile the gallery shows."""
         if _stack_row(sid) is None:
-            return _bad("no such stack", 404)
+            return _bad(tr("msg.no_such_stack"), 404)
         rel = _rel_of((request.get_json(silent=True) or {}).get("filename"))
         if rel is None or _stack_of(rel) != sid:
-            return _bad("that file is not in this stack")
+            return _bad(tr("msg.not_in_stack"))
         # a hand-picked cover makes a burst stack the user's: rescans keep it
         host.update_file(table="stacks", key={"id": sid}, set={"cover": rel, "auto": 0},
                          dont_write=True, commit=False)
@@ -925,18 +929,18 @@ def register(host):
     def api_remove(sid):
         """! @brief POST /api/stacks/<id>/remove: take files out of a stack."""
         if _stack_row(sid) is None:
-            return _bad("no such stack", 404)
+            return _bad(tr("msg.no_such_stack"), 404)
         rels = [_rel_of(f) for f in ((request.get_json(silent=True) or {}).get("filenames") or [])]
         rels = [r for r in rels if r and _stack_of(r) == sid]
         if not rels:
-            return _bad("none of those files are in this stack")
+            return _bad(tr("msg.none_in_stack"))
         _detach(rels, optout=True)
         return jsonify({"success": True, "stack": _payload(sid)})
 
     def api_unstack(sid):
         """! @brief POST /api/stacks/<id>/unstack: dissolve a stack."""
         if _stack_row(sid) is None:
-            return _bad("no such stack", 404)
+            return _bad(tr("msg.no_such_stack"), 404)
         _detach(_members(sid), optout=True)
         return jsonify({"success": True})
 
@@ -944,11 +948,11 @@ def register(host):
         """! @brief POST /api/stacks/<id>/merge: store the stack as one animation."""
         row = _stack_row(sid)
         if row is None:
-            return _bad("no such stack", 404)
+            return _bad(tr("msg.no_such_stack"), 404)
         d = request.get_json(silent=True) or {}
         fmt = str(d.get("format") or "jxl").lower()
         if fmt not in MERGE_FORMATS:
-            return _bad("format must be one of " + ", ".join(MERGE_FORMATS))
+            return _bad(tr("msg.format", formats=", ".join(MERGE_FORMATS)))
         mem = _members(sid)[:MAX_MERGE_FRAMES]
         db = host.db()
         epochs = {r[0]: r[1] for r in db.execute(
@@ -960,11 +964,11 @@ def register(host):
             try:
                 delays = [max(10, min(60000, int(delay)))] * len(mem)
             except (TypeError, ValueError):
-                return _bad("delay_ms must be a number or 'auto'")
+                return _bad(tr("msg.delay_ms"))
         try:
             max_side = max(64, min(8192, int(d.get("max_side") or (800 if fmt == "gif" else 2048))))
         except (TypeError, ValueError):
-            return _bad("max_side must be a number")
+            return _bad(tr("msg.max_side"))
 
         frames, used = [], []
         for m in mem:
@@ -976,7 +980,7 @@ def register(host):
             frames.append(Image.fromarray(_rgb8(arr)))
             used.append(m)
         if len(frames) < 2:
-            return _bad("fewer than two members could be decoded")
+            return _bad(tr("msg.few_decoded"))
         delays = [delays[mem.index(m)] for m in used]
         # every frame takes the cover's shape, fitted and padded
         ref = frames[used.index(row["cover"])] if row["cover"] in used else frames[0]
@@ -998,11 +1002,11 @@ def register(host):
                 elif fmt == "jxl":
                     enc = host.get_service("encoding")
                     if enc is None:
-                        return _bad("the encoding module is not loaded", 503)
+                        return _bad(tr("msg.no_encoding"), 503)
                     cmd = enc.cjxl_cmd(apng, out, False, int(host.config.get("cjxl_threads") or 1))
                     res = subprocess.run(cmd, capture_output=True, text=True)
                     if res.returncode != 0:
-                        return _bad("cjxl failed: " + (res.stderr or "").strip()[-400:], 422)
+                        return _bad(tr("msg.cjxl_failed", error=(res.stderr or "").strip()[-400:]), 422)
                 elif fmt == "gif":
                     frames[0].save(out, format="GIF", save_all=True, append_images=frames[1:],
                                    duration=delays, loop=0, optimize=True)
@@ -1010,10 +1014,10 @@ def register(host):
                     frames[0].save(out, format="WEBP", save_all=True, append_images=frames[1:],
                                    duration=delays, loop=0, lossless=False, quality=90)
             except FileNotFoundError as e:
-                return _bad(f"encoder missing: {e}", 422)
+                return _bad(tr("msg.encoder_missing", error=e), 422)
             rel, err = _ingest(out, name, sc.folder_of(row["cover"]), _carry_meta(used))
         if rel is None:
-            return _bad(f"storing the animation failed: {err}", 422)
+            return _bad(tr("msg.store_failed", error=err), 422)
         if host.media.kind(rel) == "image" and rel.lower().endswith(".jxl"):
             # cjxl keeps the timing in the file; the core only estimates it for a JXL upload
             host.update_file(rel, set={"anim_delays": {"delays_ms": delays, "duration_ms": sum(delays),
@@ -1031,16 +1035,16 @@ def register(host):
         d = request.get_json(silent=True) or {}
         rel = _rel_of(d.get("filename"))
         if rel is None:
-            return _bad("file not found", 404)
+            return _bad(core.t("errors.file_not_found", None), 404)
         fp = host.safe_path(host.media_dir, rel)
         info = host.media.jxl_anim_info(fp)
         if not info.get("animated"):
-            return _bad("that file is not an animation")
+            return _bad(tr("msg.not_animation"))
         if (info.get("n_frames") or 0) > MAX_SPLIT_FRAMES:
-            return _bad(f"more than {MAX_SPLIT_FRAMES} frames; too long to split")
+            return _bad(tr("msg.too_many_frames", n=MAX_SPLIT_FRAMES))
         frames = host.media.jxl_decode_frames(fp, rgba=True)
         if len(frames) < 2:
-            return _bad("could not decode the frames")
+            return _bad(tr("msg.decode_failed"))
         meta = _carry_meta([rel])
         folder = sc.folder_of(rel)
         stem = os.path.splitext(rel.rsplit("/", 1)[-1])[0]
@@ -1060,7 +1064,7 @@ def register(host):
         removed = bool(d.get("remove_source")) and sid is not None and bool(core.delete_file(rel))
         return jsonify({"success": sid is not None, "stack": _payload(sid) if sid else None,
                         "files": made, "errors": errors, "removed_source": removed,
-                        **({} if sid else {"error": "fewer than two distinct frames were stored"})})
+                        **({} if sid else {"error": tr("msg.few_frames")})})
 
     def api_rescan():
         """! @brief POST /api/stacks/rescan: raw pairing and / or burst stacking, queued or inline (wait)."""
@@ -1070,14 +1074,14 @@ def register(host):
         if burst and not _cfg_burst()[0]:
             burst = False
             if not raw:
-                return _bad("burst stacking is off (Settings -> Modules -> Stacks)")
+                return _bad(tr("msg.burst_off"))
         if burst and not _dedup_on():
             burst = False
             if not raw:
-                return _bad("burst stacking needs the Dedup module (Settings -> Modules)")
+                return _bad(tr("msg.burst_dedup"))
         if d.get("wait"):
             if _job["running"]:
-                return _bad("a rescan is already running", 409)
+                return _bad(tr("msg.rescan_running"), 409)
             out = run_scans(raw, burst)
             return jsonify({"success": _job["error"] is None, "result": out, "error": _job["error"]})
         _job["want_raw"] = _job["want_raw"] or raw

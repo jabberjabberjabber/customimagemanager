@@ -19,6 +19,7 @@
     body: b ? JSON.stringify(b) : undefined
   }).then(r => r.json());
   const enc = s => encodeURIComponent(s);
+  const T = (k, p) => _t('trainer.ui.' + k, p);
 
   // -- sets ------------------------------------------------------------------
   async function loadSets(preferred) {
@@ -26,11 +27,11 @@
     if (!sel) { console.warn('[trainer] pane not in DOM yet'); return; }
     let d;
     try { d = await jget('/api/trainer/sets'); }
-    catch (e) { trStatus('Could not load sets: ' + e); return; }
-    if (!d || d.success === false) { trStatus('Could not load sets' + (d && d.error ? ': ' + d.error : '')); return; }
+    catch (e) { trStatus(T('load_sets_failed', { error: e })); return; }
+    if (!d || d.success === false) { trStatus(d && d.error ? T('load_sets_failed', { error: d.error }) : T('load_sets_failed_plain')); return; }
     const sets = d.sets || [];
     if (!sets.length) {
-      sel.innerHTML = '<option value="">- no sets yet -</option>';
+      sel.innerHTML = `<option value="">${esc(T('no_sets'))}</option>`;
       currentSet = null; items = []; renderCounts(); renderGrid();
       return;
     }
@@ -56,7 +57,7 @@
     if (trPage >= trPageCount()) trPage = 0;
     const gs = $('tr_gallery_safe'); if (gs) gs.checked = gallerySafe;
     const lbl = $('tr_gsafe_label');
-    if (lbl) lbl.innerText = gallerySafe ? 'Gallery-safe (adds boxes only)' : 'Gallery-unsafe (isolated copy)';
+    if (lbl) lbl.innerText = gallerySafe ? T('gsafe_on') : T('gsafe_off');
     renderCounts(); renderGrid();
     loadLabelSummary();
     resumeJob();
@@ -68,12 +69,12 @@
     await jpost('/api/trainer/gallery_safe', { set: currentSet, gallery_safe: on });
     gallerySafe = on;
     const lbl = $('tr_gsafe_label');
-    if (lbl) lbl.innerText = on ? 'Gallery-safe (adds boxes only)' : 'Gallery-unsafe (isolated copy)';
+    if (lbl) lbl.innerText = on ? T('gsafe_on') : T('gsafe_off');
   }
 
   async function trDeleteSet() {
     if (!currentSet) return;
-    if (!confirm(`Delete "${currentSet}"? (removes the set only, not any images)`)) return;
+    if (!confirm(T('delete_set_confirm', { set: currentSet }))) return;
     await fetch('/api/trainer/set?set=' + enc(currentSet), { method: 'DELETE' });
     currentSet = null;
     await loadSets();
@@ -83,18 +84,19 @@
     const folder = $('tr_folder') ? $('tr_folder').value : '';
     const all = !!($('tr_all') && $('tr_all').checked);
     const n = parseInt($('tr_n').value, 10) || 0;
-    if (!all && n < 1) { alert('Set a count of 1 or more, or tick All.'); return; }
+    if (!all && n < 1) { alert(T('count_needed')); return; }
     const name = ($('tr_new_name') ? $('tr_new_name').value : '').trim();
-    trStatus('Building set...'); alStatus('Copying images into the new set...');
+    trStatus(T('building')); alStatus(T('copying'));
     const d = await jpost('/api/trainer/select', {
       strategy: $('tr_strategy').value, n: all ? 0 : n, all, folder, name,
       exclude_all_sets: $('tr_exclude_sets').checked,
       media: $('tr_media').value,
       gallery_safe: $('tr_build_gsafe') ? $('tr_build_gsafe').checked : false,
     });
-    if (!d.success) { trStatus('Error: ' + (d.error || '?')); alStatus('Error: ' + (d.error || '?')); return; }
-    trStatus(`${d.set}: ${d.count} images` + (d.folder ? ` from ${d.folder}` : ` (${d.strategy})`));
-    alStatus(`${d.set}: ${d.count} images copied. Now type what to find below.`);
+    if (!d.success) { trStatus(T('error', { error: d.error || '?' })); alStatus(T('error', { error: d.error || '?' })); return; }
+    trStatus(d.folder ? T('built_folder', { set: d.set, count: d.count, folder: d.folder })
+                      : T('built_strategy', { set: d.set, count: d.count, strategy: d.strategy }));
+    alStatus(T('built_next', { set: d.set, count: d.count }));
     if ($('tr_new_name')) $('tr_new_name').value = '';
     await loadSets(d.set);
     trLoadFolders();
@@ -110,7 +112,7 @@
     try { d = await jget('/api/trainer/folders?media=' + enc($('tr_media') ? $('tr_media').value : 'image')); }
     catch (e) { return; }
     if (!d || !d.success) return;
-    sel.innerHTML = '<option value="">Whole library</option>' + (d.folders || []).map(f => {
+    sel.innerHTML = `<option value="">${esc(T('whole_library'))}</option>` + (d.folders || []).map(f => {
       const depth = f.folder.split('/').length - 1;
       const v = esc(f.folder);
       return `<option value="${v}">${'\u00a0\u00a0'.repeat(depth)}${esc(f.folder.split('/').pop())} (${f.count})</option>`;
@@ -126,15 +128,15 @@
     all.disabled = !(folder && folder.value);
     n.disabled = all.checked;
     const nm = $('tr_new_name');
-    if (nm) nm.placeholder = (folder && folder.value) ? folder.value.split('/').pop() : 'auto (Set N)';
+    if (nm) nm.placeholder = (folder && folder.value) ? folder.value.split('/').pop() : T('auto_name');
   }
 
   async function trRenameSet() {
     if (!currentSet) return;
-    const name = (prompt('New name for this set:', currentSet) || '').trim();
+    const name = (prompt(T('rename_prompt'), currentSet) || '').trim();
     if (!name || name === currentSet) return;
     const d = await jpost('/api/trainer/rename', { set: currentSet, name });
-    if (!d.success) { alert(d.error || 'Rename failed'); return; }
+    if (!d.success) { alert(d.error || T('rename_failed')); return; }
     currentSet = d.set;
     await loadSets(d.set);
   }
@@ -152,11 +154,11 @@
   }
   function trAlPromptInput() {
     const lbl = $('tr_al_label'), p = $('tr_al_prompt');
-    if (lbl && p) lbl.placeholder = labelFromPrompt(p.value) || 'from prompt';
+    if (lbl && p) lbl.placeholder = labelFromPrompt(p.value) || T('from_prompt');
   }
 
   async function trAutoLabel() {
-    if (!currentSet) { alert('Create or pick a set first.'); return; }
+    if (!currentSet) { alert(T('pick_set_first')); return; }
     const prompt = ($('tr_al_prompt').value || '').trim();
     if (!prompt) { $('tr_al_prompt').focus(); return; }
     const d = await jpost('/api/trainer/autolabel', {
@@ -165,7 +167,7 @@
       mode: $('tr_al_mode').value,
       confirm: $('tr_al_confirm').checked,
     });
-    if (!d.success) { alStatus('Error: ' + (d.error || '?')); return; }
+    if (!d.success) { alStatus(T('error', { error: d.error || '?' })); return; }
     $('tr_al_prompt').value = ''; $('tr_al_label').value = ''; trAlPromptInput();
     watchJob(d.job);
   }
@@ -173,17 +175,17 @@
   async function trAutoLabelCancel() {
     if (!alJob) return;
     await jpost('/api/trainer/autolabel/cancel', { job: alJob.id });
-    alStatus('Stopping after the images already in flight...');
+    alStatus(T('stopping'));
   }
 
   function renderJob(j) {
     const pct = j.total ? Math.round(100 * j.done / j.total) : 0;
     const bar = $('tr_al_bar'); if (bar) bar.style.width = pct + '%';
-    let t = `"${j.label}": ${j.done}/${j.total} - ${j.boxes} boxes on ${j.boxed} images`;
-    if (j.none) t += `, ${j.none} with none`;
-    if (j.skipped) t += `, ${j.skipped} skipped`;
-    if (j.errors) t += `, ${j.errors} errors`;
-    if (!j.running) t = (j.cancel ? 'Stopped. ' : 'Done. ') + t;
+    let t = T('job', { label: j.label, done: j.done, total: j.total, boxes: j.boxes, boxed: j.boxed });
+    if (j.none) t += T('job_none', { n: j.none });
+    if (j.skipped) t += T('job_skipped', { n: j.skipped });
+    if (j.errors) t += T('job_errors', { n: j.errors });
+    if (!j.running) t = T(j.cancel ? 'job_stopped' : 'job_done', { text: t });
     alStatus(t);
     const el = $('tr_al_text');
     if (el && j.error_list && j.error_list.length) el.title = j.error_list.join('\n');
@@ -235,14 +237,14 @@
     try { d = await jget('/api/trainer/label_summary?set=' + enc(currentSet)); } catch (e) { return; }
     const labels = (d && d.labels) || [];
     if (dl) dl.innerHTML = labels.map(l => `<option value="${esc(l.label)}">`).join('');
-    if (!labels.length) { box.innerHTML = '<p class="text-xs text-gray-600">No boxes in this set yet.</p>'; return; }
+    if (!labels.length) { box.innerHTML = `<p class="text-xs text-gray-600">${esc(T('no_boxes_in_set'))}</p>`; return; }
     box.innerHTML = labels.map(l => `
       <div class="flex items-center gap-1 text-xs bg-gray-900 border border-gray-700 rounded px-2 py-1">
         <span class="flex-1 truncate text-gray-200" title="${esc(l.label)}">${esc(l.label)}</span>
-        <span class="text-gray-500 whitespace-nowrap" title="boxes / images">${l.boxes} / ${l.images} img</span>
-        ${l.unconfirmed ? `<button class="text-amber-300 hover:text-amber-200 px-1" title="Confirm all ${l.unconfirmed} unconfirmed boxes so they train" data-al-act="confirm" data-al-label="${esc(l.label)}">&#10003;${l.unconfirmed}</button>` : ''}
-        <button class="text-indigo-300 hover:text-indigo-200 px-1" title="Rename this label on every image in the set" data-al-act="rename" data-al-label="${esc(l.label)}">&#9998;</button>
-        <button class="text-red-400 hover:text-red-300 px-1" title="Delete this label's boxes from every image in the set" data-al-act="delete" data-al-label="${esc(l.label)}">&#10005;</button>
+        <span class="text-gray-500 whitespace-nowrap" title="${esc(T('boxes_images_tip'))}">${esc(T('label_count', { boxes: l.boxes, images: l.images }))}</span>
+        ${l.unconfirmed ? `<button class="text-amber-300 hover:text-amber-200 px-1" title="${esc(T('confirm_label_tip', { n: l.unconfirmed }))}" data-al-act="confirm" data-al-label="${esc(l.label)}">&#10003;${l.unconfirmed}</button>` : ''}
+        <button class="text-indigo-300 hover:text-indigo-200 px-1" title="${esc(T('rename_label_tip'))}" data-al-act="rename" data-al-label="${esc(l.label)}">&#9998;</button>
+        <button class="text-red-400 hover:text-red-300 px-1" title="${esc(T('delete_label_tip'))}" data-al-act="delete" data-al-label="${esc(l.label)}">&#10005;</button>
       </div>`).join('');
     box.querySelectorAll('[data-al-act]').forEach(b => b.onclick = () => labelEdit(b.dataset.alAct, b.dataset.alLabel));
   }
@@ -250,14 +252,14 @@
   async function labelEdit(action, label) {
     const body = { set: currentSet, label, action };
     if (action === 'rename') {
-      const to = (prompt(`Rename "${label}" to:`, label) || '').trim();
+      const to = (prompt(T('rename_label_prompt', { label }), label) || '').trim();
       if (!to || to === label) return;
       body.to = to;
     } else if (action === 'delete') {
-      if (!confirm(`Delete every "${label}" box in "${currentSet}"?`)) return;
+      if (!confirm(T('delete_label_confirm', { label, set: currentSet }))) return;
     }
     const d = await jpost('/api/trainer/label_edit', body);
-    if (!d.success) { alert(d.error || 'Failed'); return; }
+    if (!d.success) { alert(d.error || _t('errors.failed')); return; }
     await loadMembers(); loadClasses();
     if (window.currentFile && items.some(i => i.rel_path === window.currentFile) &&
         typeof selectFile === 'function') selectFile(window.currentFile);
@@ -265,7 +267,7 @@
 
   async function trClearSet() {
     if (!currentSet) return;
-    if (!confirm(`Empty "${currentSet}"? This only empties the set, not the gallery.`)) return;
+    if (!confirm(T('clear_confirm', { set: currentSet }))) return;
     await jpost('/api/trainer/clear', { set: currentSet });
     await loadSets(currentSet);
   }
@@ -293,10 +295,10 @@
   function renderGrid() {
     const grid = $('tr_grid');
     if (!grid) return;
-    $('tr_grid_title').innerText = currentSet ? `${currentSet} - ${items.length} images` : 'No set selected';
+    $('tr_grid_title').innerText = currentSet ? T('grid_title', { set: currentSet, n: items.length }) : T('no_set');
     if (!items.length) {
       grid.innerHTML = `<p class="text-gray-600 text-sm p-3">`
-        + (currentSet ? 'This set is empty.' : 'Build a set to get started.') + `</p>`;
+        + esc(currentSet ? T('set_empty') : T('get_started')) + `</p>`;
       curIdx = -1; updatePager();
       return;
     }
@@ -322,11 +324,11 @@
     const pages = trPageCount();
     if (pager) pager.classList.toggle('hidden', items.length <= trPageSize());
     const info = $('tr_page_info');
-    if (info) info.innerText = items.length ? `Page ${trPage + 1} / ${pages}` : '';
+    if (info) info.innerText = items.length ? T('page_info', { page: trPage + 1, pages }) : '';
     const showing = $('tr_showing');
     if (showing && items.length) {
       const start = trPage * trPageSize() + 1, end = Math.min((trPage + 1) * trPageSize(), items.length);
-      showing.innerText = `Showing ${start}-${end} of ${items.length}`;
+      showing.innerText = T('showing', { start, end, total: items.length });
     }
     const prev = $('tr_prev'), next = $('tr_next');
     if (prev) prev.disabled = trPage === 0;
@@ -465,19 +467,19 @@
   }
 
   async function trStartTraining() {
-    if (!currentSet) { alert('Select a set first.'); return; }
+    if (!currentSet) { alert(T('select_set_first')); return; }
     const labelled = items.filter(i => i.with_data).length;
-    if (!labelled) { alert('No images in this set have boxes in the selected class(es) yet. Click a tile and draw boxes in the editor.'); return; }
-    if (!confirm(`Train on ${labelled} labelled image(s) from "${currentSet}"?`)) return;
+    if (!labelled) { alert(T('no_labelled')); return; }
+    if (!confirm(T('train_confirm', { n: labelled, set: currentSet }))) return;
     const classes = selectedClasses();
     const d = await jpost('/api/train', {
       set: currentSet, backend: trBackend(),
       base_model: $('tr_base_model').value, cfg: collectCfg(),
       classes,
     });
-    if (!d.success) { trStatus('Train failed: ' + (d.error || '?')); return; }
-    trStatus(`Training started: ${d.run || ''} (${d.train} train / ${d.val} val` +
-      (d.dup_skipped ? `, ${d.dup_skipped} duplicate box(es) skipped` : '') + ')');
+    if (!d.success) { trStatus(T('train_failed', { error: d.error || '?' })); return; }
+    trStatus(T('train_started', { run: d.run || '', train: d.train, val: d.val,
+      dups: d.dup_skipped ? T('dups_skipped', { n: d.dup_skipped }) : '' }));
     trLoadRuns(d.run);
     startLogPoll();
   }
@@ -493,7 +495,7 @@
     let labels = [];
     try { const d = await jget('/api/box_labels'); if (d.success) labels = d.labels || []; }
     catch (e) { /* leave empty */ }
-    if (!labels.length) { box.innerHTML = '<span class="text-xs text-gray-600">No labels yet.</span>'; return; }
+    if (!labels.length) { box.innerHTML = `<span class="text-xs text-gray-600">${esc(T('no_labels'))}</span>`; return; }
     const prev = new Set(selectedClasses());
     box.innerHTML = labels.map(l =>
       `<label class="trck"><input type="checkbox" class="tr-cls accent-indigo-500" value="${l.replace(/"/g, '&quot;')}"
@@ -525,7 +527,7 @@
     shifted: '#f59e0b', dropped: '#ef4444', added: '#a855f7',
     dup_gt: '#38bdf8', dup_pred: '#e879f9',
   };
-  const VERDICT_LABEL = { dup_gt: 'your dup', dup_pred: 'model dup' };
+  const VERDICT_LABEL = k => (k in VERDICT_COLOR ? T('verdict.' + k) : k);
 
   // -- runs (progression) ------------------------------------------------------
   /** @brief Each Train makes set_<set>_train_<n>; nothing is overwritten. The dropdown
@@ -539,18 +541,18 @@
     const runs = (d && d.runs) || [];
     const prev = prefer || sel.value;
     sel.innerHTML = runs.length
-      ? runs.slice().reverse().map(r => `<option value="${r.run}">${r.run}${r.exists ? '' : ' (training...)'}</option>`).join('')
-      : '<option value="">- no runs yet -</option>';
+      ? runs.slice().reverse().map(r => `<option value="${r.run}">${r.exists ? r.run : esc(T('run_training', { run: r.run }))}</option>`).join('')
+      : `<option value="">${esc(T('no_runs'))}</option>`;
     if (runs.some(r => r.run === prev)) sel.value = prev;
     if (!tbl) return;
     if (!runs.length) { tbl.innerHTML = ''; return; }
     const when = t => t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
     tbl.innerHTML = `<table class="w-full text-[11px]"><thead class="text-gray-500"><tr>
-        <th class="text-left">Run</th><th>Trained</th><th>Imgs</th><th>F1</th><th>P</th><th>R</th><th>IoU</th><th title="added / wrong class / model dup / your dup">+ / != / dup</th></tr></thead><tbody>` +
+        <th class="text-left">${esc(T('col_run'))}</th><th>${esc(T('col_trained'))}</th><th>${esc(T('col_imgs'))}</th><th>F1</th><th>P</th><th>R</th><th>IoU</th><th title="${esc(T('col_counts_tip'))}">+ / != / dup</th></tr></thead><tbody>` +
       runs.slice().reverse().map(r => {
         const v = (r.validation || {}).summary || {}, c = v.counts || {}, info = r.info || {};
         return `<tr class="text-center ${r.run === sel.value ? 'text-amber-300' : 'text-gray-300'}">
-          <td class="text-left truncate" title="${r.run}">${r.n ? '#' + r.n : 'legacy'}</td>
+          <td class="text-left truncate" title="${r.run}">${r.n ? '#' + r.n : esc(T('legacy'))}</td>
           <td>${when(info.created)}</td><td>${info.train ?? '-'}</td>
           <td>${fmt(v.f1)}</td><td>${fmt(v.precision)}</td><td>${fmt(v.recall)}</td><td>${fmt(v.mean_iou)}</td>
           <td>${v.counts ? `${c.added || 0} / ${v.added_wrong_class || 0} / ${c.dup_pred || 0} / ${c.dup_gt || 0}` : '-'}</td></tr>`;
@@ -558,7 +560,7 @@
   }
 
   async function trValidate() {
-    if (!currentSet) { alert('Select a set first.'); return; }
+    if (!currentSet) { alert(T('select_set_first')); return; }
     const body = {
       set: currentSet,
       source: $('tr_val_source').value,
@@ -569,10 +571,10 @@
       run: $('tr_val_run') ? $('tr_val_run').value : '',
       store_debug: !!($('tr_val_debug') && $('tr_val_debug').checked),
     };
-    $('tr_val_summary').innerHTML = '<span class="text-gray-400">Running the model over the set...</span>';
+    $('tr_val_summary').innerHTML = `<span class="text-gray-400">${esc(T('running_model'))}</span>`;
     $('tr_val_list').innerHTML = '';
     const d = await jpost('/api/trainer/validate', body);
-    if (!d.success) { $('tr_val_summary').innerHTML = `<span class="text-red-400">${d.error || 'validation failed'}</span>`; return; }
+    if (!d.success) { $('tr_val_summary').innerHTML = `<span class="text-red-400">${d.error || esc(T('validation_failed'))}</span>`; return; }
     if (body.source === 'new' && (d.added_new || []).length) await loadMembers();
 
     const s = d.summary, c = s.counts;
@@ -582,18 +584,18 @@
     if (!scored) {
       // New-only run: predictions were stored for review, nothing was scored.
       $('tr_val_summary').innerHTML =
-        `<div class="text-gray-300">Proposed boxes on ${(d.added_new || []).length} new image(s) - review and Accept below.</div>` +
+        `<div class="text-gray-300">${esc(T('proposed', { n: (d.added_new || []).length }))}</div>` +
         `<div class="text-gray-400 mt-0.5">` + chip('added', c.added) + `</div>`;
     } else {
     $('tr_val_summary').innerHTML =
       `<div class="text-gray-500">${d.run || ''}</div>` +
-      `<div>Accuracy: <b class="${below ? 'text-red-400' : 'text-green-400'}">F1 ${fmt(s.f1)}</b>` +
-      ` | mean IoU ${fmt(s.mean_iou)} | P ${fmt(s.precision)} / R ${fmt(s.recall)}</div>` +
+      `<div>${esc(T('accuracy'))} <b class="${below ? 'text-red-400' : 'text-green-400'}">F1 ${fmt(s.f1)}</b>` +
+      ` | ${esc(T('mean_iou'))} ${fmt(s.mean_iou)} | P ${fmt(s.precision)} / R ${fmt(s.recall)}</div>` +
       `<div class="text-gray-400 mt-0.5">` +
       chip('correct', c.correct) + chip('tightened', c.tightened) + chip('loosened', c.loosened) +
       chip('shifted', c.shifted) + chip('dropped', c.dropped) + chip('added', c.added) +
       chip('dup_pred', c.dup_pred) + chip('dup_gt', c.dup_gt) +
-      (s.added_wrong_class ? `<span class="tr-chip" style="background:#ec489922;color:#ec4899">wrong class ${s.added_wrong_class}</span>` : '') +
+      (s.added_wrong_class ? `<span class="tr-chip" style="background:#ec489922;color:#ec4899">${esc(T('wrong_class', { n: s.added_wrong_class }))}</span>` : '') +
       `</div>`;
     }
 
@@ -604,21 +606,21 @@
       const wc = (im.boxes || []).filter(b => b.confused_with).length;
       const tags = ['dropped', 'added', 'dup_pred', 'dup_gt', 'tightened', 'loosened', 'shifted']
         .filter(k => cc[k]).map(k => chip(k, cc[k])).join('') +
-        (wc ? `<span class="tr-chip" style="background:#ec489922;color:#ec4899">wrong class ${wc}</span>` : '');
+        (wc ? `<span class="tr-chip" style="background:#ec489922;color:#ec4899">${esc(T('wrong_class', { n: wc }))}</span>` : '');
       return `<div class="tr-vrow" id="tr_vrow_${i}" onclick="trPickByPath(${_jsArg(im.rel_path)})">
         <img class="tr-vthumb" src="${im.thumb}" loading="lazy">
         <div class="flex-1 min-w-0">
           <div class="truncate text-gray-300">${im.is_new ? '🆕 ' : ''}${im.rel_path}</div>
-          <div>IoU ${fmt(im.mean_iou)} ${tags || '<span class=\"text-green-400 tr-chip\">clean</span>'}</div>
+          <div>IoU ${fmt(im.mean_iou)} ${tags || `<span class="text-green-400 tr-chip">${esc(T('clean'))}</span>`}</div>
         </div>
         ${im.is_new ? '' : `<button class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded"
           onclick="event.stopPropagation();trSnap(${_jsArg(im.rel_path)})"
-          title="Keep your boxes, but move each to the model's box where they overlap >= Snap IoU, and drop your duplicate boxes. Model-only boxes are not added.">Snap</button>`}
+          title="${esc(T('snap_tip'))}">${esc(T('snap'))}</button>`}
         <button class="text-xs bg-green-700 hover:bg-green-600 px-2 py-1 rounded"
           onclick="event.stopPropagation();trAccept(${_jsArg(im.rel_path)})"
-          title="Write the model's predicted boxes as this image's new label">Accept</button>
+          title="${esc(T('accept_tip'))}">${esc(T('accept'))}</button>
       </div>`;
-    }).join('') || '<p class="text-gray-500 text-xs">No images validated.</p>';
+    }).join('') || `<p class="text-gray-500 text-xs">${esc(T('no_validated'))}</p>`;
     trRedraw();
     trLoadRuns(d.run);
 
@@ -627,17 +629,17 @@
     const accEl = $('tr_acc');
     if (accEl && scored) accEl.innerHTML = ` | <span class="${below ? 'text-red-400' : 'text-green-400'}">F1 ${fmt(s.f1)}</span>`;
     if (!scored) {
-      trStatus(`Stored proposals for ${(d.added_new || []).length} new image(s) - review and Accept, then they become labelled training data.`);
+      trStatus(T('stored_proposals', { n: (d.added_new || []).length }));
     } else {
       trStatus(below
-        ? `F1 ${fmt(s.f1)} is below your bound ${fmt(bound)} - review, accept fixes, then retrain.`
-        : `F1 ${fmt(s.f1)} meets your bound ${fmt(bound)}.`);
+        ? T('below_bound', { f1: fmt(s.f1), bound: fmt(bound) })
+        : T('meets_bound', { f1: fmt(s.f1), bound: fmt(bound) }));
     }
   }
 
   function chip(kind, n) {
     if (!n) return '';
-    return `<span class="tr-chip" style="background:${VERDICT_COLOR[kind]}22;color:${VERDICT_COLOR[kind]}">${VERDICT_LABEL[kind] || kind} ${n}</span> `;
+    return `<span class="tr-chip" style="background:${VERDICT_COLOR[kind]}22;color:${VERDICT_COLOR[kind]}">${esc(VERDICT_LABEL(kind))} ${n}</span> `;
   }
   function fmt(x) { return x == null ? '-' : Number(x).toFixed(2); }
 
@@ -668,13 +670,13 @@
       c.fillStyle = '#000'; c.fillText(label, x + 3 / s, ly + lh - 3 / s);
     };
     im.boxes.forEach(b => {
-      if (b.verdict === 'dropped') { rect(b.gt, VERDICT_COLOR.dropped, [], 4, `MISSED ${b.class_name}`); return; }
-      if (b.verdict === 'dup_gt') { rect(b.gt, VERDICT_COLOR.dup_gt, [3, 3], 3, `YOUR DUP ${b.class_name}`); return; }
+      if (b.verdict === 'dropped') { rect(b.gt, VERDICT_COLOR.dropped, [], 4, T('overlay_missed', { cls: b.class_name })); return; }
+      if (b.verdict === 'dup_gt') { rect(b.gt, VERDICT_COLOR.dup_gt, [3, 3], 3, T('overlay_your_dup', { cls: b.class_name })); return; }
       if (!b.pred) return;
       const conf = b.pred.conf != null ? ` ${Number(b.pred.conf).toFixed(2)}` : '';
       let col = VERDICT_COLOR[b.verdict] || '#fff', label;
       if (b.verdict === 'dup_pred') {
-        label = `DUP ${b.class_name}${conf}`;
+        label = T('overlay_dup', { cls: b.class_name, conf });
       } else if (b.verdict === 'added' && b.confused_with) {
         col = '#ec4899'; label = `${b.class_name}${conf} != ${b.confused_with}`;
       } else if (b.verdict === 'added') {
@@ -712,12 +714,12 @@
     });
     const d = await jpost('/api/trainer/apply_prediction',
       { filename: rel, regions, classes: selectedClasses() });
-    if (!d.success) { alert('Accept failed: ' + (d.error || '?')); return; }
+    if (!d.success) { alert(T('accept_failed', { error: d.error || '?' })); return; }
     const it = items.find(x => x.rel_path === rel);
     if (it) it.with_data = regions.some(r => (r.class_name || '').trim());
     // Reload so the tile colour (blue/yellow) reflects the written boxes.
     loadMembers();
-    markRowDone(rel, 'Accepted');
+    markRowDone(rel, T('accepted'));
   }
 
   function markRowDone(rel, text) {
@@ -753,22 +755,22 @@
     const im = vres[rel];
     if (!im || im.is_new) return false;
     const regions = snappedRegions(im, snapThr());
-    if (!regions) { if (!quiet) markRowDone(rel, 'No change'); return false; }
+    if (!regions) { if (!quiet) markRowDone(rel, T('no_change')); return false; }
     const d = await jpost('/api/trainer/apply_prediction',
       { filename: rel, regions, classes: selectedClasses() });
-    if (!d.success) { if (!quiet) alert('Snap failed: ' + (d.error || '?')); return false; }
-    markRowDone(rel, 'Snapped');
+    if (!d.success) { if (!quiet) alert(T('snap_failed', { error: d.error || '?' })); return false; }
+    markRowDone(rel, T('snapped'));
     if (!quiet) loadMembers();
     return true;
   }
 
   async function trSnapAll() {
     const rels = Object.keys(vres).filter(r => !vres[r].is_new && snappedRegions(vres[r], snapThr()));
-    if (!rels.length) { alert('Nothing to snap at this IoU.'); return; }
-    if (!confirm(`Snap boxes on ${rels.length} image(s) to the model (IoU >= ${snapThr()}) and remove your duplicate boxes?`)) return;
+    if (!rels.length) { alert(T('nothing_to_snap')); return; }
+    if (!confirm(T('snap_all_confirm', { n: rels.length, iou: snapThr() }))) return;
     let n = 0;
-    for (const r of rels) { if (await trSnap(r, true)) n++; trStatus(`Snapped ${n} / ${rels.length}...`); }
-    trStatus(`Snapped ${n} image(s). Retrain to make a new run, then validate it to compare.`);
+    for (const r of rels) { if (await trSnap(r, true)) n++; trStatus(T('snap_progress', { n, total: rels.length })); }
+    trStatus(T('snap_done', { n }));
     loadMembers();
   }
 
@@ -890,8 +892,8 @@
   async function refreshPresets() {
     let d;
     try { d = await jget('/api/trainer/presets'); }
-    catch (e) { trStatus('Could not load presets: ' + e); return false; }
-    if (!d || !d.success) { trStatus('Could not load presets' + (d && d.error ? ': ' + d.error : '')); return false; }
+    catch (e) { trStatus(T('load_presets_failed', { error: e })); return false; }
+    if (!d || !d.success) { trStatus(d && d.error ? T('load_presets_failed', { error: d.error }) : T('load_presets_failed_plain')); return false; }
     _presets = {};
     _presetOrder = [];
     (d.presets || []).forEach(p => { _presets[p.name] = p.settings || {}; _presetOrder.push(p.name); });
@@ -912,7 +914,7 @@
     if (!name || !(name in _presets)) return;
     applyPreset(_presets[name]);
     try { localStorage.setItem(PRESET_SEL_KEY, name); } catch (e) { /* ignore */ }
-    trStatus(`Loaded preset "${name}".`);
+    trStatus(T('preset_loaded', { name }));
   }
 
   /** @brief Reload = re-apply the selected preset, discarding any unsaved field edits. */
@@ -920,46 +922,46 @@
     const name = currentPresetName();
     if (!name || !(name in _presets)) return;
     applyPreset(_presets[name]);
-    trStatus(`Reloaded preset "${name}".`);
+    trStatus(T('preset_reloaded', { name }));
   }
 
   /** @brief Overwrite = save the current field values back into the selected preset. */
   async function trPresetOverwrite() {
     const name = currentPresetName();
     if (!name) return;
-    if (!confirm(`Overwrite preset "${name}" with the current settings?`)) return;
+    if (!confirm(T('preset_overwrite_confirm', { name }))) return;
     const settings = snapshotSettings();
     const d = await jpost('/api/trainer/presets', { name, settings });
-    if (!d || !d.success) { trStatus('Save failed: ' + ((d && d.error) || '?')); return; }
+    if (!d || !d.success) { trStatus(T('save_failed', { error: (d && d.error) || '?' })); return; }
     _presets[name] = settings;
-    trStatus(`Saved current settings into "${name}".`);
+    trStatus(T('preset_saved', { name }));
   }
 
   /** @brief New = capture current settings under a new name. */
   async function trPresetNew() {
-    const name = (prompt('Name for the new preset:') || '').trim();
+    const name = (prompt(T('preset_new_prompt')) || '').trim();
     if (!name) return;
-    if ((name in _presets) && !confirm(`"${name}" already exists. Replace it?`)) return;
+    if ((name in _presets) && !confirm(T('preset_exists_confirm', { name }))) return;
     const settings = snapshotSettings();
     const d = await jpost('/api/trainer/presets', { name, settings });
-    if (!d || !d.success) { trStatus('Save failed: ' + ((d && d.error) || '?')); return; }
+    if (!d || !d.success) { trStatus(T('save_failed', { error: (d && d.error) || '?' })); return; }
     await refreshPresets();
     renderPresetSelect(name);
     try { localStorage.setItem(PRESET_SEL_KEY, name); } catch (e) { /* ignore */ }
-    trStatus(`Created preset "${name}".`);
+    trStatus(T('preset_created', { name }));
   }
 
   async function trPresetDelete() {
     const name = currentPresetName();
     if (!name) return;
-    if (_presetOrder.length <= 1) { alert('Keep at least one preset.'); return; }
-    if (!confirm(`Delete preset "${name}"?`)) return;
+    if (_presetOrder.length <= 1) { alert(T('preset_keep_one')); return; }
+    if (!confirm(T('preset_delete_confirm', { name }))) return;
     const d = await fetch('/api/trainer/presets?name=' + enc(name), { method: 'DELETE' }).then(r => r.json());
-    if (!d || !d.success) { trStatus('Delete failed: ' + ((d && d.error) || '?')); return; }
+    if (!d || !d.success) { trStatus(T('delete_failed', { error: (d && d.error) || '?' })); return; }
     await refreshPresets();
     const next = renderPresetSelect();
     if (next && _presets[next]) applyPreset(_presets[next]);
-    trStatus(`Deleted preset "${name}".`);
+    trStatus(T('preset_deleted', { name }));
   }
 
   // -- init (called by setPane whenever the pane opens) ------------------------
@@ -1034,7 +1036,7 @@
   function init() {
     if (window.registerLeftTab) registerLeftTab({ id: "trainer", onShow: trInit });   // the tabs themselves: module.py
     if (window.registerControlButton) {
-      registerControlButton("ai_tooling_links", {label: "Trainer", onclick: "setPane('trainer')",
+      registerControlButton("ai_tooling_links", {label: _t("trainer.ui.tab"), onclick: "setPane('trainer')",
         feature: "tab.trainer", variant: "neutral"});
     }
   }

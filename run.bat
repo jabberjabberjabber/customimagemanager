@@ -16,6 +16,10 @@ if not exist %PYEXE% (
 rem cjxl, ffmpeg, tailwindcss and friends that install.bat put in tools\
 set "PATH=%~dp0tools;%PATH%"
 
+rem mkvtoolnix (winget installs it under Program Files, not on PATH): separate video streams
+if exist "%ProgramFiles%\MKVToolNix\mkvmerge.exe" set "PATH=%ProgramFiles%\MKVToolNix;%PATH%"
+if exist "%LOCALAPPDATA%\Programs\MKVToolNix\mkvmerge.exe" set "PATH=%LOCALAPPDATA%\Programs\MKVToolNix;%PATH%"
+
 set AUTO=1
 set ARGS=
 for %%a in (%*) do (

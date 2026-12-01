@@ -38,20 +38,21 @@ let _musicStatus = null;
 let _musicPlaylist = null;    // the open playlist (Playlists view): {id, name, songs}
 
 const MUSIC_PER_PAGE = 200;
+const _musT = (k, p) => _t('music.ui.' + k, p);
 
 // sort keys per view: [value, label]; the first is the view's default
 const MUSIC_SORTS = {
-  albums:   [['artist', 'Artist'], ['album', 'Album'], ['year', 'Year'], ['added', 'Recently added'],
-             ['tracks', 'Track count'], ['duration', 'Length'], ['genre', 'Genre']],
-  artists:  [['artist', 'Name'], ['tracks', 'Track count'], ['albums', 'Album count'],
-             ['added', 'Recently added'], ['duration', 'Length']],
-  songs:    [['default', 'Artist / album'], ['title', 'Title'], ['album', 'Album'], ['year', 'Year'],
-             ['genre', 'Genre'], ['duration', 'Length'], ['added', 'Recently added'],
-             ['bitrate', 'Bitrate'], ['size', 'Size'], ['path', 'Path']],
-  genres:   [['genre', 'Name'], ['tracks', 'Track count'], ['albums', 'Album count'],
-             ['added', 'Recently added']],
-  clusters: [['size', 'Size'], ['label', 'Name']],
-  playlists: [['name', 'Name']],
+  albums:   [['artist', _musT('sort.artist')], ['album', _musT('sort.album')], ['year', _musT('sort.year')], ['added', _musT('sort.added')],
+             ['tracks', _musT('sort.tracks')], ['duration', _musT('sort.length')], ['genre', _musT('sort.genre')]],
+  artists:  [['artist', _musT('sort.name')], ['tracks', _musT('sort.tracks')], ['albums', _musT('sort.albums')],
+             ['added', _musT('sort.added')], ['duration', _musT('sort.length')]],
+  songs:    [['default', _musT('sort.artist_album')], ['title', _musT('sort.title')], ['album', _musT('sort.album')], ['year', _musT('sort.year')],
+             ['genre', _musT('sort.genre')], ['duration', _musT('sort.length')], ['added', _musT('sort.added')],
+             ['bitrate', _musT('sort.bitrate')], ['size', _musT('sort.size')], ['path', _musT('sort.path')]],
+  genres:   [['genre', _musT('sort.name')], ['tracks', _musT('sort.tracks')], ['albums', _musT('sort.albums')],
+             ['added', _musT('sort.added')]],
+  clusters: [['size', _musT('sort.size')], ['label', _musT('sort.name')]],
+  playlists: [['name', _musT('sort.name')]],
 };
 const _musicSortState = {};   // view -> {key, desc}
 (function () {
@@ -141,7 +142,7 @@ function _musicQs(extra) {
 async function _musicPost(url, body) {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify(body || {}) })
-    .then(r => r.json()).catch(() => ({ success: false, error: 'network error' }));
+    .then(r => r.json()).catch(() => ({ success: false, error: _t('errors.network_error') }));
 }
 
 /* ==========================================================================
@@ -154,21 +155,21 @@ async function musicRefreshStatus() {
     if (!d.success) return;
     _musicStatus = d;
     const s = d.state;
-    let txt = `${d.tracks} tracks | ${d.artists} artists | ${d.albums} albums` +
+    let txt = _musT('status.counts', { tracks: d.tracks, artists: d.artists, albums: d.albums }) +
               (d.hours ? ` | ${d.hours} h` : '');
-    if (s.indexing) txt = `Scanning... ${s.indexed}/${s.total}`;
-    else if (s.embedding) txt = `Embedding... ${s.emb_done}/${s.emb_total}`;
-    else if (s.clustering) txt = 'Clustering...';
+    if (s.indexing) txt = _musT('status.scanning', { done: s.indexed, total: s.total });
+    else if (s.embedding) txt = _musT('status.embedding', { done: s.emb_done, total: s.emb_total });
+    else if (s.clustering) txt = _musT('status.clustering');
     const st = _mq('music_stat');
     if (st) {
       st.textContent = txt;
-      st.title = `${d.embedded} embedded | ${d.clusters} clusters | ` +
-                 (d.space ? `${d.space}${d.text_search ? ' (sem: search on)' : ''}` : 'no audio model');
+      st.title = _musT('status.title', { embedded: d.embedded, clusters: d.clusters }) +
+                 (d.space ? `${d.space}${d.text_search ? _musT('status.sem_on') : ''}` : _musT('status.no_model'));
     }
     const inp = _mq('music_search');
     if (inp) inp.placeholder = d.text_search
-      ? 'Search title / artist / album / tag...  or sem:christmas -metal'
-      : 'Search title / artist / album / genre / tag...';
+      ? _musT('search_sem_placeholder')
+      : _musT('search_placeholder');
     if (s.indexing || s.embedding || s.clustering) {
       setTimeout(musicRefreshStatus, 1500);
       if (musicActive() && !musicListLabel && s.indexing) musicReload(true);
@@ -178,20 +179,20 @@ async function musicRefreshStatus() {
 
 async function musicReindex() {
   await _musicPost('/api/music/reindex');
-  showToastM('Reindexing music...'); musicRefreshStatus();
+  showToastM(_musT('toast.reindexing')); musicRefreshStatus();
 }
 async function musicEmbed() {
   const d = await _musicPost('/api/music/embed');
-  if (!d.success) { showToastM(d.error || 'Embed failed.'); return; }
-  showToastM('Generating audio embeddings (runs in background)...'); musicRefreshStatus();
+  if (!d.success) { showToastM(d.error || _musT('toast.embed_failed')); return; }
+  showToastM(_musT('toast.embedding')); musicRefreshStatus();
 }
 async function musicCluster() {
-  showToastM('Clustering...');
+  showToastM(_musT('status.clustering'));
   const d = await _musicPost('/api/music/cluster');
   if (d.success) {
-    showToastM(`Built ${d.k} clusters.`); musicRefreshStatus();
+    showToastM(_musT('toast.built_clusters', { k: d.k })); musicRefreshStatus();
     if (musicCurrentView === 'clusters') musicReload();
-  } else showToastM(d.error || 'Cluster failed.');
+  } else showToastM(d.error || _musT('toast.cluster_failed'));
 }
 
 /* ==========================================================================
@@ -210,14 +211,14 @@ function _syncSortUi() {
   const opts = MUSIC_SORTS[musicCurrentView] || [];
   const st = _musicSortState[musicCurrentView] || { key: '', desc: false };
   if (sel) {
-    sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') +
-      (musicCurrentView === 'songs' ? '<option value="track">Track number</option>' : '');
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${escHtml(l)}</option>`).join('') +
+      (musicCurrentView === 'songs' ? `<option value="track">${escHtml(_musT('sort.track_number'))}</option>` : '');
     sel.value = st.key;
     sel.disabled = !!musicListLabel;
   }
   if (dir) {
     dir.innerHTML = st.desc ? '&#8595;' : '&#8593;';
-    dir.title = st.desc ? 'Descending' : 'Ascending';
+    dir.title = st.desc ? _musT('sort.descending') : _musT('sort.ascending');
     dir.disabled = !!musicListLabel;
   }
 }
@@ -287,46 +288,46 @@ function musicReload(quiet) {
 function refreshCurrentView() { musicReload(true); }
 
 function _loading(el, quiet) {
-  if (!quiet && el) el.innerHTML = '<div class="text-gray-500 text-sm p-1">Loading...</div>';
+  if (!quiet && el) el.innerHTML = `<div class="text-gray-500 text-sm p-1">${escHtml(_t('common.loading'))}</div>`;
 }
 function _pager(show) {
   const pager = _mq('music_pager'); if (!pager) return;
   const pages = Math.ceil(musicTotal / MUSIC_PER_PAGE);
   pager.classList.toggle('hidden', !show || pages <= 1);
   const lbl = _mq('music_page_label');
-  if (lbl) lbl.textContent = `Page ${musicPageNum + 1} / ${Math.max(1, pages)} | ${musicTotal} tracks`;
+  if (lbl) lbl.textContent = _musT('page_label', { page: musicPageNum + 1, pages: Math.max(1, pages), total: musicTotal });
 }
 
 function emptyMsg() {
   const anyFilter = musicCtx.artist || musicCtx.album || musicCtx.genre || musicCtx.cluster !== '' ||
                     (_mq('music_search')?.value || '').trim();
   if (anyFilter)
-    return '<div class="text-gray-500 text-sm p-1">Nothing matches. ' +
-           '<button onclick="musicClearAll()" class="text-blue-400 hover:underline">Clear filters</button></div>';
-  return `<div class="text-gray-500 text-sm p-1 leading-relaxed">No music yet.<br><span class="text-gray-600">
-    Put audio files under the media folder and press <b>Reindex</b>.</span></div>`;
+    return `<div class="text-gray-500 text-sm p-1">${escHtml(_musT('empty.no_match'))} ` +
+           `<button onclick="musicClearAll()" class="text-blue-400 hover:underline">${escHtml(_musT('empty.clear_filters'))}</button></div>`;
+  return `<div class="text-gray-500 text-sm p-1 leading-relaxed">${escHtml(_musT('empty.no_music'))}<br><span class="text-gray-600">
+    ${_musT('empty.no_music_hint')}</span></div>`;
 }
 
 // -- filters (chips) -----------------------------------------------------------
-const _CTX_LABEL = { artist: 'Artist', album: 'Album', genre: 'Genre', cluster: 'Cluster' };
+const _CTX_LABEL = { artist: _musT('sort.artist'), album: _musT('sort.album'), genre: _musT('sort.genre'), cluster: _musT('ctx_cluster') };
 let _clusterNames = {};
-function _clusterName(c) { return _clusterNames[c] || ('Cluster ' + c); }
+function _clusterName(c) { return _clusterNames[c] || _musT('cluster_n', { n: c }); }
 
 function _renderCrumbs() {
   const el = _mq('music_crumbs'); if (!el) return;
   const chips = [];
   if (musicListLabel)
     chips.push(`<span class="px-2 py-0.5 rounded-full bg-indigo-800 text-indigo-100 flex items-center gap-1">
-      ${escHtml(musicListLabel)}<button onclick="musicEndSpecial()" title="Back to browsing" class="hover:text-white">✕</button></span>`);
+      ${escHtml(musicListLabel)}<button onclick="musicEndSpecial()" title="${escAttr(_musT('back_to_browsing'))}" class="hover:text-white">✕</button></span>`);
   for (const k of ['artist', 'album', 'genre', 'cluster']) {
     const v = musicCtx[k];
     if (v === '' || v == null) continue;
     chips.push(`<span class="px-2 py-0.5 rounded-full bg-gray-700 text-gray-200 flex items-center gap-1">
-      <span class="text-gray-400">${_CTX_LABEL[k]}:</span> ${escHtml(k === 'cluster' ? _clusterName(v) : v)}
-      <button onclick="musicClearCtx('${k}')" title="Remove this filter" class="text-gray-400 hover:text-white">✕</button></span>`);
+      <span class="text-gray-400">${escHtml(_CTX_LABEL[k])}:</span> ${escHtml(k === 'cluster' ? _clusterName(v) : v)}
+      <button onclick="musicClearCtx('${k}')" title="${escAttr(_musT('remove_filter'))}" class="text-gray-400 hover:text-white">✕</button></span>`);
   }
   const n = chips.length;
-  if (n > 1) chips.push('<button onclick="musicClearAll()" class="text-blue-400 hover:underline ml-1">clear all</button>');
+  if (n > 1) chips.push(`<button onclick="musicClearAll()" class="text-blue-400 hover:underline ml-1">${escHtml(_musT('clear_all'))}</button>`);
   el.classList.toggle('hidden', !n);
   el.classList.toggle('flex', !!n);
   el.innerHTML = chips.join('');
@@ -375,11 +376,11 @@ function drillCluster(cluster) { musicFilterBy('cluster', String(cluster)); }
 async function loadAlbums(quiet) {
   const el = _mq('music_list'); _loading(el, quiet);
   const d = await fetch('/api/music/albums?' + _musicQs()).then(r => r.json()).catch(() => null);
-  if (!d || !d.success) { el.innerHTML = '<div class="text-red-400 p-1">Failed.</div>'; return; }
+  if (!d || !d.success) { el.innerHTML = `<div class="text-red-400 p-1">${escHtml(_t('errors.failed'))}</div>`; return; }
   _pager(false);
   if (!d.albums.length) { el.innerHTML = emptyMsg(); return; }
   const tracks = d.albums.reduce((a, b) => a + b.tracks, 0);
-  el.innerHTML = `<div class="text-[10px] text-gray-500 mb-2">${d.albums.length} albums | ${tracks} tracks</div>
+  el.innerHTML = `<div class="text-[10px] text-gray-500 mb-2">${escHtml(_musT('albums_tracks', { albums: d.albums.length, tracks }))}</div>
     <div class="grid gap-3" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">
     ${d.albums.map(a => `
       <div class="cursor-pointer group" title="${escAttr(a.album)} - ${escAttr(a.artist)}"
@@ -388,20 +389,20 @@ async function loadAlbums(quiet) {
                     group-hover:border-blue-500 transition">
           ${musicCoverBox(a.cover_rel, a.album + a.artist, '💿')}
           <button onclick="event.stopPropagation();musicPlayAlbum(${jsArg(a.album)},${jsArg(a.artist)})"
-            title="Play album"
+            title="${escAttr(_musT('play_album'))}"
             class="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-500 text-sm shadow
                    opacity-0 group-hover:opacity-100 transition">▶</button>
         </div>
         <div class="mt-1 text-[11px] text-gray-200 truncate">${escHtml(a.album)}</div>
         <div class="text-[10px] text-gray-500 truncate">${escHtml(a.artist)}</div>
-        <div class="text-[9px] text-gray-600 truncate">${a.year ? escHtml(a.year) + ' | ' : ''}${a.tracks} tracks | ${fmtLong(a.duration)}</div>
+        <div class="text-[9px] text-gray-600 truncate">${a.year ? escHtml(a.year) + ' | ' : ''}${escHtml(_musT('n_tracks', { n: a.tracks }))} | ${fmtLong(a.duration)}</div>
       </div>`).join('')}
     </div>`;
 }
 async function musicPlayAlbum(album, artist) {
   const p = new URLSearchParams({ album, artist, sort: 'track', per: 2000 });
   const d = await fetch('/api/music/songs?' + p).then(r => r.json()).catch(() => null);
-  if (!d || !d.success || !d.songs.length) { showToastM('Nothing to play.'); return; }
+  if (!d || !d.success || !d.songs.length) { showToastM(_musT('nothing_to_play')); return; }
   musicPlay(d.songs, 0, `${album} - ${artist}`);
 }
 
@@ -409,8 +410,8 @@ async function musicPlayAlbum(album, artist) {
 function _groupRows(items, kind) {
   return items.map(a => {
     const sub = kind === 'genre'
-      ? `${a.artists} artists | ${a.albums} albums | ${a.tracks} tracks`
-      : `${a.albums} albums | ${a.tracks} tracks | ${fmtLong(a.duration)}`;
+      ? _musT('genre_sub', { artists: a.artists, albums: a.albums, tracks: a.tracks })
+      : _musT('albums_tracks', { albums: a.albums, tracks: a.tracks }) + ` | ${fmtLong(a.duration)}`;
     return `
     <div onclick="musicFilterBy('${kind}', ${jsArg(a.name)})"
          class="group px-2 py-1.5 rounded hover:bg-gray-800 cursor-pointer flex items-center gap-3 border-b border-gray-800">
@@ -418,31 +419,31 @@ function _groupRows(items, kind) {
                                                            kind === 'genre' ? 'rounded' : 'rounded-full')}</div>
       <div class="min-w-0 flex-1">
         <div class="text-sm truncate">${escHtml(a.name)}</div>
-        <div class="text-[10px] text-gray-500 truncate">${sub}</div>
+        <div class="text-[10px] text-gray-500 truncate">${escHtml(sub)}</div>
       </div>
       <button onclick="event.stopPropagation();musicPlayFiltered('${kind}', ${jsArg(a.name)}, true)"
-        title="Shuffle all" class="text-xs text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 px-1">⇄</button>
+        title="${escAttr(_musT('shuffle_all'))}" class="text-xs text-gray-400 hover:text-white opacity-0 group-hover:opacity-100 px-1">⇄</button>
       <button onclick="event.stopPropagation();musicPlayFiltered('${kind}', ${jsArg(a.name)})"
-        title="Play all" class="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-xs opacity-0 group-hover:opacity-100">▶</button>
+        title="${escAttr(_musT('play_all'))}" class="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-xs opacity-0 group-hover:opacity-100">▶</button>
     </div>`;
   }).join('');
 }
 async function loadArtists(quiet) {
   const el = _mq('music_list'); _loading(el, quiet);
   const d = await fetch('/api/music/artists?' + _musicQs()).then(r => r.json()).catch(() => null);
-  if (!d || !d.success) { el.innerHTML = '<div class="text-red-400 p-1">Failed.</div>'; return; }
+  if (!d || !d.success) { el.innerHTML = `<div class="text-red-400 p-1">${escHtml(_t('errors.failed'))}</div>`; return; }
   _pager(false);
   el.innerHTML = d.artists.length
-    ? `<div class="text-[10px] text-gray-500 mb-2">${d.artists.length} artists</div>` + _groupRows(d.artists, 'artist')
+    ? `<div class="text-[10px] text-gray-500 mb-2">${escHtml(_musT('n_artists', { n: d.artists.length }))}</div>` + _groupRows(d.artists, 'artist')
     : emptyMsg();
 }
 async function loadGenres(quiet) {
   const el = _mq('music_list'); _loading(el, quiet);
   const d = await fetch('/api/music/genres?' + _musicQs()).then(r => r.json()).catch(() => null);
-  if (!d || !d.success) { el.innerHTML = '<div class="text-red-400 p-1">Failed.</div>'; return; }
+  if (!d || !d.success) { el.innerHTML = `<div class="text-red-400 p-1">${escHtml(_t('errors.failed'))}</div>`; return; }
   _pager(false);
   el.innerHTML = d.genres.length
-    ? `<div class="text-[10px] text-gray-500 mb-2">${d.genres.length} genres</div>` + _groupRows(d.genres, 'genre')
+    ? `<div class="text-[10px] text-gray-500 mb-2">${escHtml(_musT('n_genres', { n: d.genres.length }))}</div>` + _groupRows(d.genres, 'genre')
     : emptyMsg();
   _fillGenreList(d.genres);
 }
@@ -457,7 +458,7 @@ async function musicPlayFiltered(kind, value, shuffle) {
   p.set(kind, value); p.delete('sort'); p.delete('dir');
   if (kind === 'artist') p.delete('album');
   const d = await fetch('/api/music/songs?' + p).then(r => r.json()).catch(() => null);
-  if (!d || !d.success || !d.songs.length) { showToastM('Nothing to play.'); return; }
+  if (!d || !d.success || !d.songs.length) { showToastM(_musT('nothing_to_play')); return; }
   musicPlay(shuffle ? _shuffled(d.songs) : d.songs, 0, kind === 'cluster' ? _clusterName(value) : value);
 }
 
@@ -467,10 +468,9 @@ async function loadClusters(quiet) {
   const c = await fetch('/api/music/clusterlist').then(r => r.json()).catch(() => null);
   let clusters = (c && c.success) ? c.clusters : [];
   _pager(false);
-  clusters.forEach(cl => { _clusterNames[cl.cluster] = cl.label || ('Cluster ' + cl.cluster); });
+  clusters.forEach(cl => { _clusterNames[cl.cluster] = cl.label || _musT('cluster_n', { n: cl.cluster }); });
   if (!clusters.length) {
-    el.innerHTML = `<div class="text-gray-500 text-sm p-1">No clusters yet. Generate embeddings, then press
-      <b class="text-indigo-300">Cluster</b>.</div>`;
+    el.innerHTML = `<div class="text-gray-500 text-sm p-1">${_musT('empty.no_clusters')}</div>`;
     return;
   }
   const q = (_mq('music_search')?.value || '').trim().toLowerCase();
@@ -479,18 +479,18 @@ async function loadClusters(quiet) {
   clusters = clusters.slice().sort((a, b) => st.key === 'label'
     ? String(a.label).localeCompare(String(b.label)) : a.size - b.size);
   if ((st.key === 'size') !== st.desc) clusters.reverse();   // size: biggest first unless flipped
-  el.innerHTML = `<div class="text-[10px] text-gray-500 mb-2">${clusters.length} clusters</div>` +
+  el.innerHTML = `<div class="text-[10px] text-gray-500 mb-2">${escHtml(_musT('n_clusters', { n: clusters.length }))}</div>` +
     clusters.map(cl => `
       <div onclick="musicFilterBy('cluster', '${cl.cluster}')"
            class="group px-2 py-1.5 rounded hover:bg-gray-800 cursor-pointer flex items-center gap-3 border-b border-gray-800">
         <div class="w-10 h-10 flex-shrink-0 rounded flex items-center justify-center text-white/70"
              style="background:${musicTint('c' + cl.cluster)}">◎</div>
         <div class="min-w-0 flex-1">
-          <div class="text-sm truncate">${escHtml(cl.label || ('Cluster ' + cl.cluster))}</div>
-          <div class="text-[10px] text-gray-500">${cl.size} tracks</div>
+          <div class="text-sm truncate">${escHtml(cl.label || _musT('cluster_n', { n: cl.cluster }))}</div>
+          <div class="text-[10px] text-gray-500">${escHtml(_musT('n_tracks', { n: cl.size }))}</div>
         </div>
         <button onclick="event.stopPropagation();musicPlayFiltered('cluster', '${cl.cluster}', true)"
-          title="Shuffle cluster" class="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-xs opacity-0 group-hover:opacity-100">▶</button>
+          title="${escAttr(_musT('shuffle_cluster'))}" class="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-xs opacity-0 group-hover:opacity-100">▶</button>
       </div>`).join('');
 }
 
@@ -500,14 +500,14 @@ async function loadPlaylists(quiet) {
   _pager(false);
   if (_musicPlaylist) return _openPlaylist(_musicPlaylist.id, quiet);
   const d = await fetch('/api/music/playlists').then(r => r.json()).catch(() => null);
-  if (!d || !d.success) { el.innerHTML = '<div class="text-red-400 p-1">Failed.</div>'; return; }
+  if (!d || !d.success) { el.innerHTML = `<div class="text-red-400 p-1">${escHtml(_t('errors.failed'))}</div>`; return; }
   const q = (_mq('music_search')?.value || '').trim().toLowerCase();
   const lists = d.playlists.filter(p => !q || p.name.toLowerCase().includes(q));
   const st = _musicSortState.playlists;
   if (st && st.desc) lists.reverse();
   el.innerHTML = `<div class="flex items-center gap-2 mb-2">
-      <span class="text-[10px] text-gray-500">${lists.length} playlist(s)</span>
-      <button onclick="musicNewPlaylist()" class="ml-auto text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">+ New playlist</button>
+      <span class="text-[10px] text-gray-500">${escHtml(_musT('n_playlists', { n: lists.length }))}</span>
+      <button onclick="musicNewPlaylist()" class="ml-auto text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">${escHtml(_musT('new_playlist'))}</button>
     </div>` + (lists.length ? lists.map(p => `
       <div onclick="_openPlaylist(${p.id})"
            class="group px-2 py-1.5 rounded hover:bg-gray-800 cursor-pointer flex items-center gap-3 border-b border-gray-800">
@@ -515,13 +515,13 @@ async function loadPlaylists(quiet) {
              style="background:${musicTint('p' + p.name)}">☰</div>
         <div class="min-w-0 flex-1">
           <div class="text-sm truncate">${escHtml(p.name)}</div>
-          <div class="text-[10px] text-gray-500">${p.count} tracks | ${fmtLong(p.seconds)}</div>
+          <div class="text-[10px] text-gray-500">${escHtml(_musT('n_tracks', { n: p.count }))} | ${fmtLong(p.seconds)}</div>
         </div>
-        <button onclick="event.stopPropagation();musicPlayPlaylist(${p.id})" title="Play"
+        <button onclick="event.stopPropagation();musicPlayPlaylist(${p.id})" title="${escAttr(_musT('play'))}"
           class="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-500 text-xs opacity-0 group-hover:opacity-100">▶</button>
       </div>`).join('')
-      : `<div class="text-gray-500 text-sm p-1 leading-relaxed">No playlists yet.<br><span class="text-gray-600">
-         Press <b>+</b> on a track (or <b>Save</b> on the player's up-next list) to start one.</span></div>`);
+      : `<div class="text-gray-500 text-sm p-1 leading-relaxed">${escHtml(_musT('empty.no_playlists'))}<br><span class="text-gray-600">
+         ${_musT('empty.no_playlists_hint')}</span></div>`);
 }
 
 async function _fetchPlaylist(id) {
@@ -533,20 +533,20 @@ async function _openPlaylist(id, quiet) {
   const el = _mq('music_list');
   if (!quiet) _loading(el);
   const pl = await _fetchPlaylist(id);
-  if (!pl) { _musicPlaylist = null; showToastM('Playlist not found.'); return loadPlaylists(); }
+  if (!pl) { _musicPlaylist = null; showToastM(_musT('playlist_not_found')); return loadPlaylists(); }
   _musicPlaylist = pl;
   musicListSongs = pl.songs;
   const playing = musicQueue[musicQueueIdx];
   const btn = 'text-xs text-gray-500 hover:text-white opacity-0 group-hover:opacity-100 px-1';
   el.innerHTML = `<div class="flex items-center gap-2 mb-2 flex-wrap">
-      <button onclick="_musicPlaylist=null;loadPlaylists()" class="text-[11px] text-blue-400 hover:underline">‹ Playlists</button>
+      <button onclick="_musicPlaylist=null;loadPlaylists()" class="text-[11px] text-blue-400 hover:underline">‹ ${escHtml(_musT('playlists'))}</button>
       <span class="text-sm font-bold truncate">${escHtml(pl.name)}</span>
-      <span class="text-[10px] text-gray-500">${pl.songs.length} tracks | ${fmtLong(pl.songs.reduce((a, s) => a + (s.duration || 0), 0))}</span>
+      <span class="text-[10px] text-gray-500">${escHtml(_musT('n_tracks', { n: pl.songs.length }))} | ${fmtLong(pl.songs.reduce((a, s) => a + (s.duration || 0), 0))}</span>
       <span class="ml-auto"></span>
-      <button onclick="musicPlayPlaylist(${pl.id})" class="text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">▶ Play</button>
-      <button onclick="musicPlayPlaylist(${pl.id}, true)" class="text-[10px] bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">⇄ Shuffle</button>
-      <button onclick="musicRenamePlaylist()" class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Rename</button>
-      <button onclick="musicDeletePlaylist()" class="text-[10px] bg-red-800 hover:bg-red-700 px-2 py-1 rounded">Delete</button>
+      <button onclick="musicPlayPlaylist(${pl.id})" class="text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">▶ ${escHtml(_musT('play'))}</button>
+      <button onclick="musicPlayPlaylist(${pl.id}, true)" class="text-[10px] bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">⇄ ${escHtml(_musT('shuffle'))}</button>
+      <button onclick="musicRenamePlaylist()" class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${escHtml(_t('common.rename'))}</button>
+      <button onclick="musicDeletePlaylist()" class="text-[10px] bg-red-800 hover:bg-red-700 px-2 py-1 rounded">${escHtml(_t('common.delete'))}</button>
     </div>` + (pl.songs.length ? pl.songs.map((s, i) => {
       const cur = !!playing && playing.rel_path === s.rel_path;
       return `<div onclick="musicPlay(_musicPlaylist.songs.slice(), ${i}, ${jsArg(pl.name)})"
@@ -558,22 +558,22 @@ async function _openPlaylist(id, quiet) {
           <div class="text-[10px] text-gray-500 truncate">${escHtml([songArtist(s), s.album].filter(Boolean).join(' - '))}</div>
         </div>
         <span class="text-[10px] text-gray-500 tabular-nums">${fmtDur(s.duration)}</span>
-        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, -1)" title="Move up" class="${btn}">↑</button>
-        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, 1)" title="Move down" class="${btn}">↓</button>
-        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, 0)" title="Remove from the playlist"
+        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, -1)" title="${escAttr(_musT('move_up'))}" class="${btn}">↑</button>
+        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, 1)" title="${escAttr(_musT('move_down'))}" class="${btn}">↓</button>
+        <button onclick="event.stopPropagation();musicMovePlaylistItem(${i}, 0)" title="${escAttr(_musT('remove_from_playlist'))}"
           class="text-xs text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 px-1">✕</button>
       </div>`;
-    }).join('') : '<div class="text-gray-500 text-sm p-1">Empty. Press <b>+</b> on a track to add it.</div>');
+    }).join('') : `<div class="text-gray-500 text-sm p-1">${_musT('empty.playlist')}</div>`);
 }
 
 async function _savePlaylist(body) {
   const d = await _musicPost('/api/music/playlists/save', body);
-  if (!d.success) showToastM(d.error || 'Could not save the playlist.');
+  if (!d.success) showToastM(d.error || _musT('save_playlist_failed'));
   return d.success ? d.id : null;
 }
 
 async function musicNewPlaylist(items) {
-  const name = (prompt('New playlist name:') || '').trim();
+  const name = (prompt(_musT('prompt.new_playlist')) || '').trim();
   if (!name) return null;
   const id = await _savePlaylist({ name, items: items || [] });
   if (id != null && musicCurrentView === 'playlists' && !_musicPlaylist) loadPlaylists(true);
@@ -584,31 +584,31 @@ async function musicNewPlaylist(items) {
 async function musicAddToPlaylist(rels) {
   const d = await fetch('/api/music/playlists').then(r => r.json()).catch(() => null);
   const lists = (d && d.success) ? d.playlists : [];
-  const hint = lists.length ? '\nExisting: ' + lists.map(p => p.name).join(', ') : '';
-  const name = (prompt('Add to playlist (an existing name, or a new one):' + hint, lists[0] ? lists[0].name : '') || '').trim();
+  const hint = lists.length ? '\n' + _musT('prompt.existing', { names: lists.map(p => p.name).join(', ') }) : '';
+  const name = (prompt(_musT('prompt.add_to_playlist') + hint, lists[0] ? lists[0].name : '') || '').trim();
   if (!name) return;
   const hit = lists.find(p => p.name.toLowerCase() === name.toLowerCase());
   let items = rels.slice();
   if (hit) {
     const pl = await _fetchPlaylist(hit.id);
-    if (!pl) { showToastM('Playlist not found.'); return; }
+    if (!pl) { showToastM(_musT('playlist_not_found')); return; }
     items = pl.songs.map(s => s.rel_path).concat(rels);
   }
   const id = await _savePlaylist(hit ? { id: hit.id, name: hit.name, items } : { name, items });
   if (id == null) return;
-  showToastM(`Added ${rels.length} track(s) to "${hit ? hit.name : name}".`);
+  showToastM(_musT('added_to_playlist', { n: rels.length, name: hit ? hit.name : name }));
   if (musicCurrentView === 'playlists') musicReload(true);
 }
 
 function musicSaveQueueAsPlaylist() {
-  if (!musicQueue.length) { showToastM('The queue is empty.'); return; }
-  musicNewPlaylist(musicQueue.map(s => s.rel_path)).then(id => { if (id != null) showToastM('Queue saved as a playlist.'); });
+  if (!musicQueue.length) { showToastM(_musT('queue_empty')); return; }
+  musicNewPlaylist(musicQueue.map(s => s.rel_path)).then(id => { if (id != null) showToastM(_musT('queue_saved')); });
 }
 
 async function musicPlayPlaylist(id, shuffle) {
   const pl = await _fetchPlaylist(id);
-  if (!pl || !pl.songs.length) { showToastM('Nothing to play.'); return; }
-  musicPlay(shuffle ? _shuffled(pl.songs) : pl.songs, 0, pl.name + (shuffle ? ' (shuffled)' : ''));
+  if (!pl || !pl.songs.length) { showToastM(_musT('nothing_to_play')); return; }
+  musicPlay(shuffle ? _shuffled(pl.songs) : pl.songs, 0, pl.name + (shuffle ? _musT('shuffled_suffix') : ''));
 }
 
 /** @brief Reorder (delta -1 / +1) or remove (delta 0) one item of the open playlist. */
@@ -626,16 +626,16 @@ async function musicMovePlaylistItem(i, delta) {
 
 async function musicRenamePlaylist() {
   const pl = _musicPlaylist; if (!pl) return;
-  const name = (prompt('Rename playlist:', pl.name) || '').trim();
+  const name = (prompt(_musT('prompt.rename_playlist'), pl.name) || '').trim();
   if (!name || name === pl.name) return;
   if (await _savePlaylist({ id: pl.id, name }) != null) _openPlaylist(pl.id, true);
 }
 
 async function musicDeletePlaylist() {
   const pl = _musicPlaylist; if (!pl) return;
-  if (!confirm(`Delete the playlist "${pl.name}"? The tracks stay in the library.`)) return;
+  if (!confirm(_musT('confirm_delete_playlist', { name: pl.name }))) return;
   const d = await _musicPost('/api/music/playlists/delete', { id: pl.id });
-  if (!d.success) { showToastM(d.error || 'Delete failed.'); return; }
+  if (!d.success) { showToastM(d.error || _t('errors.delete_failed')); return; }
   _musicPlaylist = null; loadPlaylists();
 }
 
@@ -645,9 +645,9 @@ async function loadSongs(quiet) {
   const q = (_mq('music_search')?.value || '').trim();
   const d = await fetch('/api/music/songs?' + _musicQs({ page: musicPageNum, per: MUSIC_PER_PAGE }))
     .then(r => r.json()).catch(() => null);
-  if (!d) { el.innerHTML = '<div class="text-red-400 p-1">Failed.</div>'; return; }
+  if (!d) { el.innerHTML = `<div class="text-red-400 p-1">${escHtml(_t('errors.failed'))}</div>`; return; }
   if (!d.success) {
-    el.innerHTML = `<div class="text-amber-400 text-sm p-1">${escHtml(d.error || 'Failed.')}</div>`;
+    el.innerHTML = `<div class="text-amber-400 text-sm p-1">${escHtml(d.error || _t('errors.failed'))}</div>`;
     _pager(false); return;
   }
   musicTotal = d.total;
@@ -689,7 +689,7 @@ function _renderSongList(el, songs, total, secs, semLabel) {
           ${inAlbum ? '' : `<div class="w-7 h-7 flex-shrink-0">${musicCoverBox(s.has_cover === false ? '' : s.rel_path, s.album + songArtist(s), '♪')}</div>`}
           <div class="min-w-0">
             <div class="truncate ${cur ? 'text-blue-300' : ''}">${escHtml(s.title)}${s.video}${s.has_emb ? '' :
-              ' <span class="text-[9px] text-amber-500" title="no embedding yet">●</span>'}</div>
+              ` <span class="text-[9px] text-amber-500" title="${escAttr(_musT('no_embedding_yet'))}">●</span>`}</div>
             ${inAlbum ? '' : `<div class="text-[10px] text-gray-500 truncate">${escHtml(songArtist(s))}</div>`}
           </div>
         </div></td>
@@ -698,31 +698,31 @@ function _renderSongList(el, songs, total, secs, semLabel) {
       <td class="px-2 py-1 text-gray-500 text-right tabular-nums">${fmtDur(s.duration)}</td>
       ${showScore ? `<td class="px-2 py-1 text-indigo-300 text-right tabular-nums">${s.score !== undefined ? s.score.toFixed(2) : ''}</td>` : ''}
       <td class="px-1 py-1 text-right whitespace-nowrap">
-        <button onclick="event.stopPropagation();musicSimilarTo(${jsArg(s.rel_path)})" title="Tracks that sound like this"
+        <button onclick="event.stopPropagation();musicSimilarTo(${jsArg(s.rel_path)})" title="${escAttr(_musT('similar_tracks'))}"
           class="text-xs text-gray-500 hover:text-indigo-300 opacity-0 group-hover:opacity-100 px-1">≈</button><button
-          onclick="event.stopPropagation();musicAddToPlaylist([${jsArg(s.rel_path)}])" title="Add to a playlist"
+          onclick="event.stopPropagation();musicAddToPlaylist([${jsArg(s.rel_path)}])" title="${escAttr(_musT('add_to_playlist'))}"
           class="text-xs text-gray-500 hover:text-green-300 opacity-0 group-hover:opacity-100 px-1">+</button><button
-          onclick="event.stopPropagation();openMusicEditor(${i})" title="Edit tags"
+          onclick="event.stopPropagation();openMusicEditor(${i})" title="${escAttr(_musT('edit_tags'))}"
           class="text-xs text-gray-500 hover:text-blue-300 opacity-0 group-hover:opacity-100 px-1">✎</button></td>
     </tr>`;
   }).join('');
   const sum = secs || songs.reduce((a, s) => a + (s.duration || 0), 0);
   el.innerHTML = `
     <div class="flex items-center gap-2 mb-2">
-      <span class="text-[10px] text-gray-500">${semLabel ? escHtml(semLabel) + ' | ' : ''}${total} track(s) | ${fmtLong(sum)}</span>
-      <button onclick="musicPlayList(0)" class="ml-auto text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">▶ Play</button>
-      <button onclick="musicPlayList(-1)" class="text-[10px] bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">⇄ Shuffle</button>
+      <span class="text-[10px] text-gray-500">${semLabel ? escHtml(semLabel) + ' | ' : ''}${escHtml(_musT('n_tracks_s', { n: total }))} | ${fmtLong(sum)}</span>
+      <button onclick="musicPlayList(0)" class="ml-auto text-[10px] bg-blue-600 hover:bg-blue-500 font-bold px-2 py-1 rounded">▶ ${escHtml(_musT('play'))}</button>
+      <button onclick="musicPlayList(-1)" class="text-[10px] bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">⇄ ${escHtml(_musT('shuffle'))}</button>
     </div>
     <table class="w-full text-sm table-fixed">
       <colgroup><col style="width:2.5rem"><col><col style="width:30%"><col style="width:3rem"><col style="width:3.5rem">
         ${showScore ? '<col style="width:3rem">' : ''}<col style="width:4.5rem"></colgroup>
       <thead class="text-gray-500 text-[10px] uppercase tracking-wider"><tr>
         ${_sortHead(inAlbum ? 'track' : 'default', '#', 'text-right')}
-        ${_sortHead('title', 'Title', 'text-left')}
-        ${inAlbum ? _sortHead('default', 'Artist', 'text-left') : _sortHead('album', 'Album', 'text-left')}
-        ${_sortHead('year', 'Year', 'text-left')}
-        ${_sortHead('duration', 'Time', 'text-right')}
-        ${showScore ? '<th class="text-right px-2 font-normal">Score</th>' : ''}<th></th></tr>
+        ${_sortHead('title', escHtml(_musT('sort.title')), 'text-left')}
+        ${inAlbum ? _sortHead('default', escHtml(_musT('sort.artist')), 'text-left') : _sortHead('album', escHtml(_musT('sort.album')), 'text-left')}
+        ${_sortHead('year', escHtml(_musT('sort.year')), 'text-left')}
+        ${_sortHead('duration', escHtml(_musT('col.time')), 'text-right')}
+        ${showScore ? `<th class="text-right px-2 font-normal">${escHtml(_musT('col.score'))}</th>` : ''}<th></th></tr>
       </thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -740,13 +740,13 @@ function _showSpecial(songs, label) {
 /** @brief Play the shown list from row i (-1 = shuffled). */
 function musicPlayList(i) {
   if (!musicListSongs.length) return;
-  if (i < 0) { musicPlay(_shuffled(musicListSongs), 0, (musicListLabel || _ctxLabel()) + ' (shuffled)'); return; }
+  if (i < 0) { musicPlay(_shuffled(musicListSongs), 0, (musicListLabel || _ctxLabel()) + _musT('shuffled_suffix')); return; }
   musicPlay(musicListSongs.slice(), i, musicListLabel || _ctxLabel());
 }
 function _ctxLabel() {
   return musicCtx.album || musicCtx.artist || musicCtx.genre ||
          (musicCtx.cluster !== '' ? _clusterName(musicCtx.cluster) : '') ||
-         (_mq('music_search')?.value || '').trim() || 'Library';
+         (_mq('music_search')?.value || '').trim() || _musT('library');
 }
 function _shuffled(list) {
   const a = list.slice();
@@ -837,7 +837,7 @@ function musicToggleVideos() {
 function _videosButton() {
   const b = _mq('mp_videos_btn'); if (!b) return;
   b.classList.toggle('bg-pink-700', musicVideos); b.classList.toggle('bg-gray-700', !musicVideos);
-  b.title = musicVideos ? 'Music videos: on' : 'Music videos: off (audio and the visualizer)';
+  b.title = musicVideos ? _musT('videos_on') : _musT('videos_off');
 }
 
 function _showNowPlaying(s) {
@@ -908,7 +908,7 @@ function playNext(fromEnd) {
   if (musicQueueIdx + 1 < musicQueue.length) { playFromQueue(musicQueueIdx + 1); return; }
   if (musicRadio) { radioNextRound(true); return; }
   if (musicRepeat !== 'off' && musicQueue.length) { playFromQueue(0); return; }
-  if (fromEnd !== true) showToastM('End of the queue.');
+  if (fromEnd !== true) showToastM(_musT('end_of_queue'));
 }
 function playPrev() {
   const a = _audio();
@@ -921,7 +921,7 @@ function musicCycleRepeat() {
   musicRepeat = { off: 'all', all: 'one', one: 'off' }[musicRepeat];
   const b = _mq('mp_repeat');
   if (b) {
-    b.title = 'Repeat: ' + musicRepeat;
+    b.title = _musT('repeat_' + musicRepeat);
     b.textContent = musicRepeat === 'one' ? '↻1' : '↻';
     b.classList.toggle('text-blue-400', musicRepeat !== 'off');
     b.classList.toggle('text-gray-400', musicRepeat === 'off');
@@ -964,7 +964,7 @@ function _renderQueue() {
   if (lbl) lbl.textContent = musicQueue.length
     ? `${musicQueueIdx + 1} / ${musicQueue.length}${musicQueueSource ? ' | ' + musicQueueSource : ''}` : '';
   const cnt = _mq('mp_queue_count');
-  if (cnt) cnt.textContent = musicQueue.length ? `${Math.max(0, musicQueue.length - musicQueueIdx - 1)} left` : '';
+  if (cnt) cnt.textContent = musicQueue.length ? _musT('n_left', { n: Math.max(0, musicQueue.length - musicQueueIdx - 1) }) : '';
   const el = _mq('mp_queue_list');
   if (!el || _mq('mp_queue')?.classList.contains('hidden')) return;
   // a window around the current track keeps a 5000-track radio round cheap
@@ -978,12 +978,12 @@ function _renderQueue() {
         <div class="truncate ${cur ? 'text-blue-300' : 'text-gray-200'}">${escHtml(s.title)}${s.video}</div>
         <div class="truncate text-[10px] text-gray-500">${escHtml(songArtist(s))}</div>
       </div>
-      <button onclick="event.stopPropagation();musicAddToPlaylist([${jsArg(s.rel_path)}])" title="Add to a playlist"
+      <button onclick="event.stopPropagation();musicAddToPlaylist([${jsArg(s.rel_path)}])" title="${escAttr(_musT('add_to_playlist'))}"
         class="text-gray-500 hover:text-green-300 px-1">+</button>
       <span class="text-[10px] text-gray-500 tabular-nums">${fmtDur(s.duration)}</span>
     </div>`;
   }).join('') + (to < musicQueue.length
-    ? `<div class="px-2 py-1 text-[10px] text-gray-600">+ ${musicQueue.length - to} more</div>` : '');
+    ? `<div class="px-2 py-1 text-[10px] text-gray-600">${escHtml(_musT('n_more', { n: musicQueue.length - to }))}</div>` : '');
   _mq('mp_queue_cur')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -1042,11 +1042,11 @@ function _scrubInit() {
     const s = musicQueue[musicQueueIdx];
     if (_mpVideoOn && s && s.video !== s.rel_path) {
       // the track's video won't play: the track's own audio does
-      showToastM('Music video unavailable - playing the audio.');
+      showToastM(_musT('video_unavailable'));
       _setSource(s, null);
       return;
     }
-    showToastM('Could not play this track - skipping.');
+    showToastM(_musT('cannot_play'));
     setTimeout(() => playNext(true), 800);
   });
   try { musicVideos = localStorage.getItem('cim.music.videos') !== '0'; } catch (e) {}
@@ -1269,23 +1269,23 @@ function _playOrdered(list, i, source) {
 
 async function radioNextRound(autoplay) {
   const d = await _musicPost('/api/music/radio/next', {});
-  if (!d.success) { showToastM(d.error || 'Radio failed.'); musicRadio = false; _radioButton(); return; }
+  if (!d.success) { showToastM(d.error || _musT('radio.failed')); musicRadio = false; _radioButton(); return; }
   musicRadio = true; musicAutoSimilar = false; musicRadioInfo = d.info; _autoSimilarButton();
   const inf = d.info;
-  const label = `Radio round ${inf.round} | ${inf.tracks} tracks | ${inf.hours} h` +
-    (inf.repeats ? ` | ${inf.repeats} repeats` : '') +
-    (inf.seasonal_skipped ? ` | ${inf.seasonal_skipped} seasonal out` : '') +
-    (inf.rating_skipped ? ` | ${inf.rating_skipped} sat out` : '') +
-    (inf.versions_skipped ? ` | ${inf.versions_skipped} other versions held back` : '');
+  const label = _musT('radio.label', { round: inf.round, tracks: inf.tracks, hours: inf.hours }) +
+    (inf.repeats ? ' | ' + _musT('radio.repeats', { n: inf.repeats }) : '') +
+    (inf.seasonal_skipped ? ' | ' + _musT('radio.seasonal_out', { n: inf.seasonal_skipped }) : '') +
+    (inf.rating_skipped ? ' | ' + _musT('radio.sat_out', { n: inf.rating_skipped }) : '') +
+    (inf.versions_skipped ? ' | ' + _musT('radio.versions_held', { n: inf.versions_skipped }) : '');
   _showSpecial(d.songs, label);
   _radioButton();
-  showToastM(`Radio round ${inf.round}: ${inf.tracks} tracks, ~${inf.hours} h.`);
-  if (autoplay !== false) _playOrdered(d.songs, 0, `Radio round ${inf.round}`);
+  showToastM(_musT('radio.toast', { round: inf.round, tracks: inf.tracks, hours: inf.hours }));
+  if (autoplay !== false) _playOrdered(d.songs, 0, _musT('radio.round', { round: inf.round }));
 }
 function toggleRadio() {
   if (musicRadio) {
     musicRadio = false; musicRadioInfo = null; _radioButton();
-    showToastM('Radio off - the current queue keeps playing to its end.');
+    showToastM(_musT('radio.off'));
     return;
   }
   radioNextRound(true);
@@ -1294,7 +1294,7 @@ function _radioButton() {
   for (const id of ['radio_btn', 'radio_btn_pane']) {
     const b = _mq(id); if (!b) continue;
     b.classList.toggle('bg-red-600', musicRadio); b.classList.toggle('bg-gray-700', !musicRadio);
-    b.textContent = musicRadio ? 'Radio ●' : 'Radio';
+    b.textContent = musicRadio ? _musT('radio.button') + ' ●' : _musT('radio.button');
   }
   _mq('mp_radio_badge')?.classList.toggle('hidden', !musicRadio);
   const pos = _mq('music_radio_pos');
@@ -1307,7 +1307,7 @@ function toggleAutoSimilar() {
   musicAutoSimilar = !musicAutoSimilar;
   _musicPlayed.clear();
   _autoSimilarButton();
-  showToastM(musicAutoSimilar ? 'Next track picked by similarity to the one playing.' : 'Auto-similar off.');
+  showToastM(musicAutoSimilar ? _musT('auto_similar_on') : _musT('auto_similar_off'));
 }
 function _autoSimilarButton() {
   const b = _mq('auto_similar_btn');
@@ -1316,7 +1316,7 @@ function _autoSimilarButton() {
 
 async function fetchSimilar(rel, topK) {
   const d = await _musicPost('/api/music/similar', { rel_path: rel, top_k: topK || 60 });
-  if (!d.success) { showToastM(d.error || 'Similar search failed.'); return null; }
+  if (!d.success) { showToastM(d.error || _musT('similar_failed')); return null; }
   return d.songs;
 }
 
@@ -1337,8 +1337,8 @@ async function playNextSimilar() {
  *  the editor's Similar on an audio file). */
 function musicShowSimilar(rel, songs) {
   musicSimilarSeed = rel;
-  _showSpecial(songs, 'Similar to ' + rel.split('/').pop());
-  showToastM(`${songs.length} similar track(s).`);
+  _showSpecial(songs, _musT('similar_to', { name: rel.split('/').pop() }));
+  showToastM(_musT('n_similar', { n: songs.length }));
 }
 window.musicShowSimilar = musicShowSimilar;
 
@@ -1349,20 +1349,20 @@ async function musicSimilarTo(rel) {
 }
 function similarToCurrent() {
   const s = musicQueue[musicQueueIdx];
-  if (!s) { showToastM('Play a track first.'); return; }
+  if (!s) { showToastM(_musT('play_first')); return; }
   musicSimilarTo(s.rel_path);
 }
 
 async function shuffleByCurrent(kind) {
   const s = musicQueue[musicQueueIdx];
-  if (!s) { showToastM('Play a track first.'); return; }
+  if (!s) { showToastM(_musT('play_first')); return; }
   const seed = (kind === 'artist') ? (s.albumartist || s.artist || '(unknown)') : s.rel_path;
   const d = await _musicPost('/api/music/shuffle', { seed_type: kind, seed: seed });
-  if (!d.success) { showToastM(d.error || 'Shuffle failed.'); return; }
+  if (!d.success) { showToastM(d.error || _musT('shuffle_failed')); return; }
   const list = d.songs || d.playlist || [];
-  const label = `Shuffled by ${kind}: ${kind === 'artist' ? seed : (s.title || seed)}`;
+  const label = _musT('shuffled_by', { kind, name: kind === 'artist' ? seed : (s.title || seed) });
   _showSpecial(list, label);
-  showToastM(`Shuffled ${list.length} tracks by ${kind}.`);
+  showToastM(_musT('shuffled_n_by', { n: list.length, kind }));
   _playOrdered(list, 0, label);
 }
 
@@ -1397,7 +1397,7 @@ function fillMusicEditor(s) {
                 s.size ? `${(s.size / 1048576).toFixed(1)} MB` : ''].filter(Boolean).join(' | '));
   const emb = _mq('mt_emb');
   if (emb) emb.innerHTML = s.has_emb
-    ? '<span class="text-green-400">embedded</span>' : '<span class="text-amber-500">no embedding</span>';
+    ? `<span class="text-green-400">${escHtml(_musT('embedded'))}</span>` : `<span class="text-amber-500">${escHtml(_musT('no_embedding'))}</span>`;
   t('mt_path', s.rel_path);
   const mv = _mq('mt_video');
   if (mv) { mv.classList.toggle('hidden', !s.video || s.video === s.rel_path); mv.textContent = s.video ? s.video : ''; }
@@ -1434,9 +1434,9 @@ async function saveMusicMeta() {
     payload[k] = v;
   });
   const r = await _musicPost('/api/music/meta', payload);
-  if (!r.success) { showToastM(r.error || 'Save failed.'); return; }
-  showToastM(r.file_written ? 'Saved (file + index).' : 'Saved to index (file write skipped).');
-  const saved = _mq('mt_saved'); if (saved) saved.textContent = 'saved';
+  if (!r.success) { showToastM(r.error || _t('errors.save_failed')); return; }
+  showToastM(r.file_written ? _musT('saved_file') : _musT('saved_index'));
+  const saved = _mq('mt_saved'); if (saved) saved.textContent = _t('common.saved');
   delete payload.rel_path;
   // the song may sit in the queue and the list as separate objects: update each
   for (const arr of [musicQueue, musicListSongs])
@@ -1534,14 +1534,14 @@ async function musicOpenFile(rel) {
   }
   if (!songs.some(s => s.rel_path === rel)) {
     const d = await fetch('/api/music/track?rel_path=' + encodeURIComponent(rel)).then(r => r.json()).catch(() => null);
-    if (!d || !d.success) { showToastM('Could not open that track.'); return; }
+    if (!d || !d.success) { showToastM(_musT('cannot_open')); return; }
     songs = [d.song];
   }
   if ((typeof mediaMode === 'undefined' || mediaMode === 'image') && !window.isAudioFile(window.currentFile))
     _musicPrevFile = window.currentFile || null;
   window.currentFile = rel;
   if (typeof refreshSelectionUI === 'function') refreshSelectionUI();
-  _playOrdered(songs, Math.max(0, songs.findIndex(s => s.rel_path === rel)), folder || 'Gallery');
+  _playOrdered(songs, Math.max(0, songs.findIndex(s => s.rel_path === rel)), folder || _musT('gallery'));
 }
 window.musicOpenFile = musicOpenFile;
 

@@ -189,6 +189,11 @@ def register(host):
     def _user():
         return host.current_user() or ""
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("revisions.<key>" in locales/) in the request's
+        language."""
+        return core.t("revisions." + key, None, **params)
+
     def _err(msg, code=400):
         return jsonify({"success": False, "error": msg}), code
 
@@ -249,20 +254,20 @@ def register(host):
     def rev_list():
         rel, fp = _file(request.args.get("path"))
         if not fp:
-            return _err("no such file", 404)
+            return _err(tr("msg.no_file"), 404)
         return jsonify(_listing(rel, fp))
 
     @host.route("/api/revisions/<int:rid>/download", feature=FEATURE)
     def rev_download(rid):
         r = host.db().execute("SELECT * FROM file_revisions WHERE id=?", (rid,)).fetchone()
         if r is None:
-            return _err("no such version", 404)
+            return _err(tr("msg.no_version"), 404)
         rel, fp = _file(r["rel_path"])
         if not fp:
-            return _err("no such file", 404)
+            return _err(tr("msg.no_file"), 404)
         blob = store.blob(r["sha256"])
         if not os.path.exists(blob):
-            return _err("this version's content is gone", 410)
+            return _err(tr("msg.gone"), 410)
         base, ext = os.path.splitext(os.path.basename(rel))
         _audit("revision.download", rel, f"v{r['rev']}")
         return send_file(blob, mimetype=host.media.mime_for(rel) or "application/octet-stream",
@@ -273,23 +278,23 @@ def register(host):
         rel, fp = _file(request.form.get("path"))
         if not fp:
             _audit("revision.add", rel, "refused: no write access or no such file", False)
-            return _err("no such file, or you may not change it", 404)
+            return _err(tr("msg.no_file_or_access"), 404)
         f = request.files.get("file")
         if f is None:
-            return _err("multipart field 'file' required")
+            return _err(tr("msg.file_required"))
         ext = os.path.splitext(rel)[1].lower()
         if os.path.splitext(f.filename or "")[1].lower() != ext:
-            return _err(f"a new version must be a {ext or 'extension-less'} file, like the current one")
+            return _err(tr("msg.wrong_ext", ext=ext or tr("msg.extensionless")))
         os.makedirs(core.upload_spool_dir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=core.upload_spool_dir, prefix="rev-")
         os.close(fd)
         try:
             f.save(tmp)
             if os.path.getsize(tmp) == 0:
-                return _err("the file is empty")
+                return _err(tr("msg.empty"))
             store.baseline(rel, fp, _owner_name(rel))
             if sha256_of(tmp) == sha256_of(fp):
-                return _err("that is the same as the current version")
+                return _err(tr("msg.same"))
             comment = request.form.get("comment", "")
             rev, _sha = store.add(rel, tmp, _user(), comment)
             _write_current(rel, fp, tmp)
@@ -306,17 +311,17 @@ def register(host):
         d = request.get_json(silent=True) or {}
         r = host.db().execute("SELECT * FROM file_revisions WHERE id=?", (d.get("id"),)).fetchone()
         if r is None:
-            return _err("no such version", 404)
+            return _err(tr("msg.no_version"), 404)
         rel, fp = _file(r["rel_path"])
         if not fp:
             _audit("revision.restore", r["rel_path"], "refused", False)
-            return _err("no such file, or you may not change it", 404)
+            return _err(tr("msg.no_file_or_access"), 404)
         blob = store.blob(r["sha256"])
         if not os.path.exists(blob):
-            return _err("this version's content is gone", 410)
+            return _err(tr("msg.gone"), 410)
         store.baseline(rel, fp, _owner_name(rel))
         if sha256_of(fp) == r["sha256"]:
-            return _err("that version is the current one")
+            return _err(tr("msg.is_current"))
         comment = str(d.get("comment") or "").strip() or f"restored v{r['rev']}"
         rev, _ = store.add(rel, blob, _user(), comment)
         _write_current(rel, fp, blob)
@@ -330,16 +335,16 @@ def register(host):
         d = request.get_json(silent=True) or {}
         r = host.db().execute("SELECT * FROM file_revisions WHERE id=?", (d.get("id"),)).fetchone()
         if r is None:
-            return _err("no such version", 404)
+            return _err(tr("msg.no_version"), 404)
         rel, fp = _file(r["rel_path"])
         if not fp:
-            return _err("no such file", 404)
+            return _err(tr("msg.no_file"), 404)
         a = _acl()
         if not host.is_admin() and not (a and a["access"](rel, a["rights"].DELETE)):
             _audit("revision.delete", rel, f"v{r['rev']} refused", False)
-            return _err("Deleting a version needs the delete right on the file.", 403)
+            return _err(tr("msg.needs_delete"), 403)
         if store.rows(rel)[0]["id"] == r["id"] and sha256_of(fp) == r["sha256"]:
-            return _err("the current version can not be deleted")
+            return _err(tr("msg.current_undeletable"))
         host.db().execute("DELETE FROM file_revisions WHERE id=?", (r["id"],))
         host.db().commit()
         store.gc({r["sha256"]})

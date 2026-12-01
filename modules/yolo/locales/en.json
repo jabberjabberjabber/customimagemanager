@@ -2,5 +2,101 @@
   "module": {
     "name": "YOLO (Ultralytics)",
     "description": "Ultralytics YOLO models for face/object detection, segmentation and pose. Provides the default model for each of those capabilities."
+  },
+  "models": {
+    "detect": {
+      "yolov8": {
+        "label": "YOLOv8",
+        "note": "2023 all-rounder with every head. Widest third-party weight support. Size n...x trades speed for accuracy."
+      },
+      "yolov9": {
+        "label": "YOLOv9",
+        "note": "PGI/GELAN; strong detect accuracy per FLOP. Segment only ships c/e. Size n...x trades speed for accuracy."
+      },
+      "yolov10": {
+        "label": "YOLOv10",
+        "note": "NMS-free, lowest latency detector. Detect only. Size n...x trades speed for accuracy."
+      },
+      "yolo11": {
+        "label": "YOLO11",
+        "note": "Default pick: fewer params than v8 at higher accuracy, every head. Size n...x trades speed for accuracy."
+      },
+      "yolo12": {
+        "label": "YOLO12",
+        "note": "Attention-centric; slightly better accuracy than 11, slower on CPU. Detect only: no -seg/-pose/-cls/-obb weights are published. Size n...x trades speed for accuracy."
+      },
+      "yolo26": {
+        "label": "YOLO26",
+        "note": "Newest; first generation with a depth head. Size n...x trades speed for accuracy."
+      }
+    },
+    "detect_persons": {
+      "detect-class": {
+        "label": "Detection model | person class",
+        "note": "Uses whatever Detection model is picked and keeps its 'person' boxes. Nothing extra to load."
+      },
+      "custom-person": {
+        "label": "Dedicated person weights",
+        "note": "Your own person/character detector (OBB or box .pt). Drop it in models/yolo/detectpersons/ or pick it here."
+      }
+    },
+    "detect_faces": {
+      "yolo-face": {
+        "label": "YOLO11 face",
+        "note": "akanametov yolo-face weights. Nano misses small and profile faces; larger sizes find more."
+      }
+    },
+    "segment": {
+      "yolov8": {
+        "label": "YOLOv8",
+        "note": "2023 all-rounder with every head. Widest third-party weight support. Size n...x trades speed for accuracy."
+      },
+      "yolov9": {
+        "label": "YOLOv9",
+        "note": "PGI/GELAN; strong detect accuracy per FLOP. Segment only ships c/e. Size n...x trades speed for accuracy."
+      },
+      "yolo11": {
+        "label": "YOLO11",
+        "note": "Default pick: fewer params than v8 at higher accuracy, every head. Size n...x trades speed for accuracy."
+      },
+      "yolo26": {
+        "label": "YOLO26",
+        "note": "Newest; first generation with a depth head. Size n...x trades speed for accuracy."
+      }
+    },
+    "pose": {
+      "yolov8": {
+        "label": "YOLOv8",
+        "note": "2023 all-rounder with every head. Widest third-party weight support. Size n...x trades speed for accuracy."
+      },
+      "yolo11": {
+        "label": "YOLO11",
+        "note": "Default pick: fewer params than v8 at higher accuracy, every head. Size n...x trades speed for accuracy."
+      },
+      "yolo26": {
+        "label": "YOLO26",
+        "note": "Newest; first generation with a depth head. Size n...x trades speed for accuracy."
+      }
+    },
+    "depth": {
+      "yolo26": {
+        "label": "YOLO26",
+        "note": "Newest; first generation with a depth head. Size n...x trades speed for accuracy."
+      }
+    },
+    "tag": {
+      "yolov8": {
+        "label": "YOLOv8",
+        "note": "2023 all-rounder with every head. Widest third-party weight support. Size n...x trades speed for accuracy."
+      },
+      "yolo11": {
+        "label": "YOLO11",
+        "note": "Default pick: fewer params than v8 at higher accuracy, every head. Size n...x trades speed for accuracy."
+      },
+      "yolo26": {
+        "label": "YOLO26",
+        "note": "Newest; first generation with a depth head. Size n...x trades speed for accuracy."
+      }
+    }
   }
 }

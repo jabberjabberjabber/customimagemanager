@@ -317,6 +317,11 @@ def to_item(client, a, albums, tags, cfg):
 
 def register(host):
     fetch = host.get_service("fetch")
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("immich_import.<key>" in locales/)."""
+        return host.core.t("immich_import." + key, None, **params)
+
     host.add_import_tab(
         "immich_import", "Immich import", fetcher="immich", title="Import from Immich",
         sources_label="Immich accounts", add_label="Add an Immich account",
@@ -339,7 +344,7 @@ def register(host):
     def _validate(cfg, secrets, sid):
         url = str(cfg.get("url") or "").strip()
         if not url or not secrets.get("api_key"):
-            raise ValueError("Immich URL and API key are required")
+            raise ValueError(tr("msg.url_key_required"))
         try:
             me = Immich(url, secrets["api_key"]).me()
         except (ApiError, ImportAbort) as e:

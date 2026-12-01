@@ -157,6 +157,8 @@ REASONS = {
     "heif": "pillow-heif is not installed",
     "rawpy": "rawpy is not installed: camera raws cannot be developed",
     "thumb_webp": "OpenCV was built without WebP",
+    "mkvtoolnix": "mkvtoolnix (mkvmerge, mkvextract) is not installed: rerun ./install.sh "
+                  "(or apt install mkvtoolnix)",
 }
 
 

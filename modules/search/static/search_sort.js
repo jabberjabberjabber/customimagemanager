@@ -4,12 +4,11 @@
  * is part of the query (URL, quick filters and typed tokens all keep working);
  * the icon lights up while a sort is set. */
 (function () {
-  const KEYS = [
-    ["", "Default"], ["path", "Path"], ["filename", "Filename"], ["date", "Date taken"], ["mtime", "Modified"],
-    ["width", "Width"], ["height", "Height"], ["pixels", "Pixels"], ["ratio", "Aspect ratio"],
-    ["minside", "Short side"], ["maxside", "Long side"], ["tags", "Tag count"],
-    ["name", "Person name"], ["people", "People count"], ["rating", "Rating"],
-  ];
+  const T = (k, p) => _t("search.ui." + k, p);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const KEYS = ["", "path", "filename", "date", "mtime", "width", "height", "pixels", "ratio",
+    "minside", "maxside", "tags", "name", "people", "rating"].map(k => [k, T("sort_key." + (k || "default"))]);
   const SORT_RE = /(^|\s)sort:\S*/gi;
 
   /** @brief The sort the search box currently carries: {key, desc}. */
@@ -35,7 +34,7 @@
     if (btn) {
       btn.classList.toggle("ss-sort-on", !!(c.key || c.desc));
       const label = (KEYS.find(k => k[0] === c.key) || KEYS[0])[1];
-      btn.title = c.key ? `Sorted by ${label}${c.desc ? " (descending)" : ""}` : "Sort";
+      btn.title = c.key ? T(c.desc ? "sorted_by_desc" : "sorted_by", { label }) : T("sort");
     }
     const pop = document.getElementById("ss_sort_pop");
     if (!pop) return;
@@ -44,7 +43,7 @@
       r.classList.toggle("ss-sort-row-on", on);
     });
     const dir = pop.querySelector("#ss_sort_dir");
-    if (dir) dir.textContent = c.desc ? "Descending" : "Ascending";
+    if (dir) dir.textContent = c.desc ? T("descending") : T("ascending");
   }
 
   /** @brief Show or hide the popover. */
@@ -57,14 +56,14 @@
   }
 
   const rows = KEYS.map(([v, l]) =>
-    `<button type="button" data-ss-key="${v}" class="ss-sort-row">${l}</button>`).join("");
+    `<button type="button" data-ss-key="${v}" class="ss-sort-row">${esc(l)}</button>`).join("");
   registerControlButton("search_tools",
     `<span class="relative flex items-center" id="ss_sort_wrap">
-       <button type="button" id="ss_sort_btn" title="Sort"
+       <button type="button" id="ss_sort_btn" title="${esc(T("sort"))}"
          class="cim-btn cim-btn-neutral cim-btn-xs text-gray-300">&#8645;</button>
        <div id="ss_sort_pop"
          class="hidden absolute right-0 top-full mt-2 z-30 bg-gray-800 border border-gray-600 rounded shadow-lg p-1 w-44 flex flex-col text-xs">
-         <button type="button" id="ss_sort_dir" class="ss-sort-row ss-sort-dir">Ascending</button>
+         <button type="button" id="ss_sort_dir" class="ss-sort-row ss-sort-dir">${esc(T("ascending"))}</button>
          <div class="border-t border-gray-700 my-1"></div>
          ${rows}
        </div>

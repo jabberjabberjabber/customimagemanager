@@ -2,5 +2,13 @@
   "module": {
     "name": "ViTPose++",
     "description": "ViTPose++ (plain ViT top-down pose): 17-pt body via transformers, 133-pt whole-body via easy_ViTPose ONNX. Sizes s/b/l/h."
+  },
+  "models": {
+    "pose": {
+      "vitpose": {
+        "label": "ViTPose++",
+        "note": "Plain-ViT top-down pose (ViTPose++). Body head via transformers; whole-body via easy_ViTPose ONNX. Sizes s...h; h is the most accurate model here."
+      }
+    }
   }
 }

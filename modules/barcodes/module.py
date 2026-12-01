@@ -37,6 +37,10 @@ def register(host):
 
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("barcodes.<key>" in locales/) in the request's language."""
+        return core.t("barcodes." + key, None, **params)
+
     # Two 'detect.barcodes' providers (picked in the Models tab): a YOLO model
     # trained on barcodes/QR (weights in models/barcodes/detectbarcodes/ or a
     # *barcode*/*qr*.pt discovered in models/), and the built-in OpenCV
@@ -113,10 +117,10 @@ def register(host):
         d = request.json or {}
         fp = host.safe_path(host.media_dir, d.get("filename", ""))
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         img = core.read_image(fp)
         if img is None:
-            return jsonify({"success": False, "error": "Decode failed."})
+            return jsonify({"success": False, "error": core.t("errors.decode_failed", None)})
         host.set_status("Scanning for barcodes...")
         res = run(core.to_bgr(img), deep=bool(d.get("deep", True)))
         host.set_status("Ready.")
@@ -124,8 +128,8 @@ def register(host):
         undec = res["detected"] - res["decoded"]
         return jsonify({"success": True, "regions": _scan.to_regions(res), "summary": summary, **res,
                         "description": ("Barcodes:\n" + summary) if summary else None,
-                        "message": (f"Barcodes: {res['detected']} found, {res['decoded']} decoded"
-                                    + (f" ({undec} not readable)" if undec else "")
+                        "message": (tr("msg.found", found=res['detected'], decoded=res['decoded'])
+                                    + (tr("msg.not_readable", n=undec) if undec else "")
                                     + (f" | {res['detector']}" if res.get("detector") else "") + ".")
                                    if res["detected"] else None})
 

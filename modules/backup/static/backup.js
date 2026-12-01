@@ -7,7 +7,8 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : "never");
+  const T = (k, p) => _t("backup.ui." + k, p);
+  const when = (t) => (t ? new Date(t * 1000).toLocaleString() : T("never"));
 
   /** @brief A byte count as KB / MB / GB. */
   function size(n) {
@@ -39,8 +40,8 @@
     box.setAttribute("data-feature", "backup");
     box.innerHTML =
       '<div class="flex flex-wrap items-center gap-2 mb-2">' +
-      btn({ id: "bk_run", label: "Back up now", variant: "primary",
-            title: "Copy and verify the database now (does not wait for the server to be idle)" }) +
+      btn({ id: "bk_run", label: T("run_now"), variant: "primary",
+            title: T("run_now_title") }) +
       '<span id="bk_msg" class="text-xs text-gray-400"></span></div>' +
       '<div id="bk_status" class="text-xs text-gray-300 mb-2"></div>' +
       '<div id="bk_list"></div>';
@@ -66,10 +67,10 @@
 
   /** @brief The verified badge of one copy. */
   function badge(b) {
-    if (b.ok === true) return '<span class="px-1.5 rounded bg-green-900/50 text-green-300" title="Verified ' +
-      esc(when(b.verified)) + '">verified</span>';
-    if (b.ok === false) return '<span class="px-1.5 rounded bg-red-900/50 text-red-300">failed check</span>';
-    return '<span class="px-1.5 rounded bg-gray-800 text-gray-400">not checked</span>';
+    if (b.ok === true) return '<span class="px-1.5 rounded bg-green-900/50 text-green-300" title="' +
+      esc(T("verified_at", { when: when(b.verified) })) + '">' + esc(T("verified")) + '</span>';
+    if (b.ok === false) return '<span class="px-1.5 rounded bg-red-900/50 text-red-300">' + esc(T("failed_check")) + '</span>';
+    return '<span class="px-1.5 rounded bg-gray-800 text-gray-400">' + esc(T("not_checked")) + '</span>';
   }
 
   /** @brief Render the status line and the copies from GET /api/backup. */
@@ -77,34 +78,34 @@
     const st = $("bk_status"), list = $("bk_list");
     if (!st || !list || !d) return;
     const lr = d.last_run;
-    let last = "Last run: never";
+    let last = esc(T("last_run", { when: T("never") }));
     if (lr) {
-      last = "Last run: " + esc(when(lr.finished)) + " - " + (lr.ok
-        ? '<span class="text-green-300">ok</span> (' + esc(lr.name) + ", " + esc(size(lr.bytes)) + ")"
-        : '<span class="text-red-300">failed: ' + esc(lr.error) + "</span>");
+      last = esc(T("last_run", { when: when(lr.finished) })) + " - " + (lr.ok
+        ? '<span class="text-green-300">' + esc(T("ok")) + '</span> (' + esc(lr.name) + ", " + esc(size(lr.bytes)) + ")"
+        : '<span class="text-red-300">' + esc(_t("errors.failed_with", { error: lr.error })) + "</span>");
     }
     const sched = d.settings && d.settings.backup_enabled
-      ? "Next due: " + esc(when(d.next_due)) + " (when idle " + esc(d.settings.backup_idle_seconds) + " s)"
-      : '<span class="text-amber-300">Automatic backups are off.</span>';
+      ? esc(T("next_due", { when: when(d.next_due), seconds: d.settings.backup_idle_seconds }))
+      : '<span class="text-amber-300">' + esc(T("auto_off")) + '</span>';
     st.innerHTML = "<div>" + last + "</div><div>" + sched + "</div>" +
-      '<div class="text-gray-500">Folder: ' + esc(d.dir) + (d.running ? " - a backup is running" : "") + "</div>";
+      '<div class="text-gray-500">' + esc(T("folder", { dir: d.dir })) + (d.running ? esc(T("running")) : "") + "</div>";
     const rows = (d.backups || []).map((b) =>
       '<tr class="border-b border-gray-800" data-name="' + esc(b.name) + '">' +
       '<td class="py-1 pr-2">' + esc(when(b.created)) + "</td>" +
       '<td class="py-1 pr-2 text-right">' + esc(size(b.bytes)) + "</td>" +
       '<td class="py-1 pr-2">' + badge(b) + "</td>" +
       '<td class="py-1 flex gap-1 justify-end">' +
-      btn({ label: "Verify", variant: "neutral", attrs: { "data-act": "verify" },
-            title: "Re-check this copy read-only" }) +
-      btn({ label: "Restore", variant: "warn", attrs: { "data-act": "restore" },
-            title: "Replace the database with this copy at the next restart" }) +
-      btn({ label: "Delete", variant: "danger", attrs: { "data-act": "delete" } }) +
+      btn({ label: T("verify"), variant: "neutral", attrs: { "data-act": "verify" },
+            title: T("verify_title") }) +
+      btn({ label: T("restore"), variant: "warn", attrs: { "data-act": "restore" },
+            title: T("restore_title") }) +
+      btn({ label: _t("common.delete"), variant: "danger", attrs: { "data-act": "delete" } }) +
       "</td></tr>").join("");
     list.innerHTML = rows
       ? '<table class="w-full text-xs"><thead><tr class="text-gray-500 text-left">' +
-        '<th class="pr-2">Date</th><th class="pr-2 text-right">Size</th><th class="pr-2">Check</th><th></th>' +
+        '<th class="pr-2">' + esc(T("col_date")) + '</th><th class="pr-2 text-right">' + esc(T("col_size")) + '</th><th class="pr-2">' + esc(T("col_check")) + '</th><th></th>' +
         "</tr></thead><tbody>" + rows + "</tbody></table>"
-      : '<p class="text-xs text-gray-500">No backups yet.</p>';
+      : '<p class="text-xs text-gray-500">' + esc(T("none")) + '</p>';
     if (window.CIMFeatures) CIMFeatures.apply($("bk_tools"));
   }
 
@@ -121,10 +122,10 @@
   async function runNow() {
     const b = $("bk_run");
     if (b) b.disabled = true;
-    msg("Backing up...");
+    msg(T("backing_up"));
     const d = await post("/api/backup/run");
     if (b) b.disabled = false;
-    msg(d.success ? "Backup written: " + ((d.run && d.run.name) || "") : "Backup failed: " + (d.error || "error"));
+    msg(d.success ? T("written", { name: (d.run && d.run.name) || "" }) : T("backup_failed", { error: d.error || T("error") }));
     refresh();
   }
 
@@ -137,24 +138,23 @@
     if (!name) return;
     const act = b.getAttribute("data-act");
     if (act === "verify") {
-      msg("Verifying " + name + "...");
+      msg(T("verifying", { name }));
       const d = await post("/api/backup/verify", { name });
-      msg(d.success ? (d.ok ? name + " is ok." : name + " failed: " + d.error) : "Verify failed: " + d.error);
+      msg(d.success ? (d.ok ? T("is_ok", { name }) : T("name_failed", { name, error: d.error })) : T("verify_failed", { error: d.error }));
     } else if (act === "restore") {
-      if (!confirm("Restore " + name + "?\n\nThe current database is kept aside and replaced by this copy " +
-                   "when the server restarts; a full sync with the files follows.")) return;
+      if (!confirm(T("restore_confirm", { name }))) return;
       const d = await post("/api/backup/restore", { name });
       if (d.success) {
-        msg("Restore staged.");
-        const t = "Restore of " + name + " is staged. Restart the server to apply it.";
+        msg(T("restore_staged"));
+        const t = T("restore_staged_long", { name });
         if (window.showToast) showToast(t); else alert(t);
       } else {
-        msg("Restore failed: " + (d.error || "error"));
+        msg(T("restore_failed", { error: d.error || T("error") }));
       }
     } else if (act === "delete") {
-      if (!confirm("Delete the backup " + name + "?")) return;
+      if (!confirm(T("delete_confirm", { name }))) return;
       const d = await post("/api/backup/delete", { name });
-      msg(d.success ? "Deleted " + name + "." : "Delete failed: " + (d.error || "error"));
+      msg(d.success ? T("deleted", { name }) : T("delete_failed", { error: d.error || T("error") }));
     }
     refresh();
   }

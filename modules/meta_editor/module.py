@@ -167,6 +167,10 @@ def register(host):
     def _bad(msg, code=400):
         return jsonify({"success": False, "error": msg}), code
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("meta_editor.<key>" in locales/) in the request's language."""
+        return core.t("meta_editor." + key, None, **params)
+
     def _items(data):
         """! @brief [(rel, abs)] of the request's images, or (None, error response)."""
         names = data.get("filenames")
@@ -176,20 +180,21 @@ def register(host):
             names = [names]
         if (not isinstance(names, list) or not names or len(names) > _MAX_FILES
                 or not all(isinstance(n, str) and n.strip() for n in names)):
-            return None, _bad("filenames: a non-empty list of paths is required")
-        items, errors = [], {}
+            return None, _bad(tr("msg.filenames_required"))
+        items, errors, missing = [], {}, 0
         for rel in dict.fromkeys(n.strip() for n in names):
             fp = host.safe_path(host.media_dir, rel)
             if not fp or not os.path.isfile(fp):
-                errors[rel] = "file not found"
+                errors[rel] = core.t("errors.file_not_found", None)
+                missing += 1
             elif host.media.kind(fp) != "image":
-                errors[rel] = "not a still image"
+                errors[rel] = tr("msg.not_still")
             else:
                 items.append((rel, fp))
         if not items:
-            if len(errors) == 1 and "file not found" in errors.values():
-                return None, _bad("file not found", 404)
-            return None, (jsonify({"success": False, "error": "no editable images",
+            if len(errors) == 1 and missing:
+                return None, _bad(core.t("errors.file_not_found", None), 404)
+            return None, (jsonify({"success": False, "error": tr("msg.no_editable"),
                                    "errors": errors}), 400)
         return (items, errors), None
 
@@ -303,14 +308,14 @@ def register(host):
         elif data.get("text") not in (None, ""):
             pos = geo_rw.parse(str(data.get("text")))
             if pos is None:
-                return _bad("no coordinates or map link recognised")
+                return _bad(tr("msg.no_coords"))
         else:
             try:
                 pos = (float(data.get("lat")), float(data.get("lon")))
             except (TypeError, ValueError):
-                return _bad("lat and lon (decimal degrees) are required, or clear: true")
+                return _bad(tr("msg.latlon_required"))
             if not geo_rw.valid(*pos):
-                return _bad("lat must be -90..90 and lon -180..180 (and not 0, 0)")
+                return _bad(tr("msg.latlon_range"))
         return _run("Location", items, errors, lambda rel, fp: write_location(rel, fp, pos))
 
     # -- dates -------------------------------------------------------------
@@ -384,25 +389,25 @@ def register(host):
         data = request.get_json(silent=True) or {}
         mode = data.get("mode")
         if mode not in ("set", "shift"):
-            return _bad("mode must be 'set' or 'shift'")
+            return _bad(tr("msg.mode_values"))
         got, err = _items(data)
         if err:
             return err
         items, errors = got
         offset = parse_offset(data.get("offset"))
         if offset is None:
-            return _bad("offset must look like +02:00")
+            return _bad(tr("msg.offset_format"))
         if mode == "set":
             dt = parse_datetime(data.get("datetime"))
             if dt is None:
-                return _bad("datetime must look like 2021-05-04T13:30:00")
+                return _bad(tr("msg.datetime_format"))
             return _run("Set date", items, errors, lambda rel, fp: write_date(rel, fp, dt, offset))
         try:
             delta = timedelta(seconds=float(data.get("shift_seconds")))
         except (TypeError, ValueError, OverflowError):
-            return _bad("shift_seconds (a number, may be negative) is required")
+            return _bad(tr("msg.shift_required"))
         if not delta:
-            return _bad("shift_seconds must not be 0")
+            return _bad(tr("msg.shift_zero"))
 
         def shift(rel, fp):
             cur, cur_off = original_date(rel, fp)
@@ -446,7 +451,7 @@ def register(host):
         data = request.get_json(silent=True) or {}
         op = _TURNS.get(str(data.get("direction") or "").lower())
         if op is None:
-            return _bad("direction must be 'left', 'right' or 'flip'")
+            return _bad(tr("msg.direction_values"))
         got, err = _items(data)
         if err:
             return err
@@ -485,18 +490,18 @@ def register(host):
             try:
                 l, t, r, b = (float(raw[k]) for k in ("left", "top", "right", "bottom"))
             except (KeyError, TypeError, ValueError):
-                return _bad("crop must be {left, top, right, bottom} (0..1) or null")
+                return _bad(tr("msg.crop_shape"))
             if not all(-1e-6 <= v <= 1 + 1e-6 for v in (l, t, r, b)):
-                return _bad("crop edges must be within 0..1")
+                return _bad(tr("msg.crop_edges"))
             if r - l < 1e-3 or b - t < 1e-3:
-                return _bad("crop is empty")
+                return _bad(tr("msg.crop_empty"))
             crop = common.clean_crop(raw)   # None: the whole frame, i.e. a reset
         try:
             angle = float(data.get("angle") or 0.0)
         except (TypeError, ValueError):
-            return _bad("angle must be a number")
+            return _bad(tr("msg.angle_number"))
         if abs(angle) > 45:
-            return _bad("angle must be within -45..45 degrees")
+            return _bad(tr("msg.angle_range"))
         return _run("Crop", items, errors, lambda rel, fp: write_crop(rel, fp, crop, angle))
 
     # -- read / jobs -------------------------------------------------------
@@ -521,7 +526,7 @@ def register(host):
     def api_job(job_id):
         job = jobs.get(job_id)
         if job is None:
-            return _bad("no such job", 404)
+            return _bad(tr("msg.no_such_job"), 404)
         return jsonify({"success": True, "job": dict(job, errors=dict(job["errors"]))})
 
     # -- gallery tiles: a version busts the browser's year-long thumbnail cache --

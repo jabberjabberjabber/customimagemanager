@@ -146,8 +146,7 @@ def register(host):
             q = request.args.get("q", "").strip()
             if q.lower().startswith("sem:") or q.startswith("~"):
                 return jsonify({"success": False,
-                                "error": "A slideshow over a semantic search is not available; "
-                                         "select the pictures and start it from the selection."})
+                                "error": core.t("slideshow.msg.no_semantic", None)})
             where_sql, params, _, structured = core.files_where(
                 q, request.args.get("folder", "").strip(), request.args.get("album", "").strip())
             cur = host.db().execute(

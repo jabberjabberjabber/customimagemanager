@@ -37,6 +37,9 @@
   // -- helpers -----------------------------------------------------------
   const esc = s => String(s).replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** @brief This module's UI text (modules/timeline/locales, under "timeline.ui."); H escapes it. */
+  const T = (k, p) => _t("timeline.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const thumb = rel => "/api/thumb/" + encodeURIComponent(rel);
   const isVid = (f, kind) => kind === "video" || (typeof isVideoFile === "function" && isVideoFile(f));
 
@@ -49,7 +52,7 @@
   async function getJSON(url) {
     const r = await fetch(url);
     const d = await r.json().catch(() => ({ success: false, error: "HTTP " + r.status }));
-    if (!d.success) throw new Error(d.error || "request failed");
+    if (!d.success) throw new Error(d.error || _t("errors.request_failed"));
     return d;
   }
 
@@ -58,7 +61,7 @@
     return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
   }
   function label(key, kind) {
-    if (key === "undated") return "Undated";
+    if (key === "undated") return T("undated");
     const dt = ymd(key);
     const o = { timeZone: "UTC" };
     if (kind === "month") return dt.toLocaleDateString(undefined, { ...o, month: "long" });
@@ -77,10 +80,10 @@
         <span class="tl-count" id="tl_count"></span>
         <span class="flex-1"></span>
         <div class="tl-levels">
-          ${LEVELS.map(l => `<button type="button" data-tl-level="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join("")}
+          ${LEVELS.map(l => `<button type="button" data-tl-level="${l}">${H("level." + l)}</button>`).join("")}
         </div>
-        <button type="button" class="tl-zoom" data-tl-zoom="-1" title="Zoom out (ctrl + wheel)">-</button>
-        <button type="button" class="tl-zoom" data-tl-zoom="1" title="Zoom in (ctrl + wheel)">+</button>
+        <button type="button" class="tl-zoom" data-tl-zoom="-1" title="${H("zoom_out")}">-</button>
+        <button type="button" class="tl-zoom" data-tl-zoom="1" title="${H("zoom_in")}">+</button>
       </div>
       <div class="tl-main">
         <div class="tl-body" id="tl_body"></div>
@@ -111,12 +114,12 @@
   function syncCrumb() {
     if (!S.crumb) return;
     const a = S.anchor;
-    const parts = [`<button type="button" data-crumb="years">All</button>`];
+    const parts = [`<button type="button" data-crumb="years">${H("all")}</button>`];
     if (a && a !== "undated" && S.level !== "years") {
       parts.push(`<button type="button" data-crumb="months" data-key="${a.slice(0, 4)}">${a.slice(0, 4)}</button>`);
       if (S.level === "days" && a.length >= 7)
         parts.push(`<span>${esc(label(a.slice(0, 7), "month"))}</span>`);
-    } else if (a === "undated" && S.level !== "years") parts.push("<span>Undated</span>");
+    } else if (a === "undated" && S.level !== "years") parts.push(`<span>${H("undated")}</span>`);
     S.crumb.innerHTML = parts.join('<span class="tl-sep">›</span>');
     S.crumb.querySelectorAll("[data-crumb]").forEach(b =>
       b.addEventListener("click", () => setLevel(b.dataset.crumb, b.dataset.key || "")));
@@ -269,7 +272,7 @@
         ticks.push(`<span class="tl-tick tl-tick-m" style="top:${top}" data-tick="${esc(b.key)}"></span>`);
       }
     }
-    S.rail.innerHTML = `<div class="tl-scrub-track" title="Drag to scroll through time">
+    S.rail.innerHTML = `<div class="tl-scrub-track" title="${H("scrub_tip")}">
         ${ticks.join("")}
         <span class="tl-scrub-thumb"></span>
         <span class="tl-scrub-label hidden"></span>
@@ -316,7 +319,7 @@
       const key = scrubTo(frac);
       track.dataset.at = key;
       if (lab) {
-        lab.textContent = key === "undated" ? "Undated" : label(key, "monthyear");
+        lab.textContent = key === "undated" ? T("undated") : label(key, "monthyear");
         lab.style.top = (Math.max(0, Math.min(1, frac)) * 100).toFixed(3) + "%";
         lab.classList.remove("hidden");
       }
@@ -351,8 +354,8 @@
   async function renderYears(gen) {
     const d = await getJSON("/api/timeline/buckets?" + params({ level: "year", samples: 9 }));
     if (gen !== S.gen) return;
-    S.count.textContent = `${fmt(d.total)} files`;
-    if (!d.buckets.length) return setBusy("Nothing matches.");
+    S.count.textContent = T("n_files", { n: fmt(d.total) });
+    if (!d.buckets.length) return setBusy(T("nothing"));
     S.body.innerHTML = `<div class="tl-cards tl-years">${d.buckets.map(b => card(b, label(b.key), "", "tl-sq")).join("")}</div>`;
     S.body.querySelectorAll(".tl-card").forEach(c =>
       c.addEventListener("click", () => setLevel("months", c.dataset.key)));
@@ -363,8 +366,8 @@
   async function renderMonths(gen) {
     const d = await getJSON("/api/timeline/buckets?" + params({ level: "month", samples: 6 }));
     if (gen !== S.gen) return;
-    S.count.textContent = `${fmt(d.total)} files`;
-    if (!d.buckets.length) return setBusy("Nothing matches.");
+    S.count.textContent = T("n_files", { n: fmt(d.total) });
+    if (!d.buckets.length) return setBusy(T("nothing"));
     const byYear = new Map();
     for (const b of d.buckets) {
       const y = b.key === "undated" ? "undated" : b.key.slice(0, 4);
@@ -375,9 +378,9 @@
     for (const [y, list] of byYear) {
       const n = list.reduce((a, b) => a + b.count, 0);
       html += `<section class="tl-section" data-key="${y}">
-        <h3 class="tl-h"><button type="button" data-zoomyear="${y}">${y === "undated" ? "Undated" : y}</button><i>${fmt(n)}</i></h3>
+        <h3 class="tl-h"><button type="button" data-zoomyear="${y}">${y === "undated" ? H("undated") : y}</button><i>${fmt(n)}</i></h3>
         <div class="tl-cards tl-months">${list.map(b =>
-          card(b, b.key === "undated" ? "Undated" : label(b.key, "month"), "", "tl-wide")).join("")}</div>
+          card(b, b.key === "undated" ? T("undated") : label(b.key, "month"), "", "tl-wide")).join("")}</div>
       </section>`;
     }
     S.body.innerHTML = html;
@@ -393,13 +396,13 @@
   async function renderDays(gen) {
     const d = await getJSON("/api/timeline/buckets?" + params({ level: "month" }));
     if (gen !== S.gen) return;
-    S.count.textContent = `${fmt(d.total)} files`;
-    if (!d.buckets.length) return setBusy("Nothing matches.");
+    S.count.textContent = T("n_files", { n: fmt(d.total) });
+    if (!d.buckets.length) return setBusy(T("nothing"));
     const cols = Math.max(1, Math.floor((S.body.clientWidth - 16) / TILE));
     S.body.innerHTML = d.buckets.map(b => {
       const est = Math.ceil(b.count / cols) * TILE + 40 * Math.min(b.count, 8);
       return `<section class="tl-section tl-month" data-key="${esc(b.key)}" data-count="${b.count}" style="min-height:${est}px">
-        <h3 class="tl-h tl-sticky"><button type="button" class="tl-monthsel" data-month="${esc(b.key)}" title="Select / deselect this month">✓</button>${esc(b.key === "undated" ? "Undated" : label(b.key, "monthyear"))}<i>${fmt(b.count)}</i></h3>
+        <h3 class="tl-h tl-sticky"><button type="button" class="tl-monthsel" data-month="${esc(b.key)}" title="${H("select_month")}">✓</button>${esc(b.key === "undated" ? T("undated") : label(b.key, "monthyear"))}<i>${fmt(b.count)}</i></h3>
         <div class="tl-month-body"></div>
       </section>`;
     }).join("");
@@ -466,9 +469,9 @@
       block.className = "tl-day";
       block.dataset.key = day;
       block.innerHTML = `<div class="tl-day-h">
-          <button type="button" class="tl-daysel" title="Select / deselect this day">✓</button>
-          <span>${esc(day === "undated" ? "Undated" : label(day, "day"))}</span><i>${fmt(list.length)}</i>
-          ${otd && day !== "undated" ? `<button type="button" class="tl-otd" data-feature="memories" title="This day in other years">On this day</button>` : ""}
+          <button type="button" class="tl-daysel" title="${H("select_day")}">✓</button>
+          <span>${esc(day === "undated" ? T("undated") : label(day, "day"))}</span><i>${fmt(list.length)}</i>
+          ${otd && day !== "undated" ? `<button type="button" class="tl-otd" data-feature="memories" title="${H("otd_tip")}">${H("otd")}</button>` : ""}
         </div><div class="tl-grid"></div>`;
       const grid = block.querySelector(".tl-grid");
       for (const f of list) grid.appendChild(tile(f));
@@ -527,7 +530,7 @@
     if (S.secObs) { S.secObs.disconnect(); S.secObs = null; }
     S.loaded.clear();
     syncChrome();
-    setBusy("Loading...");
+    setBusy(_t("common.loading"));
     try {
       if (S.level === "years") await renderYears(gen);
       else if (S.level === "months") await renderMonths(gen);

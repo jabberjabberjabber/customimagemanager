@@ -46,6 +46,7 @@ RUN apt-get update \
             git \
             libjxl-tools \
             ffmpeg \
+            mkvtoolnix \
             libgl1 \
             libglib2.0-0 \
             libexiv2-dev \

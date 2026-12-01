@@ -15,5 +15,33 @@
     "memories_show_on_start": {
       "label": "Memories: show 'On this day' when the app loads"
     }
+  },
+  "ui": {
+    "title": "Memories",
+    "prev_day": "Previous day",
+    "next_day": "Next day",
+    "back_today": "Back to today",
+    "today": "Today",
+    "files_in_years": {
+      "one": "{files} files in {n} year",
+      "other": "{files} files in {n} years"
+    },
+    "none": "No memories for {date}.",
+    "none_window": "No memories for {date} (+-{days} days).",
+    "play": "Play",
+    "play_title": "Slideshow of this memory",
+    "showing": "showing {n} of {total}",
+    "open": "Open Memories",
+    "on_this_day": "On this day",
+    "hide_session": "Hide for this session",
+    "view_title": "Memories (on this day in earlier years)"
+  },
+  "msg": {
+    "bad_date_format": "date must be YYYY-MM-DD",
+    "bad_date": "date must be a real date",
+    "years_ago": {
+      "one": "1 year ago",
+      "other": "{n} years ago"
+    }
   }
 }

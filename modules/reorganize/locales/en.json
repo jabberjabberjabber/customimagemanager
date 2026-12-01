@@ -19,5 +19,58 @@
       "label": "Use the file date when nothing was taken",
       "help": "Off: {year} {month} {day} {date} stay empty without a taken date."
     }
+  },
+  "tabs": {
+    "reorganize": "Reorganize"
+  },
+  "msg": {
+    "a_run_is_already_in_progress": "a run is already in progress",
+    "a_run_is_in_progress": "a run is in progress",
+    "nothing_to_undo": "nothing to undo"
+  },
+  "ui": {
+    "preview_failed": "preview failed",
+    "no_files": "No files in the library yet.",
+    "computing": "Computing...",
+    "collision": "renamed to avoid a collision",
+    "would_move": "{n} of {total} would move",
+    "first_500": " (first 500 shown)",
+    "dry_confirm": "Dry run: nothing is moved, the result is only counted. Continue?",
+    "run_confirm": "Move the files of this scope to their template paths now?",
+    "run_failed": "run failed",
+    "undo_confirm": "Move the files of the last run back where they came from?",
+    "restored": "Restored {n} file(s), {skipped} skipped",
+    "undo_failed": "undo failed",
+    "running": "Running: {done} / {total}, {moved} moved, {skipped} skipped",
+    "running_dry": "Running (dry run): {done} / {total}, {moved} moved, {skipped} skipped",
+    "n_errors": ", {n} errors",
+    "last": "Last run: {moved} moved, {skipped} skipped, {errors} errors",
+    "last_dry": "Last run (dry run): {moved} moved, {skipped} skipped, {errors} errors",
+    "cancelled": ", cancelled",
+    "no_run": "No run yet.",
+    "template": "Template: {kind}",
+    "kind": {
+      "image": "image",
+      "video": "video",
+      "audio": "audio",
+      "book": "book"
+    },
+    "reset": "reset to default",
+    "help": "Paths are built from tokens: {tokens}. Filters: {filters}. Unknown tokens are empty and empty segments collapse. The file keeps its name unless the last segment uses {name} or {ext}.",
+    "example": "Example",
+    "scope": "Scope",
+    "scope_library": "whole library",
+    "scope_folder": "current folder",
+    "scope_search": "current search",
+    "dry_run": "dry run",
+    "preview": "Preview",
+    "run": "Run",
+    "undo": "Undo last run",
+    "in_place": "Every selected file is already in place.",
+    "move_confirm": "Move {n} of {total} selected file(s)?",
+    "reorganizing": "Reorganizing {n} file(s)...",
+    "done": "Reorganize: {moved} moved, {skipped} skipped",
+    "bulk": "Reorganize selected",
+    "bulk_title": "Move the selected files to their template paths"
   }
 }

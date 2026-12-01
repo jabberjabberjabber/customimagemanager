@@ -105,13 +105,19 @@ class Guarded:
 class Capability:
     """! @brief A named slot with a canonical input / output contract."""
     def __init__(self, cap_id, *, summary, input, output, owner, label=None,
-                 hidden=False, background=False, group=None):
+                 hidden=False, background=False, group=None, media="image", kind="model"):
         self.id = cap_id
+        # "model": pick one model; "pipeline": runs the other capabilities of its group
+        # in order (the Models tab draws it as the group's head, not as one more model)
+        self.kind = kind or "model"
+        # what it runs on ("image", "audio", "video", "text"): the wording of its
+        # "run in the background on every ..." switch
+        self.media = media or "image"
         # a picker subsection it is listed in ("people"), None = the main list
         self.group = group or None
         self.label = label or cap_id  # picker heading
         self.hidden = bool(hidden)  # kept out of the picker
-        # output is region-shaped and useful unprompted: offer "run on every image"
+        # output is region-shaped and useful unprompted: offer "run on every <media>"
         self.background = bool(background)
         self.summary = summary
         self.input = input
@@ -124,6 +130,7 @@ class Capability:
     def as_dict(self):
         return {"id": self.id, "label": self.label, "hidden": self.hidden,
                 "background": self.background, "summary": self.summary, "group": self.group,
+                "media": self.media, "kind": self.kind,
                 "input": self.input, "output": self.output, "owner": self.owner}
 
 
@@ -340,7 +347,7 @@ class ModelBroker:
         self._current_module = None  # set by the loader while a module registers
 
     def declare(self, cap_id, *, summary, input, output, owner=None, label=None,
-                hidden=False, background=False, group=None):
+                hidden=False, background=False, group=None, media="image", kind="model"):
         """! @brief Declare a capability contract; the first declarer owns it.
         @throws ValueError when a re-declaration's contract differs.
         """
@@ -357,7 +364,8 @@ class ModelBroker:
                 return existing
             cap = Capability(cap_id, summary=summary, input=input,
                              output=output, owner=owner, label=label,
-                             hidden=hidden, background=background, group=group)
+                             hidden=hidden, background=background, group=group, media=media,
+                             kind=kind)
             self._caps[cap_id] = cap
             self._providers.setdefault(cap_id, {})
             return cap

@@ -4,8 +4,10 @@
  *
  * Whatever pane runs under the corner - the controls tab bar, a centre pane's
  * header (music player, reader), a theme's header - gets its header row padded
- * clear of it (.cim-corner-clear). No pane or module has to know the corner is
- * there: the row is found by position, again whenever the layout changes. Content
+ * clear of it (.cim-corner-clear). A row whose content does not fit beside the
+ * corner (a narrow controls pane: its tabs would spill back under it) moves down
+ * below the corner instead (.cim-corner-below). No pane or module has to know the
+ * corner is there: the row is found by position, again whenever the layout changes. Content
  * that fills a pane to the top (a page, a picture) may run under the corner; a
  * header row, with its buttons, may not.
  *
@@ -52,10 +54,28 @@
     root.setProperty('--cim-corner-h', Math.ceil(r.bottom) + 'px');
     // a cleared row is found again through its own padding, so it keeps the class
     const row = w ? rowUnder(c, r) : null;
-    if (row === cleared) return;
-    if (cleared) cleared.classList.remove('cim-corner-clear');
-    if (row) row.classList.add('cim-corner-clear');
+    if (row !== cleared && cleared) cleared.classList.remove('cim-corner-clear', 'cim-corner-below');
     cleared = row;
+    if (row) fit(row);
+  }
+
+  /** @brief Pad the row clear of the corner; when its content then spills past the
+   *  padding (items that can't shrink or wrap), put the row below the corner instead. */
+  function fit(row) {
+    row.classList.remove('cim-corner-below');
+    row.classList.add('cim-corner-clear');
+    const box = row.getBoundingClientRect();
+    const edge = box.right - parseFloat(getComputedStyle(row).paddingRight || 0) + 0.5;
+    // every descendant with a box: tabs may sit in a display:contents wrapper
+    const spills = row.scrollWidth > row.clientWidth + 1 ||
+      [...row.querySelectorAll('*')].some(el => {
+        const b = el.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && b.right > edge;
+      });
+    if (spills) {
+      row.classList.remove('cim-corner-clear');
+      row.classList.add('cim-corner-below');
+    }
   }
 
   function schedule() {

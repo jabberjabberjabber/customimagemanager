@@ -502,6 +502,8 @@ canvas {
   font: 12px system-ui; color: var(--cim-gray-300, #cbd5e1);
 }
 .cim-corner-clear { padding-right: calc(var(--cim-corner-w, 0px) + 20px) !important; }
+/* a row too full to sit beside the corner goes under it (corner.js fit) */
+.cim-corner-below { padding-top: var(--cim-corner-h, 0px) !important; }
 
 /* A small spinning circle (Settings -> Storage while usage is being counted). */
 .cim-spinner { display: inline-block; width: 12px; height: 12px; border-radius: 50%;

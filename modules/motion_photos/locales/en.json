@@ -15,5 +15,14 @@
     "motion_hover_play": {
       "label": "Play motion photos on hover in the gallery"
     }
+  },
+  "ui": {
+    "badge": "LIVE",
+    "badge_tip": "Motion photo",
+    "sound_tip": "Sound on / off",
+    "unmute": "Unmute",
+    "mute": "Mute",
+    "button": "Live",
+    "button_tip": "Play the motion: click to loop, press and hold to play while held"
   }
 }

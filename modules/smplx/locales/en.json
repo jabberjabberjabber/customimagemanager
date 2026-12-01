@@ -2,5 +2,13 @@
   "module": {
     "name": "SMPL-X body model",
     "description": "Shape parameters -> neutral-pose body mesh via SMPL-X."
+  },
+  "models": {
+    "body_mesh": {
+      "smplx": {
+        "label": "SMPL-X",
+        "note": "Meta/MPI parametric body. Needs the licensed SMPLX_<GENDER>.npz files in models/smplx/bodymesh (not auto-downloaded)."
+      }
+    }
   }
 }

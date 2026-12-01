@@ -32,6 +32,8 @@ let readerSaveTimer = null;
 let readerToc = [];
 
 const _rd = id => document.getElementById(id);
+/** @brief This module's reader text (modules/books/locales, under "books.ui.reader."). */
+const _rdT = (k, p) => _t("books.ui.reader." + k, p);
 
 /* ==========================================================================
  * OPEN / CLOSE
@@ -61,8 +63,7 @@ async function openReader(book, jumpSection) {
   if (readerMode === 'paged') {
     readerPageCount = book.page_count || 0;
     if (!readerPageCount) {
-      showReaderEmpty('This archive reported no pages. The container may need '
-                      + 'rarfile / py7zr installed on the server.', null);
+      showReaderEmpty(_rdT("no_pages"), null);
       return;
     }
     _rd('reader_paged').classList.remove('hidden');
@@ -80,10 +81,10 @@ async function openReader(book, jumpSection) {
   if (!readerSectionCount) {
     // No sections yet - either not extracted, or extraction failed. Say which.
     if (book.text_status === 'needs_backend' || book.text_status === 'failed') {
-      showReaderEmpty(book.text_error || 'Text could not be extracted.', null);
+      showReaderEmpty(book.text_error || _rdT("extract_failed"), null);
     } else {
-      showReaderEmpty('Text has not been extracted from this book yet.',
-                      'Extract text now');
+      showReaderEmpty(_rdT("not_extracted"),
+                      _rdT("extract_now"));
     }
     return;
   }
@@ -103,7 +104,7 @@ function closeReader() {
   _rd('reader_paged').classList.add('hidden');
   _rd('reader_toc').classList.add('hidden');
   _rd('reader_empty').classList.remove('hidden');
-  _rd('reader_title').textContent = 'No book open';
+  _rd('reader_title').textContent = _rdT("no_book");
   _rd('reader_sub').textContent = '-';
 }
 
@@ -140,7 +141,7 @@ async function showSection(idx, fraction, dir) {
   const d = await r.json();
   const box = _rd('reader_content');
   if (!d.success) {
-    box.innerHTML = `<p class="text-amber-400 text-sm">${d.error || 'Could not load section.'}</p>`;
+    box.innerHTML = `<p class="text-amber-400 text-sm">${d.error || _escAttr(_rdT("section_failed"))}</p>`;
     return;
   }
   readerSection = idx;
@@ -241,7 +242,7 @@ async function showPage(n) {
   wrap.innerHTML = nums.map(i => `
     <div class="relative" data-pagewrap="${i}">
       <img src="/api/books/page/${encodeURI(readerBook.rel_path)}?n=${i}"
-           data-page="${i}" alt="page ${i + 1}" class="reader-page block">
+           data-page="${i}" alt="${_escAttr(_rdT("page_alt", { n: i + 1 }))}" class="reader-page block">
       <div data-overlay="${i}" class="absolute inset-0 hidden"></div>
     </div>`).join('');
   _applyPageFit();
@@ -301,7 +302,7 @@ async function reloadPageAnalysis(force) {
 function _drawPanels(box, d) {
   if (!d || !d.analysed || !d.panels?.length) {
     box.innerHTML = '<div class="absolute left-1 top-1 text-[10px] bg-black/70 '
-                  + 'text-gray-400 px-1.5 py-0.5 rounded">no panel data</div>';
+                  + 'text-gray-400 px-1.5 py-0.5 rounded">' + _escAttr(_rdT("no_panel_data")) + '</div>';
     return;
   }
   const byPanel = {};
@@ -315,7 +316,7 @@ function _drawPanels(box, d) {
     const w = (p.w * 100).toFixed(3);
     const h = (p.h * 100).toFixed(3);
     const text = (byPanel[i] || []).join(' ');
-    const title = text ? `Panel ${p.order + 1}\n${text}` : `Panel ${p.order + 1}`;
+    const title = text ? `${_rdT("panel", { n: p.order + 1 })}\n${text}` : _rdT("panel", { n: p.order + 1 });
     return `<div class="absolute border-2 border-sky-400/80 rounded-sm
                         hover:bg-sky-400/20 transition-colors group"
                  style="left:${left}%;top:${top}%;width:${w}%;height:${h}%"
@@ -332,7 +333,7 @@ function _drawPanels(box, d) {
   }).join('')
   + `<div class="absolute right-1 top-1 text-[10px] bg-black/70 text-sky-300
                  px-1.5 py-0.5 rounded pointer-events-none">
-       ${d.panels.length} panels${d.engine ? ' | ' + d.engine : ''}${d.rtl ? ' | RTL' : ''}
+       ${_escAttr(_rdT("n_panels", { n: d.panels.length }))}${d.engine ? ' | ' + d.engine : ''}${d.rtl ? ' | RTL' : ''}
      </div>`;
 }
 
@@ -372,7 +373,7 @@ function updateReaderPosition() {
   let pct = 0, label = '-';
   if (readerMode === 'paged') {
     pct = readerPageCount ? (readerPage / (readerPageCount - 1 || 1)) * 100 : 0;
-    label = `page ${readerPage + 1} / ${readerPageCount}`;
+    label = _rdT("pos_page", { page: readerPage + 1, total: readerPageCount });
   } else {
     const box = _rd('reader_content');
     const cols = parseInt(_rd('rs_columns').value, 10) > 1;
@@ -466,7 +467,7 @@ function renderToc() {
   el.innerHTML = readerToc.map(s => `
     <div data-toc="${s.idx}" onclick="showSection(${s.idx}, 0)"
          class="px-2 py-1 rounded cursor-pointer hover:bg-gray-800 truncate text-gray-400">
-      ${s.title ? escapeHtml(s.title) : 'Section ' + (s.idx + 1)}
+      ${s.title ? escapeHtml(s.title) : escapeHtml(_rdT("section", { n: s.idx + 1 }))}
     </div>`).join('');
 }
 
@@ -483,8 +484,8 @@ async function addBookmark() {
   if (!readerBook) return;
   const loc = currentLocator();
   const label = readerMode === 'paged'
-    ? `Page ${readerPage + 1}`
-    : (readerToc[readerSection]?.title || `Section ${readerSection + 1}`);
+    ? _rdT("bookmark_page", { n: readerPage + 1 })
+    : (readerToc[readerSection]?.title || _rdT("section", { n: readerSection + 1 }));
   await fetch('/api/books/bookmarks', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rel_path: readerBook.rel_path, locator: loc, label })

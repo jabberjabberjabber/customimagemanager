@@ -15,5 +15,23 @@
       "label": "Suppress repeats for (minutes)",
       "help": "0 = never."
     }
+  },
+  "ui": {
+    "ago": {
+      "now": "just now",
+      "m": "{n}m ago",
+      "h": "{n}h ago",
+      "d": "{n}d ago"
+    },
+    "unread": {
+      "one": "{n} unread notification",
+      "other": "{n} unread notifications"
+    },
+    "title": "Notifications",
+    "n_new": "{n} new notifications: {title}",
+    "mark_read": "Mark all read",
+    "clear": "Clear",
+    "load_failed": "Could not load notifications.",
+    "empty": "No notifications."
   }
 }

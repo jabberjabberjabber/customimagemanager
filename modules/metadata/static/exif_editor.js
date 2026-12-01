@@ -6,6 +6,7 @@
  */
 (function () {
   "use strict";
+  const T = (k, p) => _t("metadata.ui.ed." + k, p);
 
   const root = () => document.getElementById("exif-editor");
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -13,6 +14,7 @@
   function setStatus(msg, kind) {
     const s = $("#exif-status");
     if (!s) return;
+    delete s.dataset.unsaved;
     s.textContent = msg || "";
     s.className = "exif-status" + (kind ? " " + kind : "");
   }
@@ -37,8 +39,8 @@
     const btn = $("#exif-save");
     if (btn) btn.disabled = dirty.size === 0;
     const s = $("#exif-status");
-    if (dirty.size) setStatus(`${dirty.size} unsaved change${dirty.size === 1 ? "" : "s"}`);
-    else if (s && s.textContent.indexOf("unsaved") !== -1) setStatus("");
+    if (dirty.size) { setStatus(_tn("metadata.ui.ed.unsaved", dirty.size)); if (s) s.dataset.unsaved = "1"; }
+    else if (s && s.dataset.unsaved) setStatus("");
   }
 
   function renderFieldInput(f) {
@@ -52,8 +54,8 @@
       const span = document.createElement("span");
       span.className = "exif-binary";
       span.textContent = f.present
-        ? (f.dtype === "undef" ? String(f.raw) : "[binary data present]")
-        : "[none]";
+        ? (f.dtype === "undef" ? String(f.raw) : T("binary_present"))
+        : T("none");
       wrap.appendChild(span);
       return wrap;
     }
@@ -63,7 +65,7 @@
       const sel = document.createElement("select");
       sel.disabled = !editable;
       const blank = document.createElement("option");
-      blank.value = ""; blank.textContent = "- unset -";
+      blank.value = ""; blank.textContent = T("unset");
       sel.appendChild(blank);
       const rawStr = f.raw == null ? "" : String(f.raw);
       let matched = false;
@@ -77,7 +79,7 @@
       if (f.present && !matched) {
         const opt = document.createElement("option");
         opt.value = rawStr;
-        opt.textContent = `⚠ unknown value (${rawStr})`;
+        opt.textContent = "⚠ " + T("unknown_value", { value: rawStr });
         opt.selected = true;
         sel.appendChild(opt);
       }
@@ -92,7 +94,7 @@
       const ta = document.createElement("textarea");
       ta.rows = 2;
       ta.value = original;
-      ta.placeholder = f.present ? "" : "(empty)";
+      ta.placeholder = f.present ? "" : T("empty");
       if (!editable) ta.readOnly = true;
       else ta.addEventListener("input", () => markDirty(f.name, ta.value, original));
       wrap.appendChild(ta);
@@ -104,7 +106,7 @@
     inp.type = numeric ? "number" : "text";
     if (f.length) inp.maxLength = f.length;
     inp.value = original;
-    inp.placeholder = f.present ? "" : "(empty)";
+    inp.placeholder = f.present ? "" : T("empty");
     if (!editable) inp.readOnly = true;
     else inp.addEventListener("input", () => markDirty(f.name, inp.value, original));
     wrap.appendChild(inp);
@@ -128,8 +130,8 @@
     const cnt = f.count === 0 ? "[n]" : (f.count ? `[${f.count}]` : (f.length ? `[${f.length}]` : ""));
     $(".exif-field-type", node).textContent = f.dtype + cnt;
     const roEl = $(".exif-field-ro", node);
-    if (f.generated) { roEl.textContent = "generated"; roEl.classList.add("is-generated"); }
-    else roEl.textContent = f.writable ? "" : "read-only";
+    if (f.generated) { roEl.textContent = T("generated"); roEl.classList.add("is-generated"); }
+    else roEl.textContent = f.writable ? "" : T("read_only");
     const note = $(".exif-field-note", node);
     note.textContent = f.note || "";
     return node;
@@ -146,7 +148,7 @@
     if (!unknown || !unknown.length) return;
     const head = document.createElement("div");
     head.className = "exif-unknown-head";
-    head.textContent = `Unmapped tags on file (${unknown.length})`;
+    head.textContent = T("unmapped_tags", { n: unknown.length });
     container.appendChild(head);
     unknown.forEach((u) => {
       const row = document.createElement("div");
@@ -166,7 +168,7 @@
     $(".exif-group-desc", node).textContent = grp.description || "";
 
     const badge = $(".exif-group-badge", node);
-    badge.textContent = grp.mapped ? "mapped" : "unmapped";
+    badge.textContent = grp.mapped ? T("mapped") : T("unmapped");
     badge.classList.add(grp.mapped ? "mapped" : "unmapped");
 
     // collapse / expand
@@ -184,7 +186,7 @@
     if (!shown && grp.mapped) {
       const div = document.createElement("div");
       div.className = "exif-empty";
-      div.textContent = showEmpty ? "No fields." : "No populated fields (toggle 'Show empty fields').";
+      div.textContent = showEmpty ? T("no_fields") : T("no_populated");
       fieldsHolder.appendChild(div);
     }
 
@@ -200,7 +202,7 @@
     const grps = current.groups.filter((g) => showUnmapped || g.mapped ||
       (g.unknown && g.unknown.length));
     if (!grps.length) {
-      grpEl.innerHTML = `<div class="exif-empty">No groups to show. Toggle "Show unmapped groups".</div>`;
+      grpEl.innerHTML = `<div class="exif-empty">${esc(T("exif.nothing_to_show"))}</div>`;
     } else {
       grps.forEach((g) => grpEl.appendChild(renderGroup(g)));
     }
@@ -209,19 +211,19 @@
       (n, g) => n + (g.fields || []).filter((f) => f.present).length, 0);
     const unknown = current.groups.reduce((n, g) => n + (g.unknown ? g.unknown.length : 0), 0);
     $("#exif-summary").innerHTML =
-      `<span><b>${present}</b> populated field${present === 1 ? "" : "s"}</span>` +
-      `<span><b>${unknown}</b> unmapped tag${unknown === 1 ? "" : "s"}</span>`;
+      `<span>${_tn("metadata.ui.ed.populated", present, { b: `<b>${present}</b>` })}</span>` +
+      `<span>${_tn("metadata.ui.ed.unmapped_n", unknown, { b: `<b>${unknown}</b>` })}</span>`;
     const src = $("#exif-source");
-    if (src) src.textContent = current.source ? `← ${current.source}` : "(no EXIF found)";
+    if (src) src.textContent = current.source ? `← ${current.source}` : T("exif.none_found");
   }
 
   async function load(filename) {
-    if (!filename) { setStatus("no file", "err"); return; }
+    if (!filename) { setStatus(_t("errors.no_file"), "err"); return; }
     root().dataset.filename = filename;
     dirty.clear();
     const btn = $("#exif-save");
     if (btn) btn.disabled = true;
-    setStatus("loading...");
+    setStatus(_t("common.loading"));
     try {
       const r = await fetch("/api/exif/read", {
         method: "POST",
@@ -229,16 +231,16 @@
         body: JSON.stringify({ filename }),
       });
       const d = await r.json();
-      if (!d.success) throw new Error(d.error || "read failed");
+      if (!d.success) throw new Error(d.error || T("read_failed"));
       current = d.data;
       render();
-      setStatus("loaded", "ok");
+      setStatus(T("loaded"), "ok");
     } catch (e) {
       current = null;
       $("#exif-groups").innerHTML =
-        `<div class="exif-empty">Failed to read EXIF: ${esc(e.message)}</div>`;
+        `<div class="exif-empty">${esc(T("exif.read_error", { error: e.message }))}</div>`;
       $("#exif-summary").innerHTML = "";
-      setStatus("error", "err");
+      setStatus(T("error"), "err");
     }
   }
 
@@ -247,7 +249,7 @@
     if (!filename || dirty.size === 0) return;
     const patch = {};
     dirty.forEach((v, k) => { patch[k] = v; });
-    setStatus("saving...");
+    setStatus(_t("common.saving"));
     const btn = $("#exif-save");
     if (btn) btn.disabled = true;
     try {
@@ -257,20 +259,20 @@
         body: JSON.stringify({ kind: "exif", filename, patch }),
       });
       const d = await r.json();
-      if (!d.success) throw new Error(d.error || "write failed");
+      if (!d.success) throw new Error(d.error || T("write_failed"));
       const res = d.result || {};
       const nw = (res.written || []).length;
       const nd = (res.deleted || []).length;
       const nr = (res.rejected || []).length;
       const ns = (res.skipped || []).length;
-      let msg = `saved ${nw} written, ${nd} deleted`;
-      if (nr) msg += `, ${nr} rejected`;
-      if (ns) msg += `, ${ns} skipped`;
+      let msg = T("saved", { written: nw, deleted: nd });
+      if (nr) msg += T("rejected", { n: nr });
+      if (ns) msg += T("skipped", { n: ns });
       setStatus(msg, nr ? "err" : "ok");
       dirty.clear();
       await load(filename);  // reload to show what was stored
     } catch (e) {
-      setStatus("save error: " + e.message, "err");
+      setStatus(T("save_error", { error: e.message }), "err");
       if (btn) btn.disabled = false;
     }
   }

@@ -49,7 +49,7 @@
       }
       location.href = '/';
     } catch (e) {
-      err.textContent = _t('login.network_error');
+      err.textContent = _t('errors.network_error');
       btn.disabled = false;
     }
   }

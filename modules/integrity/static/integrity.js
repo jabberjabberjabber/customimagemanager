@@ -115,7 +115,7 @@
   /** @brief "Check everything now". */
   async function checkAll() {
     const d = await post("/api/integrity/recheck", {});
-    msg(d.success ? T("check.started") : T("check.failed", { error: d.error || "" }));
+    msg(d.success ? T("check.started") : _t("errors.failed_with", { error: d.error || "" }));
     refresh();
   }
 

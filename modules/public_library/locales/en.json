@@ -7,5 +7,21 @@
     "public_library_arrange": {
       "label": "Arrange public libraries for Plex / Jellyfin"
     }
+  },
+  "msg": {
+    "already_running": "already running",
+    "unknown_section": "unknown section"
+  },
+  "ui": {
+    "publish_confirm": "Publish {n} file(s) to the public libraries?\n\nThey move out of the private folder into movies / tv / music / books, named for Plex and Jellyfin, and every account can see them.",
+    "publish_failed": "Publish failed.",
+    "published": "Published {n} file(s)",
+    "carried": ", {n} beside them",
+    "skipped": "; {n} skipped ({why})",
+    "arrange_title": "Rename what is already in the public movies, tv, music and books folders into the Plex / Jellyfin layout",
+    "arrange": "Arrange now",
+    "arranging": "Arranging in the background...",
+    "publish": "Publish",
+    "publish_title": "Move the selected private items into the public movies / tv / music / books libraries"
   }
 }

@@ -5,30 +5,31 @@
 let comicState = { target: null, kind: null, pages: [], thumbs: [], pageFiles: [], idx: 0,
                    values: {}, writable: false };
 let _comicSchema = null;
+const _comT = (k, p) => _t('comics.ui.' + k, p);
 
 async function makeComic(){
   const folder=currentFolder;
   if(!folder || folder==='/'){
-    alert('Open a specific folder first (folder picker or a 📁 subfolder chip), then Make comic.');
+    alert(_comT('open_folder_first'));
     return;
   }
-  if(!confirm(`Package folder "${folder}" as a comic? Its images group into one comic tile.`)) return;
+  if(!confirm(_comT('make_confirm', { folder }))) return;
   const d=await fetch('/api/comic_create',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({folder})}).then(r=>r.json());
   if(d.success){
-    showToast('Comic created.');
+    showToast(_comT('created'));
     currentFolder=''; document.getElementById('folder_select').value='';
     await loadFolders(); loadGallery(); openComic(d.folder);
-  } else alert('Could not make comic: '+(d.error||''));
+  } else alert(_comT('make_failed', { error: d.error || '' }));
 }
 
 
 
 async function unpackageComic(){
-  if(!confirm('Unpackage this comic? Images are kept; it becomes a normal folder.')) return;
+  if(!confirm(_comT('unpackage_confirm'))) return;
   const d=await fetch('/api/comic_delete',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({folder:comicState.target})}).then(r=>r.json());
-  if(d.success){ closeComic(); await loadFolders(); loadGallery(); showToast('Comic unpackaged.'); }
+  if(d.success){ closeComic(); await loadFolders(); loadGallery(); showToast(_comT('unpackaged')); }
 }
 
 // -- per-comic AI actions (folder comics: pages are library files) -----------
@@ -38,35 +39,35 @@ function _boxMethod() {
 async function comicBoxAll() {
   if (comicState.kind !== 'folder' || !comicState.pageFiles.length) return;
   const bm = _boxMethod();
-  showToast(`Boxing ${comicState.pageFiles.length} page(s)...`);
+  showToast(_comT('boxing', { n: comicState.pageFiles.length }));
   let d = await fetch('/api/bulk_box', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filenames: comicState.pageFiles, method: bm.method, model: bm.model }) }).then(r => r.json());
-  d = await awaitBulk(d, j => showToast(`Boxing ${j.done}/${j.total} page(s)...`));
+  d = await awaitBulk(d, j => showToast(_comT('boxing_progress', { done: j.done, total: j.total })));
   if (d.background) d.boxed = (d.counts || {}).boxed || 0;
-  if (d.success) showToast(`Boxed ${d.boxed}/${d.done} page(s). Open a page to confirm boxes.`);
-  else alert('Box all failed: ' + (d.error || ''));
+  if (d.success) showToast(_comT('boxed', { boxed: d.boxed, done: d.done }));
+  else alert(_comT('box_failed', { error: d.error || '' }));
 }
 async function comicPipeline() {
   if (comicState.kind !== 'folder' || !comicState.pageFiles.length) return;
-  if (!confirm(`Run Smart Tag on all ${comicState.pageFiles.length} page(s) and summarise the comic? This makes many AI calls.`)) return;
-  showToast(`Smart Tag on ${comicState.pageFiles.length} page(s)...`);
+  if (!confirm(_comT('smart_tag_confirm', { n: comicState.pageFiles.length }))) return;
+  showToast(_comT('smart_tag_running', { n: comicState.pageFiles.length }));
   try {
     const d = await fetch('/api/comic_pipeline', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder: comicState.target }) }).then(r => r.json());
-    if (d.success) { showToast('Smart Tag done.'); refreshReviewCount(); openComic(comicState.target); }
-    else alert('Smart Tag failed: ' + (d.error || ''));
-  } catch (e) { alert('Network error during Smart Tag.'); }
+    if (d.success) { showToast(_comT('smart_tag_done')); refreshReviewCount(); openComic(comicState.target); }
+    else alert(_comT('smart_tag_failed', { error: d.error || '' }));
+  } catch (e) { alert(_comT('smart_tag_network')); }
 }
 window.comicBoxAll = comicBoxAll; window.comicPipeline = comicPipeline;
 
 // -- open / close (media mode "comic") ---------------------------------------
 async function openComic(target) {
   const d = await fetch('/api/comics/open?target=' + encodeURIComponent(target)).then(r => r.json());
-  if (!d.success) { alert('Could not open comic: ' + (d.error || '')); return; }
+  if (!d.success) { alert(_comT('open_failed', { error: d.error || '' })); return; }
   comicState = { target, kind: d.kind, pages: d.pages, thumbs: d.thumbs, pageFiles: d.page_files || [],
                  idx: 0, values: d.values || {}, writable: !!d.writable, note: d.note || '' };
   document.getElementById('comic_title_h').innerText = d.title || target.split('/').pop();
-  document.getElementById('comic_kind_badge').innerText = d.kind === 'archive' ? d.fmt : 'folder';
+  document.getElementById('comic_kind_badge').innerText = d.kind === 'archive' ? d.fmt : _comT('kind_folder');
   document.querySelectorAll('[data-comic-kind]').forEach(el =>
     el.classList.toggle('hidden', el.dataset.comicKind !== d.kind));
   // Smart Tag needs the pipeline module; the button simply isn't offered without it.
@@ -116,7 +117,7 @@ function showComicPage(i) {
   // Editor/EXIF/IPTC/XMP tabs work on it, without leaving the reader.
   const pf = comicState.kind === 'folder' ? comicState.pageFiles[comicState.idx] : null;
   if (pf && typeof selectFile === 'function' && window.currentFile !== pf) selectFile(pf, { keepCentre: true });
-  document.getElementById('comic_pageinfo').innerText = `Page ${comicState.idx + 1} / ${comicState.pages.length}`;
+  document.getElementById('comic_pageinfo').innerText = _comT('page_of', { page: comicState.idx + 1, pages: comicState.pages.length });
   [...document.querySelectorAll('#comic_strip .cstrip')].forEach((el, j) => {
     el.classList.toggle('ring-2', j === comicState.idx);
     el.classList.toggle('ring-indigo-400', j === comicState.idx);
@@ -181,7 +182,7 @@ function renderComicStrip() {
     // a fixed width until it loads, so off-screen thumbs really are off screen
     im.className = 'cstrip h-full object-cover rounded cursor-pointer flex-shrink-0 bg-gray-800';
     im.style.minWidth = '3rem';
-    im.alt = `page ${j + 1}`;
+    im.alt = _comT('page_alt', { n: j + 1 });
     im.onclick = () => showComicPage(j);
     if (folder) { im.src = src; im.loading = 'lazy'; }      // cheap cached thumbnails
     else {
@@ -204,7 +205,7 @@ async function comicRenderEditor() {
   const folderOnly = new Set(['Title', 'Writer', 'Summary', 'Tags', 'Characters']);
   const isFolder = comicState.kind === 'folder';
   document.getElementById('comic_meta_source').innerText =
-    isFolder ? 'comic.json (Title, Writer, Summary, Tags, Characters)' : 'ComicInfo.xml';
+    isFolder ? _comT('source_folder') : 'ComicInfo.xml';
   const note = document.getElementById('comic_meta_note');
   note.classList.toggle('hidden', !comicState.note); note.innerText = comicState.note || '';
   document.getElementById('comic_meta_save').disabled = !comicState.writable;
@@ -243,10 +244,10 @@ async function comicSaveMeta() {
   });
   const d = await fetch('/api/comics/write', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target: comicState.target, patch }) }).then(r => r.json());
-  if (!d.success) { alert('Save failed: ' + (d.error || '')); return; }
+  if (!d.success) { alert(_comT('save_failed', { error: d.error || '' })); return; }
   Object.assign(comicState.values, patch);
   if (patch.Title) document.getElementById('comic_title_h').innerText = patch.Title;
-  showToast(`Comic metadata saved (${(d.written || []).length} field(s)).`);
+  showToast(_comT('meta_saved', { n: (d.written || []).length }));
   if (comicState.kind === 'folder') loadGallery();
   else if (typeof booksReload === 'function') booksReload();
 }
@@ -257,7 +258,7 @@ async function setComicCover() {
   const cover = comicState.pageFiles[comicState.idx].split('/').pop();
   const d = await fetch('/api/comic_update', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ folder: comicState.target, cover }) }).then(r => r.json());
-  if (d.success) { showToast('Cover updated.'); loadGallery(); }
+  if (d.success) { showToast(_comT('cover_updated')); loadGallery(); }
 }
 function openComicPageInEditor() {
   if (comicState.kind !== 'folder') return;
@@ -286,8 +287,8 @@ document.addEventListener('keydown', e => {
     if (window.registerControlsTab) registerControlsTab({ id: 'comic', onShow: comicRenderEditor });   // the tab itself: module.py
     document.getElementById('comic_show_empty')?.addEventListener('change', comicRenderEditor);
     if (window.registerControlButton)
-      registerControlButton('gallery_tools', {label: 'Make comic', onclick: 'makeComic()', id: 'btn_make_comic',
-        feature: 'comics.make', variant: 'secondary', title: 'Package the current folder as a comic'});
+      registerControlButton('gallery_tools', {label: _comT('make_comic'), onclick: 'makeComic()', id: 'btn_make_comic',
+        feature: 'comics.make', variant: 'secondary', title: _comT('make_comic_title')});
   }
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init);
   else init();

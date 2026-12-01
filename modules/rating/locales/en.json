@@ -1,6 +1,40 @@
 {
   "module": {
     "name": "Rating & quality",
-    "description": "Star ratings and image-quality scoring, per image, in bulk, or over the whole library."
+    "description": "Star ratings and image-quality scoring, per file, in bulk, or over the whole library."
+  },
+  "ui": {
+    "yours": "Your rating: {score}/5",
+    "estimated": "Quality (estimated): {score}/5",
+    "star": "{n} star",
+    "stars": "{n} stars",
+    "select_first": "Select an image first.",
+    "rate_failed": "Rate failed: {error}",
+    "rate_network": "Network error while rating.",
+    "rating": "Rating...",
+    "scan_failed": "IQA scan failed: {error}",
+    "scored": "IQA: scored {scored} of {total}.",
+    "scan_network": "Network error during IQA scan.",
+    "bulk_failed": "Rate selected failed: {error}",
+    "bulk_network": "Network error during rating.",
+    "quality": "Quality",
+    "manual": "manual",
+    "clear": "Clear",
+    "clear_tip": "Clear rating",
+    "rate": "Rate",
+    "rate_tip": "Score this image now",
+    "rate_selected": "Rate selected",
+    "rate_selected_tip": "Score image quality (NR-IQA) for every selected image - model is set in Settings",
+    "rate_library": "Rate library",
+    "rate_library_tip": "Score image quality (NR-IQA) for the whole library - model is set in Settings"
+  },
+  "msg": {
+    "bad_stars": "Invalid stars value.",
+    "no_model": "No IQA model available: {reason}",
+    "nothing": "Nothing to score (use force to rescan).",
+    "none_eligible": "No eligible images found."
+  },
+  "pipeline_stages": {
+    "rate": "Rate (image quality)"
   }
 }

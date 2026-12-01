@@ -102,6 +102,10 @@ def register(host):
     """! @brief Account field, default setting, usage tables, event hooks, routes, service."""
     core = host.core
     log = host.logger
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("quotas.<key>" in locales/) in the request's language."""
+        return core.t("quotas." + key, None, **params)
     db = host.db
     lock = threading.RLock()
 
@@ -176,8 +180,8 @@ def register(host):
             return None
         used = usage(username)["bytes"]
         if used + int(size) > limit:
-            return ("Storage quota exceeded for %s: %s used of %s, this upload needs %s more."
-                    % (username, fmt_bytes(used), fmt_bytes(limit), fmt_bytes(size)))
+            return tr("msg.exceeded", user=username, used=fmt_bytes(used), limit=fmt_bytes(limit),
+                      size=fmt_bytes(size))
         return None
 
     # -- the cache ------------------------------------------------------------------

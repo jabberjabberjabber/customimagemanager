@@ -59,6 +59,10 @@ def _split_list(text):
 
 def register(host):
     """! @brief Wire the module: settings tab, routes, log table, worker source, asset."""
+    def tr(key, **params):
+        """! @brief This module's text `key` ("reorganize.<key>" in locales/) in the request's language."""
+        return host.core.t("reorganize." + key, None, **params)
+
     log = host.logger
     core = host.core
     mt = host.media
@@ -493,12 +497,12 @@ def register(host):
         body = request.get_json(silent=True) or {}
         with lock:
             if job["running"] or job["want"]:
-                return jsonify({"success": False, "error": "a run is already in progress"}), 409
+                return jsonify({"success": False, "error": tr("msg.a_run_is_already_in_progress")}), 409
         dry = body.get("dry_run")
         dry = bool(host.config.get("reorganize_dry_run_default", True)) if dry is None else bool(dry)
         rels = select(body)
         if not rels:
-            return jsonify({"success": False, "error": "nothing selected"}), 400
+            return jsonify({"success": False, "error": host.core.t("errors.nothing_selected", None)}), 400
         if body.get("sync"):
             execute(rels, dry)
             return jsonify({"success": True, "queued": len(rels), "dry_run": dry, "status": _status()})
@@ -529,10 +533,10 @@ def register(host):
         """! @brief Move the files of the last run back where they came from."""
         with lock:
             if job["running"]:
-                return jsonify({"success": False, "error": "a run is in progress"}), 409
+                return jsonify({"success": False, "error": tr("msg.a_run_is_in_progress")}), 409
         restored, skipped, run_id = undo_last()
         if run_id is None:
-            return jsonify({"success": False, "error": "nothing to undo"}), 404
+            return jsonify({"success": False, "error": tr("msg.nothing_to_undo")}), 404
         return jsonify({"success": True, "run_id": run_id, "restored": restored, "skipped": skipped})
 
     @host.route("/api/reorganize/tokens", methods=["GET"], feature=FEATURE, level="read")

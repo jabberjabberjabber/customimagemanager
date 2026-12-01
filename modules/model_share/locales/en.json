@@ -2,5 +2,14 @@
   "module": {
     "name": "Model share",
     "description": "Lets devices download a YOLO box model by name or class, optionally as ONNX / NCNN / TFLite."
+  },
+  "msg": {
+    "no_model_named": "no model named {name}",
+    "no_model_boxes": "no model boxes {cls}",
+    "known_classes": " (known classes: {classes})",
+    "no_class_names": " (no model has class names yet)",
+    "no_models": "no models on this server",
+    "give_name": "give ?name= or ?class=",
+    "bad_format": "format must be one of {formats}"
   }
 }

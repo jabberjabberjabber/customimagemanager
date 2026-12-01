@@ -159,3 +159,52 @@ def test_text_book_gets_a_cached_cover_and_the_setting_turns_it_off(client, monk
     finally:
         os.remove(p)
         br.remove_book(rel)
+
+def test_backfill_reaches_books_after_ones_that_cannot_get_a_cover(client, monkeypatch):
+    """A run of books that can't get a cover never stops the backfill of the ones after
+    them (it pages by name, not by how many got one), and turning the setting on runs it."""
+    rels = ["cover_fill_%02d.txt" % i for i in range(5)]
+    for rel in rels:
+        with open(media_path(rel), "w") as f:
+            f.write("Title: Book %s\nAuthor: A. Writer\n\n" % rel + "Words go here. " * 800)
+    try:
+        monkeypatch.setitem(br.CTX, "generate_covers", lambda: False)
+        for rel in rels:
+            br.index_one(rel)
+            assert not _row(rel)["cover"]
+        monkeypatch.setitem(br.CTX, "generate_covers", lambda: True)
+        real = br.make_cover
+        # the first three can't get one: a page of 2 would see no progress at all
+        monkeypatch.setattr(br, "make_cover", lambda rp, ap, fmt, meta=None:
+                            (False, None) if rp in rels[:3] else real(rp, ap, fmt, meta))
+        orig_page = br._backfill_page
+        monkeypatch.setattr(br, "_backfill_page", lambda after, limit: orig_page(after, 2))
+        assert br.backfill_all() == 2
+        assert [bool(_row(r)["cover"]) for r in rels] == [False, False, False, True, True]
+    finally:
+        for rel in rels:
+            os.remove(media_path(rel))
+            br.remove_book(rel)
+
+
+def test_turning_book_covers_on_backfills(client, host):
+    rel = "cover_turn_on.txt"
+    with open(media_path(rel), "w") as f:
+        f.write("Title: Late Cover\nAuthor: B. Writer\n\n" + "More words here. " * 800)
+    saved = host.config.get("books_generate_covers", True)
+    try:
+        client.post("/api/update_settings", json={"books_generate_covers": False})
+        br.index_one(rel)
+        assert not _row(rel)["cover"]
+        r = client.post("/api/update_settings", json={"books_generate_covers": True}).get_json()
+        assert r["success"] and not r.get("errors"), r
+        import time
+        for _ in range(100):
+            if _row(rel)["cover"]:
+                break
+            time.sleep(0.1)
+        assert _row(rel)["cover"]
+    finally:
+        host.set_config("books_generate_covers", saved, save=False)
+        os.remove(media_path(rel))
+        br.remove_book(rel)

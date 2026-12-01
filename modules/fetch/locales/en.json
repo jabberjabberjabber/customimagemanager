@@ -12,5 +12,229 @@
   "tabs": {
     "fetch_watch": "Watched fetches",
     "fetch_defaults": "Fetch defaults"
+  },
+  "ui": {
+    "modal": {
+      "title": "Fetch",
+      "settings_title": "Settings › Fetch sites",
+      "settings": "Fetch settings",
+      "url": "URL",
+      "check_fields": "Check fields",
+      "any_site": "Any <a href=\"https://gdl-org.github.io/docs/supported.html\" target=\"_blank\" class=\"text-sky-500 underline\">gallery-dl-supported site</a>. Checking fields doesn't download anything.",
+      "login_for": "gallery-dl login for this site",
+      "login_hint": "Set this before Check fields for API/login-only sites (e.g. reddit).",
+      "auth_none": "None (public)",
+      "auth_userpass": "Username & password",
+      "auth_cookies_text": "Cookies (paste / clipboard)",
+      "auth_cookies_browser": "Cookies from a browser",
+      "username": "username",
+      "password": "password",
+      "cookies_ph": "Paste cookies.txt (Netscape) or a \"name=value; name2=value2\" string",
+      "paste_cookies": "Paste all cookies from clipboard",
+      "browser_hint": "Reads that browser's cookie store on the server host. The browser must be installed and logged in on the machine running this app.",
+      "save_login": "Save login",
+      "urls": "URLs to queue",
+      "urls_hint": "(one per line - e.g. an artist's several blogs)",
+      "urls_help": "Each URL becomes its own queue job. Blank = only the URL above.",
+      "fetch_with": "Fetch with",
+      "preset": "Preset",
+      "save_defaults_title": "Make these the starting choices for this fetcher (Settings > Fetch defaults)",
+      "save_defaults": "Save as defaults",
+      "folder": "Save into folder",
+      "optional": "(optional)",
+      "folder_help": "<code>{field}</code> inserts any metadata field the fetcher reports (gallery-dl: see Check fields; yt-dlp: <code>{uploader}</code>, <code>{title}</code>, <code>{upload_date}</code>, <code>{id}</code>...), plus <code>{original_name}</code> and <code>{ext}</code>. Every segment is a folder (<code>music/{uploader}</code>: a folder per uploader) unless the last one has an extension, which names the file, e.g. <code>art/{artist}/{date}/{id}_{original_name}.{ext}</code>.",
+      "watch": "Watch these URLs - re-check every",
+      "hours": "hours",
+      "manage_in": "(manage in",
+      "manage_link": "Settings > Watched fetches",
+      "site": "Site:",
+      "mapping_known": "(saved mapping loaded - change and save to update)",
+      "gdl_field": "gallery-dl field",
+      "maps_to": "maps to",
+      "mapping_help": "Route each field to <b class=\"text-gray-500\">Tags</b> (with an optional <b class=\"text-gray-500\">prefix</b> like <code>character:</code> for provenance), <b class=\"text-gray-500\">Description</b>, an <b class=\"text-gray-500\">EXIF</b> tag, an <b class=\"text-gray-500\">XMP</b> property (dc, iptcCore, cc, prism, ...), or <b class=\"text-gray-500\">Regions</b> (note/translation boxes, e.g. e621 <code>notes</code>). Unlisted fields are ignored.",
+      "advanced": "Advanced: raw gallery-dl options",
+      "advanced_help": "One <code>key=value</code> per line. The global gallery-dl config isn't read. Saved with the mapping.",
+      "queue": "Download queue",
+      "clear_finished": "clear finished",
+      "nothing_queued": "Nothing queued yet.",
+      "add": "Add to queue"
+    },
+    "target": {
+      "ignore": "Ignore",
+      "tags": "Tags",
+      "description": "Description",
+      "regions": "Regions (translation/note boxes)"
+    },
+    "xmp_property": "XMP property...",
+    "no_options": "{name} has no download options.",
+    "defaults_saved": "Saved as the defaults for {name}.",
+    "defaults_failed": "Could not save the defaults.",
+    "fetchers": "Fetchers: {list}",
+    "none_available": "No fetcher is available on this server.",
+    "not_installed": "{name} is on but not installed",
+    "pip_hint": "({cmd}, then reload)",
+    "automatic": "Automatic (by URL)",
+    "fetched_with": "Fetched with {name}.",
+    "no_fetcher_url": "No fetcher on this server handles this URL.",
+    "prefix_title": "Prefix added to each tag from this field (e.g. 'character:')",
+    "prefix": "prefix",
+    "enter_url": "Enter a URL first.",
+    "checking": "Checking fields...",
+    "fields_failed": "Could not read fields.",
+    "unknown": "(unknown)",
+    "fields_known": "{n} fields known.",
+    "fields_known_hidden": "{n} fields known ({hidden} hidden - see Settings › Fetch sites).",
+    "password_on_file": "password (on file - leave blank to keep)",
+    "password": "password",
+    "cookies_on_file": "Cookies on file - paste again to replace.",
+    "pasted": "Pasted {n} chars from clipboard.",
+    "clipboard_blocked": "Clipboard blocked by browser - paste into the box manually.",
+    "enter_valid_url": "Enter a valid URL first so I know which site to save login for.",
+    "login_saved": "Login saved. Now press Check fields.",
+    "check_first": "Check fields first.",
+    "mapping_saved": "Mapping saved.",
+    "enter_one_url": "Enter at least one URL.",
+    "queue_failed": "Could not queue.",
+    "added": {
+      "one": "Added {n} download to the queue.",
+      "other": "Added {n} downloads to the queue."
+    },
+    "no_fetcher_for": "No fetcher handles {what}: those will fail (turn on the fetcher module for that site, or add the host to its settings).",
+    "n_of_them": "{n} of them",
+    "watching": "Watching {n} (every {h}h).",
+    "watch_failed": "Watch failed.",
+    "status": {
+      "pending": "pending",
+      "downloading": "downloading",
+      "done": "done",
+      "error": "error",
+      "canceled": "canceled"
+    },
+    "never": "never",
+    "watch_intro": "Each watched URL is re-queued at most once per interval (checked every minute; skipped while a run for it is still pending). Add watches from the Fetch dialog.",
+    "no_watches": "No watched fetches.",
+    "enabled": "enabled",
+    "last_next": "last {last} | next {next}",
+    "every": "every",
+    "run_now": "run now",
+    "stop_watch_confirm": "Stop watching this URL?",
+    "defaults_intro": "What each fetcher's downloads start from in the Fetch dialog (a download can still change any of it). Hover a field for what it does.",
+    "no_defaults": "No fetcher with download options is on.",
+    "not_installed_short": "(not installed)",
+    "reset": "reset",
+    "could_not_save": "Could not save.",
+    "imp": {
+      "every_h": "Check for new photos every (hours)",
+      "every_h_help": "0 = only when you click Import now. Each run only fetches what's new.",
+      "favorite_tag": "Tag favourites as",
+      "favorite_tag_help": "empty = don't tag",
+      "archived_tag": "Tag archived as",
+      "hidden_tag": "Tag hidden as",
+      "source_tag": "Also tag every imported file",
+      "source_tag_help": "e.g. import:immich",
+      "overwrite_dates": "Replace dates already in the file",
+      "overwrite_dates_help": "Off: a camera's own EXIF date wins; the service's date is used only when the file has none.",
+      "choose": "- choose -",
+      "stored": "•••• stored (leave blank to keep)",
+      "never_run": "never run",
+      "st": {
+        "queued": "queued",
+        "running": "running",
+        "done": "done",
+        "error": "error",
+        "canceled": "canceled"
+      },
+      "handed": "{n} handed to ingest",
+      "sources": "Sources",
+      "edit_src": "Edit {name}",
+      "add_source": "Add a source",
+      "save_run": "Save & import now",
+      "folder_missing": "import folder missing: {root}",
+      "started": "{title}: import started",
+      "saved": "{title}: saved",
+      "continue": "Continue",
+      "signed_in": "Signed in",
+      "every_n_h": "every {n} h",
+      "manual": "manual",
+      "imported": "{n} imported",
+      "failed_n": "{n} failed",
+      "ingesting": ", {n} ingesting",
+      "sign_in_again": "Sign in again",
+      "import_now": "Import now",
+      "retry_failed": "Retry failed",
+      "failures": "Failures",
+      "none_yet": "None yet - add one below.",
+      "remove_confirm": "Remove {name}? Imported photos stay in the library.",
+      "none": "none"
+    }
+  },
+  "msg": {
+    "no_fetcher": "no fetcher {name} on this server",
+    "no_such_job": "no such job",
+    "unknown_fetcher": "unknown fetcher",
+    "no_such_source": "no such source",
+    "unknown_action": "unknown source or action"
+  },
+  "fetchers": {
+    "icloud": {
+      "label": "iCloud Photos"
+    },
+    "apple_export": {
+      "label": "Apple data export"
+    },
+    "datasets": {
+      "label": "Datasets"
+    },
+    "gallerydl": {
+      "label": "gallery-dl",
+      "options": {
+        "media": {
+          "label": "Files",
+          "help": "Which of the post's files to keep.",
+          "values": {
+            "all": "Everything",
+            "images": "Images only",
+            "videos": "Videos only"
+          }
+        },
+        "range": {
+          "label": "Items",
+          "help": "Which files of a gallery / search: 1-50 | 1,3,5 | 10-. Empty: all."
+        },
+        "filter": {
+          "label": "Filter",
+          "help": "A gallery-dl image-filter expression over the file's fields (see Check fields): width >= 1000 and rating == 's'."
+        },
+        "archive": {
+          "label": "Skip files fetched before",
+          "help": "A download archive, so a watched gallery only pulls new posts (duplicates are caught at ingest either way)."
+        },
+        "store_as_is": {
+          "label": "Store videos exactly as downloaded",
+          "help": "Skip the Settings > Media conversion for downloaded videos and audio (images still follow it)."
+        },
+        "extra": {
+          "label": "Extra gallery-dl options",
+          "help": "One key=value per line, for this download, after the site's saved options."
+        }
+      },
+      "groups": {
+        "Range": "Range",
+        "Library": "Library",
+        "Advanced": "Advanced"
+      }
+    },
+    "google_photos": {
+      "label": "Google Takeout"
+    },
+    "immich": {
+      "label": "Immich"
+    },
+    "scrape": {
+      "label": "Page scraper"
+    },
+    "webcomic": {
+      "label": "Webcomic"
+    }
   }
 }

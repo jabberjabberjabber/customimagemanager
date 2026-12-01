@@ -144,6 +144,11 @@ def register(host):
 
     core = host.core        # image decode + metadata IO handed over by the app
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("pose.<key>" in locales/) in the request's
+        language."""
+        return core.t("pose." + key, None, **params)
+
     # Pose itself lives in the sidecar (update_file set pose); this marker is
     # what lets the background sweep find images not yet posed by a model
     # without opening every XMP.
@@ -215,10 +220,10 @@ def register(host):
         fn = (request.json or {}).get("filename", "")
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         img = core.read_image(fp)
         if img is None:
-            return jsonify({"success": False, "error": "Decode failed."})
+            return jsonify({"success": False, "error": core.t("errors.decode_failed", None)})
         host.set_status("Estimating pose...")
         pose_data = _estimate(host, core.to_bgr(img))
         _store(fp, pose_data)
@@ -227,7 +232,7 @@ def register(host):
         if not pose_data.get("people"):
             return jsonify({"success": True, "pose": pose_data,
                             "note": pose_data.get("note",
-                                    "No people detected (or pose model unavailable).")})
+                                    tr("msg.no_people"))})
         return jsonify({"success": True, "pose": pose_data})
 
     # -- POST /api/bulk_pose ----------------------------------------------
@@ -263,7 +268,7 @@ def register(host):
         fn = d.get("filename", "")
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         meta = core.read_metadata(fp)
         ri = d.get("region_index", None)
         if ri is None:

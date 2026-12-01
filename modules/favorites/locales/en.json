@@ -8,5 +8,35 @@
       "label": "Mirror favorites as tag",
       "help": "Survives a database rebuild. Empty = off."
     }
+  },
+  "msg": {
+    "no_semantic": "Favorites can't show a semantic (sem:/~) search; switch to the grid."
+  },
+  "ui": {
+    "failed": "Favorite failed: {error}",
+    "network_error": "Network error while saving the favorite.",
+    "remove_tip": "Remove from favorites (f)",
+    "add_tip": "Add to favorites (f)",
+    "select_files": "Select some files first.",
+    "favorited": {
+      "one": "Favorited {n} file.",
+      "other": "Favorited {n} files."
+    },
+    "unfavorited": {
+      "one": "Unfavorited {n} file.",
+      "other": "Unfavorited {n} files."
+    },
+    "favorites": "Favorites",
+    "files": {
+      "one": "{n} file",
+      "other": "{n} files"
+    },
+    "empty": "No favorites yet. Press f in the viewer or use the heart.",
+    "load_more": "Load more ({n} left)",
+    "view_tip": "Favorites (your favorite files)",
+    "favorite": "♥ Favorite",
+    "favorite_tip": "Add the selected files to your favorites",
+    "unfavorite": "♡ Unfavorite",
+    "unfavorite_tip": "Remove the selected files from your favorites"
   }
 }

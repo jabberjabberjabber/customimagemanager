@@ -8,5 +8,36 @@
       "label": "Max comment length",
       "help": "Longest comment accepted, in characters."
     }
+  },
+  "ui": {
+    "no_comments": "No comments yet.",
+    "no_comments_file": "No comments yet on this file.",
+    "just_now": "just now",
+    "min_ago": "{n} min ago",
+    "h_ago": "{n} h ago",
+    "d_ago": "{n} d ago",
+    "unlike_album": "Unlike this album",
+    "like_album": "Like this album",
+    "activity_n": "Activity ({n})",
+    "show_comments": "Show comments on this album",
+    "activity": "Activity",
+    "scope_album": "All album",
+    "scope_file": "This photo",
+    "write": "Write a comment...",
+    "post": "Post",
+    "delete": "Delete comment",
+    "unlike_photo": "Unlike this photo",
+    "like_photo": "Like this photo in this album",
+    "photo_comments": "Comments on this photo",
+    "comments": {
+      "one": "{n} comment",
+      "other": "{n} comments"
+    },
+    "likes": {
+      "one": "{n} like",
+      "other": "{n} likes"
+    },
+    "like_failed": "Like failed.",
+    "comment_failed": "Comment failed."
   }
 }

@@ -12,6 +12,9 @@
   "use strict";
   var CFG = window.CIM_CHAT || {};
   var SAFE = { GET: 1, HEAD: 1, OPTIONS: 1 };
+  // the page has no app catalog: session.js hands the translated strings in CIM_CHAT.strings
+  var STR = CFG.strings || {};
+  function L(k, english) { return STR[k] || english; }
 
   /** @brief True for a URL on this origin. */
   function sameOrigin(u) {
@@ -75,15 +78,15 @@
       "border:0;border-radius:999px;padding:6px 12px;cursor:pointer;font:600 12px system-ui,sans-serif;" +
       "color:#fff;background:var(--cim-warn-600, #d97706);box-shadow:0 2px 8px rgba(0,0,0,.35)");
     badge.type = "button";
-    badge.title = "Edits proposed by the chat, waiting for your approval";
+    badge.title = L("badge_title", "Edits proposed by the chat, waiting for your approval");
     badge.onclick = function () { open = !open; panel.style.display = open ? "block" : "none"; };
     panel = el("div", "position:fixed;left:12px;bottom:52px;z-index:2147483647;display:none;" +
       "width:min(420px,calc(100vw - 24px));max-height:60vh;overflow:auto;border-radius:10px;" +
       "padding:10px;font:13px system-ui,sans-serif;color:#e5e7eb;background:#1f2937;" +
       "box-shadow:0 4px 18px rgba(0,0,0,.45)");
-    panel.appendChild(el("div", "font-weight:600;margin-bottom:6px", "Proposed changes"));
+    panel.appendChild(el("div", "font-weight:600;margin-bottom:6px", L("title", "Proposed changes")));
     panel.appendChild(el("div", "color:#9ca3af;font-size:11px;margin-bottom:8px",
-      "The chat only proposes edits. Nothing changes until you approve."));
+      L("intro", "The chat only proposes edits. Nothing changes until you approve.")));
     list = el("div");
     panel.appendChild(list);
     document.body.appendChild(badge);
@@ -97,11 +100,11 @@
     fetch(CFG.actions + "/" + id + "/" + verb, { method: "POST", headers: h, body: "{}" })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (!j.success) alert("Not applied: " + (j.error || "failed"));
+        if (!j.success) alert(L("not_applied", "Not applied: {error}").replace("{error}", j.error || L("failed", "failed")));
         last = "";
         poll();
       })
-      .catch(function () { alert("Could not reach the server."); });
+      .catch(function () { alert(L("unreachable", "Could not reach the server.")); });
   }
 
   /** @brief Redraw the list of pending proposals. */
@@ -116,11 +119,12 @@
       var row = el("div", "border-top:1px solid #374151;padding:6px 0;display:flex;align-items:flex-start");
       var txt = el("div", "flex:1;word-break:break-word", "#" + a.id + " " + a.summary);
       row.appendChild(txt);
-      if (CFG.can_edit) row.appendChild(btn("Approve", "var(--cim-ok-600, #16a34a)", function () { decide(a.id, "approve"); }));
-      row.appendChild(btn("Deny", "var(--cim-danger-600, #dc2626)", function () { decide(a.id, "deny"); }));
+      if (CFG.can_edit) row.appendChild(btn(L("approve", "Approve"), "var(--cim-ok-600, #16a34a)", function () { decide(a.id, "approve"); }));
+      row.appendChild(btn(L("deny", "Deny"), "var(--cim-danger-600, #dc2626)", function () { decide(a.id, "deny"); }));
       list.appendChild(row);
     });
-    badge.textContent = actions.length + " change" + (actions.length === 1 ? "" : "s") + " to approve";
+    badge.textContent = (actions.length === 1 ? L("changes_one", "{n} change to approve") : L("changes_other", "{n} changes to approve"))
+      .replace("{n}", actions.length);
     badge.style.display = actions.length ? "block" : "none";
     if (!actions.length) { open = false; panel.style.display = "none"; }
   }

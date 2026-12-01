@@ -132,6 +132,10 @@ def _is_val(rel_path):
 def register(host):
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("personal_iqa.<key>" in locales/) in the request's language."""
+        return core.t("personal_iqa." + key, None, **params)
+
     host.add_settings_tab("personal_iqa", "Personal IQA")
     host.add_table(_DDL, kind="cache")
     host.add_config_key("personal_iqa_base", default="nima")
@@ -692,12 +696,12 @@ def register(host):
     # -- endpoints --------------------------------------------------------
     def api_train():
         if not _HAVE_TORCH:
-            return jsonify({"success": False, "error": "torch not installed"})
+            return jsonify({"success": False, "error": tr("msg.no_torch")})
         if state["busy"]:
-            return jsonify({"success": False, "error": "training already running"})
+            return jsonify({"success": False, "error": tr("msg.running")})
         state["busy"] = True; state["text"] = "[Personal IQA] starting..."
         threading.Thread(target=_train, daemon=True).start()
-        return jsonify({"success": True, "message": "Training started."})
+        return jsonify({"success": True, "message": tr("msg.started")})
 
     def api_status():
         db = host.db()

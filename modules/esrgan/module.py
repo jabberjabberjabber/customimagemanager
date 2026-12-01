@@ -167,6 +167,10 @@ def stock_path(type_id, log=None):
 
 def register(host):
     """! @brief Capability + provider, settings tab, permissions, routes and the job runner."""
+    def tr(key, **params):
+        """! @brief This module's text `key` ("esrgan.<key>" in locales/) in the request's language."""
+        return host.core.t("esrgan." + key, None, **params)
+
     core, log = host.core, host.logger
 
     # -- permissions ------------------------------------------------------
@@ -307,12 +311,12 @@ def register(host):
         files = body.get("filenames") or ([body["filename"]] if body.get("filename") else [])
         files = [str(f).replace("\\", "/").strip("/") for f in files if str(f or "").strip()]
         if not files:
-            return jsonify({"success": False, "error": "no file given"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_file_given")}), 400
         if len(files) > 500:
-            return jsonify({"success": False, "error": "at most 500 files at a time"}), 400
+            return jsonify({"success": False, "error": tr("msg.at_most_500_files_at_a_time")}), 400
         mode = str(body.get("mode") or cfg()["upscale_mode"])
         if mode not in ("copy", "replace"):
-            return jsonify({"success": False, "error": "unknown mode"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown_mode")}), 400
         try:
             factor = parse_factor(body.get("factor"), cfg()["upscale_factor"])
         except ValueError as e:
@@ -340,7 +344,7 @@ def register(host):
         jid = str((request.get_json(silent=True) or {}).get("id") or "")
         j = jobs.get(jid)
         if not j or (not host.is_admin() and j["user"] != _user()):
-            return jsonify({"success": False, "error": "no such job"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such_job")}), 404
         return jsonify({"success": jobs.cancel(jid)})
 
     def api_info():

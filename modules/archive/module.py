@@ -196,6 +196,10 @@ def register(host):
     lock = threading.Lock()
     state = {"last_policy": None, "last_pack": None}
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("archive.<key>" in locales/) in the request's language."""
+        return core.t("archive." + key, None, **params)
+
     host.register_feature(FEATURE, "Archive", section="library", section_label="Library",
                           default="write")
     host.add_asset("archive.js")
@@ -643,7 +647,7 @@ def register(host):
         body = request.get_json(silent=True) or {}
         rels = _names(body)
         if not rels:
-            return jsonify({"success": False, "error": "No files given."}), 400
+            return jsonify({"success": False, "error": tr("msg.no_files")}), 400
         if body.get("archived", True):
             n = _archive(rels, reason=str(body.get("reason") or "manual"), user=host.current_user())
         else:
@@ -665,7 +669,7 @@ def register(host):
         folder = (request.args.get("folder") or "").strip()
         album = (request.args.get("album") or "").strip()
         if q.lower().startswith("sem:") or q.startswith("~"):
-            return jsonify({"success": False, "error": "The archive can't show a semantic search."}), 400
+            return jsonify({"success": False, "error": tr("msg.no_semantic")}), 400
         where_sql, params, text, _structured = core.files_where(q, folder, album)
         # files_where ANDs every registered gallery filter, ours included, which
         # would hide exactly the rows this view exists to show. The clause is
@@ -745,7 +749,7 @@ def register(host):
         """! @brief The thumbnail snapshot stored when a file was packed."""
         r = db().execute("SELECT thumb, thumb_mime FROM archive_members WHERE rel_path=?", (rel,)).fetchone()
         if not r or not r["thumb"]:
-            return jsonify({"success": False, "error": "No thumbnail stored."}), 404
+            return jsonify({"success": False, "error": tr("msg.no_thumb")}), 404
         return Response(bytes(r["thumb"]), mimetype=r["thumb_mime"] or "image/jpeg",
                         headers={"Cache-Control": "private, max-age=86400"})
 
@@ -767,7 +771,7 @@ def register(host):
         body = request.get_json(silent=True) or {}
         rels = _names(body)
         if not rels:
-            return jsonify({"success": False, "error": "No files given."}), 400
+            return jsonify({"success": False, "error": tr("msg.no_files")}), 400
         try:
             return jsonify({"success": True, **restore(rels)})
         except Exception as e:

@@ -10,28 +10,27 @@
   <div class="flex items-center gap-2 p-2 bg-gray-800 border-b border-gray-700 flex-shrink-0" data-feature="tab.faces.edit">
     <button onclick="rescanFaces()"
       class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold">
-      Force Scan
+      {{ t('people.ui.pane.force_scan') }}
     </button>
     <label class="flex items-center gap-1 text-xs text-gray-300 select-none cursor-pointer"
-      title="Reset: clear results and re-detect at live priority. Unchecked: run the existing scan as the current task, no reset.">
+      title="{{ t('people.ui.pane.reset_title') }}">
       <input type="checkbox" id="faces_reset" class="accent-indigo-600">
-      reset
+      {{ t('people.ui.pane.reset') }}
     </label>
     <button onclick="reclusterFaces()"
       class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold">
-      Recluster
+      {{ t('people.ui.pane.recluster') }}
     </button>
     <button onclick="recoverFaces()"
-      title="Re-read every confirmed name from file metadata, recluster, and re-link person records by name."
+      title="{{ t('people.ui.pane.recover_title') }}"
       class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">
-      Recover names
+      {{ t('people.ui.pane.recover') }}
     </button>
     <span id="faces_status" class="text-[11px] text-gray-500 ml-auto"></span>
   </div>
   <div id="faces_warn"
     class="hidden text-[11px] bg-amber-900/40 text-amber-300 px-3 py-1.5 border-b border-amber-800">
-    insightface not installed - clustering by appearance only. The same person
-    may split across several clusters. <code>pip install insightface onnxruntime</code>
+    {{ t('people.ui.pane.no_insightface') }} <code>pip install insightface onnxruntime</code>
   </div>
   <div id="faces_drawn_bar"
     class="hidden text-[11px] bg-gray-800/80 text-gray-400 px-3 py-1.5 border-b border-gray-700"></div>

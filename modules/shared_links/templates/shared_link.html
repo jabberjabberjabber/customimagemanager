@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title or "Shared photos" }}</title>
+<title>{{ title or t('shared_links.ui.page.shared_photos') }}</title>
 <style>
   :root { --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --fg: #e5e7eb; --muted: #9ca3af; --accent: #2563eb; }
   * { box-sizing: border-box; }
@@ -57,15 +57,15 @@
 </head>
 <body>
 {% if state == "gone" %}
-<div class="gone"><h1>This link has expired or does not exist.</h1><p>Ask whoever shared it with you for a new one.</p></div>
+<div class="gone"><h1>{{ t('shared_links.ui.page.gone') }}</h1><p>{{ t('shared_links.ui.page.gone_hint') }}</p></div>
 {% elif state == "locked" %}
 <div class="card">
-  <h1>{{ title or "Shared photos" }}</h1>
-  <p>This link is protected. Enter the password to view it.</p>
+  <h1>{{ title or t('shared_links.ui.page.shared_photos') }}</h1>
+  <p>{{ t('shared_links.ui.page.protected') }}</p>
   <form id="unlock">
-    <input id="pw" type="password" placeholder="Password" autofocus autocomplete="current-password">
+    <input id="pw" type="password" placeholder="{{ t('shared_links.ui.page.password') }}" autofocus autocomplete="current-password">
     <div class="err" id="err"></div>
-    <button class="btn primary" type="submit">Open</button>
+    <button class="btn primary" type="submit">{{ t('shared_links.ui.page.open') }}</button>
   </form>
 </div>
 <script>
@@ -73,31 +73,32 @@
   "use strict";
   var TOKEN = {{ token|tojson }};
   var API = "/api/shared_links/pub/" + TOKEN;
+  var L = {{ {"wrong": t('shared_links.ui.page.wrong_password'), "no_server": t('shared_links.ui.page.no_server')}|tojson }};
   document.getElementById("unlock").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var err = document.getElementById("err"); err.textContent = "";
     fetch(API + "/unlock", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: document.getElementById("pw").value }), credentials: "same-origin" })
       .then(function (r) { return r.json().then(function (j) { return [r.status, j]; }); })
-      .then(function (x) { if (x[1].success) location.reload(); else err.textContent = x[1].error || "Wrong password."; })
-      .catch(function () { err.textContent = "Could not reach the server."; });
+      .then(function (x) { if (x[1].success) location.reload(); else err.textContent = x[1].error || L.wrong; })
+      .catch(function () { err.textContent = L.no_server; });
   });
 })();
 </script>
 {% else %}
 <header>
-  <h1 id="title">{{ title or "Shared photos" }}</h1>
+  <h1 id="title">{{ title or t('shared_links.ui.page.shared_photos') }}</h1>
   <span class="count" id="count"></span>
-  <a class="btn hidden" id="dl_all" href="#">Download all</a>
+  <a class="btn hidden" id="dl_all" href="#">{{ t('shared_links.ui.page.download_all') }}</a>
   {% if description %}<div class="desc">{{ description }}</div>{% endif %}
 </header>
 <div class="grid" id="grid"></div>
-<div class="empty hidden" id="empty">Nothing here yet.</div>
+<div class="empty hidden" id="empty">{{ t('shared_links.ui.page.empty') }}</div>
 <div class="up hidden" id="up">
   <div class="row">
-    <strong>Add your photos</strong>
+    <strong>{{ t('shared_links.ui.page.add_photos') }}</strong>
     <input type="file" id="up_files" multiple accept="image/*,video/*">
-    <button class="btn primary" id="up_btn" type="button">Upload</button>
+    <button class="btn primary" id="up_btn" type="button">{{ t('shared_links.ui.page.upload') }}</button>
   </div>
   <progress id="up_prog" class="hidden" max="100" value="0"></progress>
   <div class="log" id="up_log"></div>
@@ -106,13 +107,13 @@
 <div class="lb" id="lb">
   <div class="top">
     <span class="name" id="lb_name"></span>
-    <button class="btn hidden" id="lb_meta_btn" type="button">Info</button>
-    <a class="btn hidden" id="lb_dl" href="#">Download</a>
-    <button class="btn" id="lb_close" type="button">Close</button>
+    <button class="btn hidden" id="lb_meta_btn" type="button">{{ t('shared_links.ui.page.info') }}</button>
+    <a class="btn hidden" id="lb_dl" href="#">{{ t('shared_links.ui.page.download') }}</a>
+    <button class="btn" id="lb_close" type="button">{{ t('common.close') }}</button>
   </div>
   <div class="stage" id="lb_stage"></div>
-  <div class="nav prev" id="lb_prev" title="Previous"></div>
-  <div class="nav next" id="lb_next" title="Next"></div>
+  <div class="nav prev" id="lb_prev" title="{{ t('shared_links.ui.page.previous') }}"></div>
+  <div class="nav next" id="lb_next" title="{{ t('common.next') }}"></div>
   <dl class="meta" id="lb_metapane"></dl>
 </div>
 
@@ -125,6 +126,15 @@
   var API = "/api/shared_links/pub/" + TOKEN;
   var $ = function (id) { return document.getElementById(id); };
   var S = { info: null, files: [], index: -1, meta: false };
+  var L = {{ {"unavailable": t('shared_links.ui.page.unavailable'), "item": t('shared_links.ui.page.item'),
+              "items": t('shared_links.ui.page.items'), "video": t('shared_links.ui.page.video'),
+              "download": t('shared_links.ui.page.download'), "download_name": t('shared_links.ui.page.download_name'),
+              "file": t('shared_links.ui.page.meta_file'), "taken": t('shared_links.ui.page.meta_taken'),
+              "dimensions": t('shared_links.ui.page.meta_dimensions'), "description": t('shared_links.ui.page.meta_description'),
+              "tags": t('shared_links.ui.page.meta_tags'), "pick": t('shared_links.ui.page.pick_files'),
+              "queued": t('shared_links.ui.page.queued'), "uploaded": t('shared_links.ui.page.uploaded'),
+              "failed": t('errors.failed'), "upload_failed": t('shared_links.ui.page.upload_failed')}|tojson }};
+  function fill(s, p) { return s.replace(/\{(\w+)\}/g, function (m, k) { return k in p ? String(p[k]) : m; }); }
 
   function enc(rel) { return encodeURIComponent(rel).replace(/%2F/g, "/"); }
   function thumbUrl(f) { return API + "/thumb/" + enc(f.filename); }
@@ -137,7 +147,7 @@
       return r.json();
     }).then(function (j) {
       if (!j) return;
-      if (!j.success) { $("grid").innerHTML = ""; $("empty").textContent = j.error || "Unavailable."; $("empty").classList.remove("hidden"); return; }
+      if (!j.success) { $("grid").innerHTML = ""; $("empty").textContent = j.error || L.unavailable; $("empty").classList.remove("hidden"); return; }
       S.info = j; S.files = j.files || [];
       render();
     });
@@ -145,7 +155,7 @@
 
   function render() {
     var j = S.info, grid = $("grid");
-    $("count").textContent = j.count + (j.count === 1 ? " item" : " items");
+    $("count").textContent = fill(j.count === 1 ? L.item : L.items, { n: j.count });
     $("dl_all").classList.toggle("hidden", !(j.allow_download && j.count));
     $("dl_all").href = API + "/download.zip";
     $("up").classList.toggle("hidden", !j.allow_upload);
@@ -155,9 +165,9 @@
       var t = document.createElement("div"); t.className = "tile"; t.tabIndex = 0;
       var img = document.createElement("img"); img.loading = "lazy"; img.src = thumbUrl(f); img.alt = f.name;
       t.appendChild(img);
-      if (f.kind === "video") { var v = document.createElement("span"); v.className = "vid"; v.textContent = "video"; t.appendChild(v); }
+      if (f.kind === "video") { var v = document.createElement("span"); v.className = "vid"; v.textContent = L.video; t.appendChild(v); }
       if (j.allow_download) {
-        var a = document.createElement("a"); a.className = "dl"; a.href = dlUrl(f); a.textContent = "Download"; a.title = "Download " + f.name;
+        var a = document.createElement("a"); a.className = "dl"; a.href = dlUrl(f); a.textContent = L.download; a.title = fill(L.download_name, { name: f.name });
         a.addEventListener("click", function (ev) { ev.stopPropagation(); });
         t.appendChild(a);
       }
@@ -198,14 +208,14 @@
     var dl = $("lb_metapane"); dl.innerHTML = "";
     if (!S.info.show_metadata) return;
     function row(k, v) { if (!v) return; var dt = document.createElement("dt"); dt.textContent = k; var dd = document.createElement("dd"); if (typeof v === "string") dd.textContent = v; else dd.appendChild(v); dl.appendChild(dt); dl.appendChild(dd); }
-    row("File", f.name);
-    row("Taken", f.date || "");
-    row("Dimensions", (f.width && f.height) ? f.width + " x " + f.height : "");
-    row("Description", f.description || "");
+    row(L.file, f.name);
+    row(L.taken, f.date || "");
+    row(L.dimensions, (f.width && f.height) ? f.width + " x " + f.height : "");
+    row(L.description, f.description || "");
     if (f.tags && f.tags.length) {
       var span = document.createElement("span");
       f.tags.forEach(function (t) { var s = document.createElement("span"); s.className = "tag"; s.textContent = t; span.appendChild(s); });
-      row("Tags", span);
+      row(L.tags, span);
     }
   }
   $("lb_close").addEventListener("click", close);
@@ -223,7 +233,7 @@
   // -- upload ----------------------------------------------------------------
   $("up_btn").addEventListener("click", function () {
     var files = $("up_files").files;
-    if (!files || !files.length) { $("up_log").textContent = "Pick some files first."; return; }
+    if (!files || !files.length) { $("up_log").textContent = L.pick; return; }
     var fd = new FormData();
     for (var i = 0; i < files.length; i++) fd.append("files", files[i], files[i].name);
     var xhr = new XMLHttpRequest();
@@ -234,12 +244,12 @@
     xhr.onload = function () {
       $("up_btn").disabled = false; $("up_prog").classList.add("hidden");
       var j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) {}
-      var lines = (j.results || []).map(function (r) { return r.name + ": " + (r.success ? (r.queued ? "queued" : "uploaded") : (r.error || "failed")); });
-      $("up_log").textContent = lines.join("\n") || (j.error || "Upload failed.");
+      var lines = (j.results || []).map(function (r) { return r.name + ": " + (r.success ? (r.queued ? L.queued : L.uploaded) : (r.error || L.failed)); });
+      $("up_log").textContent = lines.join("\n") || (j.error || L.upload_failed);
       $("up_files").value = "";
       load();
     };
-    xhr.onerror = function () { $("up_btn").disabled = false; $("up_prog").classList.add("hidden"); $("up_log").textContent = "Upload failed."; };
+    xhr.onerror = function () { $("up_btn").disabled = false; $("up_prog").classList.add("hidden"); $("up_log").textContent = L.upload_failed; };
     xhr.send(fd);
   });
 

@@ -2,5 +2,56 @@
   "module": {
     "name": "Comics",
     "description": "Folder comics (comic.json, reader modal, page pipeline) and comic archive (cbz/cbr/cb7) page rendering for the books shelf."
+  },
+  "ui": {
+    "back_title": "Back to the gallery",
+    "comic": "Comic",
+    "smart_tag": "Smart Tag",
+    "box_all": "📦 Box all pages",
+    "meta_title": "Comic metadata",
+    "show_empty": "show empty",
+    "set_cover": "Set current page as cover",
+    "edit_page": "Edit current page metadata",
+    "unpackage": "Unpackage comic",
+    "open_folder_first": "Open a specific folder first (folder picker or a 📁 subfolder chip), then Make comic.",
+    "make_confirm": "Package folder \"{folder}\" as a comic? Its images group into one comic tile.",
+    "created": "Comic created.",
+    "make_failed": "Could not make comic: {error}",
+    "unpackage_confirm": "Unpackage this comic? Images are kept; it becomes a normal folder.",
+    "unpackaged": "Comic unpackaged.",
+    "boxing": "Boxing {n} page(s)...",
+    "boxing_progress": "Boxing {done}/{total} page(s)...",
+    "boxed": "Boxed {boxed}/{done} page(s). Open a page to confirm boxes.",
+    "box_failed": "Box all failed: {error}",
+    "smart_tag_confirm": "Run Smart Tag on all {n} page(s) and summarise the comic? This makes many AI calls.",
+    "smart_tag_running": "Smart Tag on {n} page(s)...",
+    "smart_tag_done": "Smart Tag done.",
+    "smart_tag_failed": "Smart Tag failed: {error}",
+    "smart_tag_network": "Network error during Smart Tag.",
+    "open_failed": "Could not open comic: {error}",
+    "kind_folder": "folder",
+    "page_of": "Page {page} / {pages}",
+    "page_alt": "page {n}",
+    "source_folder": "comic.json (Title, Writer, Summary, Tags, Characters)",
+    "save_failed": "Save failed: {error}",
+    "meta_saved": "Comic metadata saved ({n} field(s)).",
+    "cover_updated": "Cover updated.",
+    "make_comic": "Make comic",
+    "make_comic_title": "Package the current folder as a comic"
+  },
+  "msg": {
+    "not_a_comic": "Not a comic.",
+    "folder_required": "A folder is required.",
+    "invalid_folder": "Invalid folder.",
+    "no_images": "Folder has no images.",
+    "write_failed": "Could not write comic.json.",
+    "no_folder": "No comic folder given.",
+    "no_llm": "LLM not configured.",
+    "no_pages": "No pages found in comic.",
+    "file_missing": "file missing",
+    "write_failed_lc": "could not write comic.json"
+  },
+  "controls_tabs": {
+    "comic": "Comic"
   }
 }

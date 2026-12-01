@@ -146,7 +146,9 @@
     <div data-settings-pane="media" data-feature="settings.media" data-write-gate="settings.media" class="hidden overflow-y-auto flex-1 pr-1">
       <!-- Filled by the encoding module (modules/encoding/static/media_settings.js, from
            /api/encoding/schema): output format and codec options per media kind, simple /
-           expert view, thumbnails; it also loads and saves the filename cleanup below. -->
+           expert view, thumbnails; it also loads and saves the filename cleanup below.
+           Each kind's section has a mount for other modules' fields of that kind
+           (pane="media", section="audio" | "book" | ...: song and book covers). -->
       <div id="media_settings_root" class="mb-4"><p class="text-xs text-gray-500">{{ t('settings.media.no_encoding') }}</p></div>
       <div class="border-t border-gray-700 pt-3">
         <h3 class="font-bold text-amber-300 mb-1">{{ t('settings.media.filename_cleanup') }}</h3>
@@ -169,12 +171,6 @@
       <section class="border-t border-gray-700 mt-3 pt-3 hidden" data-unhide-with-fields>
         <h3 class="font-bold text-amber-300 mb-1">{{ t('settings.media.libraries') }}</h3>
         <div id="module_settings_fields_media_libraries" data-compact class="settings-compact"></div>
-      </section>
-      <!-- Books (the books module: pane="media", section="books"); compact, help on hover.
-           Hidden until a field lands in it. -->
-      <section class="border-t border-gray-700 mt-3 pt-3 hidden" data-unhide-with-fields>
-        <h3 class="font-bold text-amber-300 mb-1">{{ t('settings.media.books') }}</h3>
-        <div id="module_settings_fields_media_books" data-compact class="settings-compact"></div>
       </section>
     </div>
 
@@ -219,7 +215,7 @@
       <div class="flex gap-2 ml-auto">
         <button onclick="closeSettings()" class="bg-gray-600 hover:bg-gray-500 px-4 py-1.5 rounded text-sm">{{ t('common.close') }}</button>
         <button id="settings_save_btn" onclick="saveAllSettings()"
-          class="bg-green-600 hover:bg-green-500 px-4 py-1.5 rounded text-sm font-bold">{{ t('settings.save') }}</button>
+          class="bg-green-600 hover:bg-green-500 px-4 py-1.5 rounded text-sm font-bold">{{ t('common.save') }}</button>
       </div>
     </div>
   </div>

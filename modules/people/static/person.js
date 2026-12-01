@@ -6,6 +6,10 @@ const _DATE_FIELDS = ['birthday', 'death_date'];
 const _MULTILINE_FIELDS = ['notes'];
 const _CHOICE_FIELDS = { gender: ['', 'male', 'female'] };
 let _peopleDirectory = [];   // {uuid,name,cluster_id}, loaded once for typeahead
+// Texts: modules/people/locales (people.ui.person.*); field / relation names fall back to the key.
+const _personT = (k, p) => _t('people.ui.person.' + k, p);
+const _personH = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const _personField = k => _t('people.ui.field.' + k, null, k.replace(/_/g, ' '));
 
 async function _loadDirectory() {
   if (_peopleDirectory.length) return _peopleDirectory;
@@ -28,11 +32,11 @@ async function openPerson(cid) {
     return;
   }
   const body = document.getElementById('person_editor_body');
-  if (body) body.innerHTML = '<div class="text-xs text-gray-500">Loading...</div>';
+  if (body) body.innerHTML = '<div class="text-xs text-gray-500">' + _personH(_t('common.loading')) + '</div>';
   const [d] = await Promise.all([
     (await fetch('/api/persons/' + cid)).json(), _loadDirectory()]);
   if (!d.success) {
-    if (body) body.innerHTML = '<div class="text-xs text-red-400">' + (d.error || 'Failed.') + '</div>';
+    if (body) body.innerHTML = '<div class="text-xs text-red-400">' + (d.error || _personH(_t('errors.failed'))) + '</div>';
     return;
   }
   _openPersonCid = cid;
@@ -52,7 +56,7 @@ function _renderPersonEditor(cid, d) {
 
   /** @brief Typed person-level bio field. */
   const bioField = k => {
-    const label = `<span class="text-[10px] text-gray-400">${k.replace(/_/g, ' ')}</span>`;
+    const label = `<span class="text-[10px] text-gray-400">${_personH(_personField(k))}</span>`;
     if (_DATE_FIELDS.includes(k))
       return `<label class="flex flex-col gap-0.5">${label}
         <input type="date" value="${esc(p.bio[k])}"
@@ -65,7 +69,7 @@ function _renderPersonEditor(cid, d) {
     if (_CHOICE_FIELDS[k]) {
       const cur = p.bio[k] || '';
       const opts = _CHOICE_FIELDS[k].map(o =>
-        `<option value="${o}"${o === cur ? ' selected' : ''}>${o || '-'}</option>`).join('');
+        `<option value="${o}"${o === cur ? ' selected' : ''}>${o ? _personH(_t('people.ui.choice.' + k + '.' + o, null, o)) : '-'}</option>`).join('');
       return `<label class="flex flex-col gap-0.5">${label}
         <select onchange="savePersonField(${cid},'bio','${k}',this.value,null)"
                 class="p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white">${opts}</select></label>`;
@@ -89,9 +93,9 @@ function _renderPersonEditor(cid, d) {
     const suggest = (k === 'tags')
       ? `<div id="person_tagsuggest_${cid}" class="mt-1"></div>` : '';
     return `<div class="col-span-2">
-        <span class="text-[10px] text-gray-400">${k}</span>
+        <span class="text-[10px] text-gray-400">${_personH(_personField(k))}</span>
         <div id="person_list_${cid}_${k}" class="mt-0.5"></div>
-        <input placeholder="+ add ${k} (comma to add several)"
+        <input placeholder="${_personH(_personT('add_list', { name: _personField(k) }))}"
                onkeydown="if(event.key==='Enter'){event.preventDefault();addPersonListItems(${cid},'${k}',this.value);this.value='';}"
                onblur="if(this.value.trim()){addPersonListItems(${cid},'${k}',this.value);this.value='';}"
                class="mt-0.5 w-full p-1 bg-gray-800 rounded border border-gray-600 text-xs text-white">
@@ -108,34 +112,33 @@ function _renderPersonEditor(cid, d) {
 
   const flagBanner = (d.date_flags && d.date_flags.length)
     ? `<div class="mt-2 p-1.5 bg-amber-900/40 border border-amber-700 rounded text-[10px] text-amber-200">
-         ⚠ ${d.date_flags.length} photo(s) have a date that disagrees with their look -
-         likely a scan date. Review before trusting; nothing was changed automatically.
+         ⚠ ${_personH(_personT('date_flags', { n: d.date_flags.length }))}
        </div>` : '';
 
   const eras = (p.appearances || []).map(a => {
     const bodyRows = d.body_fields.map(k =>
       `<label class="flex flex-col gap-0.5">
-         <span class="text-[10px] text-gray-400">${k.replace(/_/g, ' ')}</span>
+         <span class="text-[10px] text-gray-400">${_personH(_personField(k))}</span>
          <input value="${esc(a.body[k])}"
                 onchange="savePersonField(${cid},'body','${k}','${a.id}')"
                 class="p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white"></label>`).join('');
     return `<div class="mt-2 pt-2 border-t border-gray-700">
         <div class="text-[11px] text-blue-300 font-bold mb-1">${a.label || a.id}
-          <span class="text-gray-500 font-normal">| ${a.rel_paths.length} photo(s)</span></div>
+          <span class="text-gray-500 font-normal">| ${_personH(_personT('photos', { n: a.rel_paths.length }))}</span></div>
         <div class="grid grid-cols-2 gap-1.5">${bodyRows}</div>
         <div class="flex items-center gap-2 mt-2">
           <button onclick="estimatePose(${cid},'${a.id}')"
             class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold"
-            title="Fuses this appearance's pose skeletons into one canonical T-pose. Needs the pose stage to have run and at least 2 full-torso views (both shoulders + hips visible).">
-            ${a.has_tpose ? 'Re-estimate T-pose' : 'Estimate T-pose'}</button>
+            title="${_personH(_personT('tpose_title'))}">
+            ${_personH(_personT(a.has_tpose ? 'tpose_again' : 'tpose'))}</button>
           <button onclick="estimateMesh(${cid},'${a.id}')" ${d.mesh_estimator ? '' : 'disabled'}
             class="text-xs bg-sky-700 hover:bg-sky-600 disabled:opacity-40 px-2 py-1 rounded font-bold"
-            title="${d.mesh_estimator ? '' : 'shape estimator not installed'}">
-            ${a.has_mesh ? 'Re-estimate mesh' : 'Estimate mesh'}</button>
+            title="${d.mesh_estimator ? '' : _personH(_personT('no_mesh_estimator'))}">
+            ${_personH(_personT(a.has_mesh ? 'mesh_again' : 'mesh'))}</button>
           <button onclick="estimateFaceMesh(${cid},'${a.id}')"
             class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold"
-            title="${d.face_estimator ? ('3D face via ' + (d.face_estimator_name || 'estimator')) : 'Fits a sparse 3D face from this appearance photos using landmarks already produced by the face model. No extra download.'}">
-            ${a.has_face_mesh ? 'Re-estimate face' : 'Estimate face'}</button>
+            title="${_personH(d.face_estimator ? _personT('face_via', { name: d.face_estimator_name || _personT('estimator') }) : _personT('face_title'))}">
+            ${_personH(_personT(a.has_face_mesh ? 'face_again' : 'face'))}</button>
           <span id="person_status_${cid}_${a.id}" class="text-[10px] text-gray-400"></span>
         </div>
       </div>`;
@@ -144,26 +147,26 @@ function _renderPersonEditor(cid, d) {
   _personFlags[cid] = { favorite: !!p.favorite, hidden: !!p.hidden };
   const head = `<div class="flex items-center gap-2 mb-2">
       <button id="person_fav_${cid}" onclick="togglePersonFav(${cid})"
-        title="${p.favorite ? 'Favourite (yours) - click to unstar' : 'Mark as a favourite person (yours only)'}"
+        title="${_personH(_personT(p.favorite ? 'fav_on' : 'fav_off'))}"
         class="text-lg leading-none ${p.favorite ? 'text-amber-400' : 'text-gray-500 hover:text-amber-300'}">${p.favorite ? '★' : '☆'}</button>
-      <span class="flex-1 truncate text-sm font-bold text-gray-100">${(p.name || 'Unnamed person').replace(/</g, '&lt;')}</span>
+      <span class="flex-1 truncate text-sm font-bold text-gray-100">${(p.name || _personT('unnamed')).replace(/</g, '&lt;')}</span>
       <label class="flex items-center gap-1 text-[11px] text-gray-400 cursor-pointer select-none" data-write-gate="tab.faces"
-             title="Hidden people leave people lists and pickers; their photos stay searchable">
+             title="${_personH(_personT('hidden_title'))}">
         <input type="checkbox" ${p.hidden ? 'checked' : ''} onchange="togglePersonHidden(${cid}, this.checked)"
-               class="accent-blue-500"> hidden</label>
+               class="accent-blue-500"> ${_personH(_personT('hidden'))}</label>
     </div>`;
 
   el.innerHTML = `${head}
     <div class="grid grid-cols-2 gap-1.5">${bioRows}${listRows}</div>
     <div class="mt-2 pt-2 border-t border-gray-700">
-      <div class="text-[11px] text-blue-300 font-bold mb-1">Relationships</div>
+      <div class="text-[11px] text-blue-300 font-bold mb-1">${_personH(_personT('relationships'))}</div>
       <datalist id="peopledir_${cid}">
         ${_peopleDirectory.map(pp => `<option value="${esc(pp.name)}">`).join('')}
       </datalist>
       ${relTree}
     </div>
     ${flagBanner}
-    ${eras || '<div class="text-[10px] text-gray-500 mt-2">No appearances yet.</div>'}`;
+    ${eras || '<div class="text-[10px] text-gray-500 mt-2">' + _personH(_personT('no_appearances')) + '</div>'}`;
 
   // Paint the chip lists now the containers exist, then load tag suggestions.
   (d.list_fields || []).forEach(k => _renderPersonList(cid, k));
@@ -211,7 +214,7 @@ function _renderPersonList(cid, key) {
   const items = (_personLists[cid] && _personLists[cid][key]) || [];
   const esc = v => (v || '').replace(/"/g, '&quot;');
   if (!items.length) {
-    box.innerHTML = `<div class="text-[11px] text-gray-600 italic px-1 py-0.5">No ${key}</div>`;
+    box.innerHTML = `<div class="text-[11px] text-gray-600 italic px-1 py-0.5">${_personH(_personT('no_items', { name: _personField(key) }))}</div>`;
     return;
   }
   box.innerHTML = items.map((t, i) =>
@@ -219,7 +222,7 @@ function _renderPersonList(cid, key) {
        <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:#3B82F6"></span>
        <input class="tag-edit flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-gray-500 focus:outline-none"
               value="${esc(t)}" onchange="renamePersonListItem(${cid},'${key}',${i},this.value)">
-       <span class="tag-x flex-shrink-0" onclick="removePersonListItem(${cid},'${key}',${i})" title="Remove">✕</span>
+       <span class="tag-x flex-shrink-0" onclick="removePersonListItem(${cid},'${key}',${i})" title="${_personH(_t('common.remove'))}">✕</span>
      </div>`).join('');
 }
 
@@ -271,7 +274,7 @@ function removePersonListItem(cid, key, i) {
 async function _loadTagSuggestions(cid) {
   const wrap = document.getElementById('person_tagsuggest_' + cid);
   if (!wrap) return;
-  wrap.innerHTML = '<div class="text-[10px] text-gray-500">Loading tag suggestions...</div>';
+  wrap.innerHTML = '<div class="text-[10px] text-gray-500">' + _personH(_personT('tags_loading')) + '</div>';
   let d;
   try { d = await (await fetch('/api/persons/' + cid + '/tag_suggestions')).json(); }
   catch (e) { wrap.innerHTML = ''; return; }
@@ -300,7 +303,7 @@ function _paintTagSuggestions(cid) {
   const maxCount = all.reduce((m, s) => Math.max(m, s.count), 0);
 
   if (!all.length) {
-    wrap.innerHTML = `<div class="text-[10px] text-gray-600 italic">No tags on this person's images yet.</div>`;
+    wrap.innerHTML = `<div class="text-[10px] text-gray-600 italic">${_personH(_personT('tags_none'))}</div>`;
     return;
   }
 
@@ -311,7 +314,7 @@ function _paintTagSuggestions(cid) {
   const chip = s => {
     const present = have.has(s.tag.toLowerCase());
     return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] ${present ? 'bg-gray-800 text-gray-500' : 'bg-gray-700 text-gray-200 cursor-pointer hover:bg-blue-700'}"
-        ${present ? 'title="already added"' : `onclick="addPersonListItems(${cid},'tags',${_jsArg(s.tag)})" title="click to add"`}>
+        ${present ? `title="${_personH(_personT('tag_present'))}"` : `onclick="addPersonListItems(${cid},'tags',${_jsArg(s.tag)})" title="${_personH(_personT('tag_add'))}"`}>
         ${present ? '' : '<span class="text-blue-300">+</span>'}${esc(s.tag)}
         <span class="text-gray-500">${s.count}</span></span>`;
   };
@@ -320,27 +323,27 @@ function _paintTagSuggestions(cid) {
   const sliderMax = st.mode === 'frac' ? 100 : Math.max(1, maxCount);
   const sliderVal = st.mode === 'frac' ? Math.round(st.value * 100) : st.value;
   const thLabel = st.mode === 'frac'
-    ? `in >= ${Math.round(st.value * 100)}% of images`
-    : `in >= ${st.value} image(s)`;
+    ? _personT('th_frac', { pct: Math.round(st.value * 100) })
+    : _personT('th_count', { n: st.value });
 
   wrap.innerHTML = `
     <div class="mt-1 pt-1 border-t border-gray-700">
       <div class="flex items-center justify-between mb-1">
-        <span class="text-[10px] text-gray-400">Suggested from ${imgTotal} tagged image(s)</span>
+        <span class="text-[10px] text-gray-400">${_personH(_personT('suggested_from', { n: imgTotal }))}</span>
         <button onclick="toggleTagSuggestMode(${cid})"
           class="text-[9px] px-1 py-0.5 bg-gray-700 hover:bg-gray-600 rounded">
-          ${st.mode === 'frac' ? '% mode' : 'count mode'}</button>
+          ${_personH(_personT(st.mode === 'frac' ? 'mode_frac' : 'mode_count'))}</button>
       </div>
       <div class="flex items-center gap-2 mb-1">
         <input type="range" min="${st.mode === 'frac' ? 1 : 1}" max="${sliderMax}" value="${sliderVal}"
           oninput="setTagSuggestThreshold(${cid}, this.value)"
           class="flex-1 accent-blue-500">
-        <span class="text-[10px] text-gray-400 w-28 text-right">${thLabel}</span>
+        <span class="text-[10px] text-gray-400 w-28 text-right">${_personH(thLabel)}</span>
       </div>
-      <div class="flex flex-wrap gap-1">${passing.map(chip).join('') || '<span class="text-[10px] text-gray-600 italic">none above threshold</span>'}</div>
+      <div class="flex flex-wrap gap-1">${passing.map(chip).join('') || '<span class="text-[10px] text-gray-600 italic">' + _personH(_personT('none_above')) + '</span>'}</div>
       ${addable.length ? `<button onclick="addAllSuggestedTags(${cid})"
           class="mt-1 text-[10px] px-2 py-0.5 bg-sky-700 hover:bg-sky-600 rounded font-bold">
-          + Add all ${addable.length} above threshold</button>` : ''}
+          ${_personH(_personT('add_all', { n: addable.length }))}</button>` : ''}
     </div>`;
 }
 
@@ -377,16 +380,16 @@ let _relState = {};
  *  children, ex-spouses, step-family) show all chips plus an always-present adder.
  */
 function _renderRelationLine(cid, line, edges, single) {
-  const label = line.replace(/_/g, ' ');
+  const label = _personH(_t('people.ui.relation.' + line, null, line.replace(/_/g, ' ')));
   const chip = (e, i) =>
     `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 bg-gray-700 rounded text-[10px]">
-       ${e.uuid ? '' : '<span class="text-gray-500" title="external, no photos">◇</span>'}
+       ${e.uuid ? '' : '<span class="text-gray-500" title="' + _personH(_personT('external')) + '">◇</span>'}
        ${(e.name || '?').replace(/</g, '&lt;')}
        <button onclick="removeRelation(${cid},'${line}',${i})"
                class="text-gray-500 hover:text-red-400">×</button>
      </span>`;
   const adder =
-    `<input list="peopledir_${cid}" placeholder="+ add"
+    `<input list="peopledir_${cid}" placeholder="${_personH(_personT('add'))}"
             onkeydown="if(event.key==='Enter'){addRelation(${cid},'${line}',this.value);this.value='';}"
             class="px-1 py-0.5 bg-gray-800 rounded border border-gray-600 text-[10px] text-white w-24">`;
   // A single line shows its one chip OR the adder; multi shows all chips AND the adder.
@@ -447,18 +450,18 @@ async function savePersonField(cid, section, key, value, appearance_id) {
 
 async function _personTask(cid, appearanceId, path, label) {
   const s = document.getElementById('person_status_' + cid + '_' + appearanceId);
-  if (s) s.textContent = label + '...';
+  if (s) s.textContent = _personT('task_running', { label });
   const d = await (await fetch('/api/persons/' + cid + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ appearance_id: appearanceId })
   })).json();
   if (s) {
     if (d.success) {
-      s.textContent = label + ' done.';
+      s.textContent = _personT('task_done', { label });
       s.className = 'text-[10px] text-green-400';
       s.title = '';
     } else {
-      const why = d.reason || (label + ' unavailable.');
+      const why = d.reason || _personT('task_unavailable', { label });
       s.textContent = why;
       s.className = 'text-[10px] text-amber-400';
       s.title = why;
@@ -473,14 +476,14 @@ async function _personTask(cid, appearanceId, path, label) {
     }
   }
 }
-const estimatePose = (cid, aid) => _personTask(cid, aid, '/tpose', 'T-pose');
-const estimateMesh = (cid, aid) => _personTask(cid, aid, '/mesh', 'Mesh');
+const estimatePose = (cid, aid) => _personTask(cid, aid, '/tpose', _personT('task_tpose'));
+const estimateMesh = (cid, aid) => _personTask(cid, aid, '/mesh', _personT('task_mesh'));
 /** @brief After estimating a face mesh, flip the viewer to Face mode so the result shows
  *  without the user having to hit the toggle.
  */
 async function estimateFaceMesh(cid, aid) {
   const s = document.getElementById('person_status_' + cid + '_' + aid);
-  if (s) { s.className = 'text-[10px] text-gray-400'; s.textContent = 'Face mesh...'; }
-  await _personTask(cid, aid, '/face_mesh', 'Face mesh');
+  if (s) { s.className = 'text-[10px] text-gray-400'; s.textContent = _personT('task_running', { label: _personT('task_face') }); }
+  await _personTask(cid, aid, '/face_mesh', _personT('task_face'));
   if (window.personView && window.personView.setView) window.personView.setView('face');
 }

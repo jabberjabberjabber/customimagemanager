@@ -173,6 +173,11 @@ def register(host):
     core = host.core
     log = host.logger
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("family_share.<key>" in locales/) in the request's
+        language."""
+        return core.t("family_share." + key, None, **params)
+
     # -- tables -------------------------------------------------------------
     def _migrate(db):
         cols = {r["name"] for r in db.execute("PRAGMA table_info(fs_received)").fetchall()}
@@ -1800,14 +1805,14 @@ def register(host):
         pid = int(d.get("id") or 0)
         cur = _peer(pid) if pid else None
         if pid and cur is None:
-            return {"ok": False, "error": "no such peer"}, 404
+            return {"ok": False, "error": tr("msg.no_peer")}, 404
         if d.get("pairing_code"):
             try:
                 pc_ = crypto.parse_pairing_code(d["pairing_code"])
             except ValueError as e:
                 return {"ok": False, "error": str(e)}, 400
             if pc_["pub_key"] == _my_pub():
-                return {"ok": False, "error": "that is this instance's own pairing code"}, 400
+                return {"ok": False, "error": tr("msg.own_code")}, 400
             d = {**d, "name": d.get("name") or pc_["name"], "url": d.get("url") or pc_["url"],
                  "key_out": pc_["key_out"], "pub_key": pc_["pub_key"], "instance_id": pc_["instance_id"],
                  "my_name": pc_["my_name"]}
@@ -1823,7 +1828,7 @@ def register(host):
         if kind == "device":
             url, route, via_peer = "", "", 0          # phones call in
         if route not in ("", "direct", "mailbox", "via", "link"):
-            return {"ok": False, "error": "route must be direct, link, mailbox or via"}, 400
+            return {"ok": False, "error": tr("msg.bad_route")}, 400
         if d.get("pairing_code") and not url and not route and kind == "peer":
             # They have no reachable URL. If I do, they poll me; if I don't
             # either, we both reach each other through a hub we share.
@@ -1840,22 +1845,21 @@ def register(host):
         if route == "via":
             hub = _peer(via_peer)
             if not hub or hub["id"] == pid or not hub.get("url"):
-                return {"ok": False, "error": "route 'via' needs a hub peer that has a URL"}, 400
+                return {"ok": False, "error": tr("msg.via_needs_hub")}, 400
         if pub_key:
             try:
                 crypto.fingerprint(pub_key); crypto._pub(pub_key)
             except crypto.CryptoError as e:
                 return {"ok": False, "error": str(e)}, 400
         if not name:
-            return {"ok": False, "error": "name required"}, 400
+            return {"ok": False, "error": tr("msg.name_required")}, 400
         if "/" in name or "\\" in name or name.startswith("."):
-            return {"ok": False, "error": "name is used as a folder: no slashes or leading dot"}, 400
+            return {"ok": False, "error": tr("msg.bad_name")}, 400
         if url and not url.startswith(("http://", "https://")):
-            return {"ok": False, "error": "url must start with http:// or https://"}, 400
+            return {"ok": False, "error": tr("msg.bad_url")}, 400
         taken = host.db().execute("SELECT id FROM fs_peers WHERE name=? AND id<>?", (name, pid)).fetchone()
         if taken:
-            return {"ok": False, "error": f"the name '{name}' is already used by another peer or phone; "
-                                          "pick another (it is how the phone identifies itself)"}, 400
+            return {"ok": False, "error": tr("msg.name_taken", name=name)}, 400
         # owner + scope (phones only)
         if kind == "device":
             owner_given = d.get("user_id") not in (None, "")
@@ -1863,11 +1867,11 @@ def register(host):
                 int((cur or {}).get("user_id") or 0) or _me_id()
             scope = str(d.get("scope") or "") or (_scope_of(cur) if cur and _kind(cur) == "device" else "personal")
             if scope not in SCOPES:
-                return {"ok": False, "error": "scope must be personal or all"}, 400
+                return {"ok": False, "error": tr("msg.bad_scope")}, 400
             if owner_given and user_id != _me_id() and not host.is_admin():
-                return {"ok": False, "error": "only an admin can pair a phone for another account"}, 403
+                return {"ok": False, "error": tr("msg.admin_only_pair")}, 403
             if user_id and not _owner_rows([user_id]):
-                return {"ok": False, "error": "no such account"}, 400
+                return {"ok": False, "error": tr("msg.no_account")}, 400
             owner_auto = 0 if (owner_given or not cur) else int(cur.get("owner_auto") or 0)
         else:
             user_id, scope, owner_auto = 0, "", 0
@@ -1906,7 +1910,7 @@ def register(host):
         try:
             new_id = _write(_do)
         except Exception as e:
-            return {"ok": False, "error": f"could not save peer: {e}"}, 400
+            return {"ok": False, "error": tr("msg.save_failed", error=e)}, 400
         mark_dirty(full=True)
         core.audit("family_share_peer_save", f"peer={name!r} id={new_id} kind={kind}"
                                              + (f" owner={user_id} scope={scope}" if kind == "device" else ""))
@@ -2023,7 +2027,7 @@ def register(host):
     def _no_keys():
         """! @brief A phone or an API key can't pair phones (credentials don't mint credentials)."""
         if g.get("api_key"):
-            return jsonify({"ok": False, "error": "sign in to manage your devices"}), 403
+            return jsonify({"ok": False, "error": tr("msg.sign_in_devices")}), 403
         return None
 
     def api_devices():
@@ -2048,7 +2052,7 @@ def register(host):
         d = request.get_json(silent=True) or {}
         pid = int(d.get("id") or 0)
         if pid and _own_device(pid) is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         body = {k: d.get(k) for k in ("id", "name", "folder", "scope", "enabled", "pairing_code",
                                       "rotate_key_in", "key_out") if k in d}
         body.update(kind="device", user_id=_me_id() or None)
@@ -2065,7 +2069,7 @@ def register(host):
         d = request.get_json(silent=True) or {}
         p = _own_device(int(d.get("id") or 0))
         if p is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         out = _pairing_code(p, mode=d.get("mode"))
         if isinstance(out, dict) and out.get("pairing_code"):
             out["qr_png"] = _qr_data_url(out["pairing_code"])
@@ -2078,7 +2082,7 @@ def register(host):
             return _no_keys()
         p = _own_device(int((request.get_json(silent=True) or {}).get("id") or 0))
         if p is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         _delete_peer(p["id"])
         core.audit("family_share_peer_delete", f"id={p['id']} name={p['name']!r} by=owner")
         return jsonify({"ok": True})
@@ -2089,7 +2093,7 @@ def register(host):
         pid = int((request.get_json(silent=True) or {}).get("id") or 0)
         p = _peer(pid)
         if not p:
-            return jsonify({"ok": False, "error": "no such peer"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_peer")}), 404
         r = p.get("route") or ""
         if (p.get("kind") or "peer") != "device" and (r == "link" or (r == "" and not p.get("url"))):
             try:
@@ -2101,30 +2105,29 @@ def register(host):
                 p = lt                      # ping it over the link, below
             elif r == "link":
                 _peer_status(pid, False, lerr)
-                return jsonify({"ok": False, "error": f"no direct link to {p['name']}: {lerr}"})
+                return jsonify({"ok": False, "error": tr("msg.no_link", name=p['name'], error=lerr)})
         if (p.get("route") or "") == "via" and p.get("pub_key"):
             hub = _peer(int(p.get("via_peer") or 0))
             if not hub:
-                return jsonify({"ok": False, "error": "hub peer for this route is gone"})
+                return jsonify({"ok": False, "error": tr("msg.hub_gone")})
             try:
                 pc.ping(hub, _my_name())
             except Exception as e:
-                return jsonify({"ok": False, "error": f"hub {hub['name']} unreachable: {e}"})
+                return jsonify({"ok": False, "error": tr("msg.hub_unreachable", name=hub['name'], error=e)})
             return jsonify({"ok": True, "device": True,
-                            "message": f"{p['name']} is reached through {hub['name']}, which is up; "
-                                       "items wait there until they poll"})
+                            "message": tr("msg.via_hub_up", name=p['name'], hub=hub['name'])})
         if (p.get("kind") or "peer") == "device" or not p.get("url"):
             # Nothing to ping: it calls us (a phone, or a peer that polls our mailbox).
             if p.get("last_ok"):
                 ago = int(time.time() - p["last_ok"])
                 return jsonify({"ok": True, "device": True, "last_seen": p["last_ok"],
-                                "message": f"{p['name']} last reached this instance {ago // 60} min ago"
-                                           + (" - key pinned" if p.get("pub_key") else " - NO KEY PINNED: paste its pairing code")})
+                                "message": tr("msg.last_reached", name=p['name'], min=ago // 60)
+                                           + (tr("msg.key_pinned") if p.get("pub_key") else tr("msg.no_key_pinned"))})
             return jsonify({"ok": False, "device": True,
-                            "error": f"{p['name']} has not reached this instance yet"
-                                     + (": open the app, Settings → Test connection"
+                            "error": tr("msg.not_reached", name=p['name'])
+                                     + (tr("msg.not_reached_device")
                                         if (p.get("kind") or "peer") == "device" else
-                                        ": it polls every minute once it has this instance's pairing code")})
+                                        tr("msg.not_reached_peer"))})
         try:
             body = pc.ping(p, _my_name())
         except Exception as e:
@@ -2155,7 +2158,7 @@ def register(host):
         known = {p["id"] for p in sc.load_peers(host.db(), enabled_only=False)}
         bad = [p for p in r["peers"] if p not in known]
         if bad:
-            return jsonify({"ok": False, "error": f"unknown peer id(s) {bad}"}), 400
+            return jsonify({"ok": False, "error": tr("msg.unknown_peers", ids=bad)}), 400
         def _do():
             db = host.db()
             if r["id"]:

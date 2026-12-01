@@ -72,6 +72,11 @@ MUSIC_SIDECARS = {".cue", ".log", ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".nf
 
 def register(host):
     db = host.db
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("music.<key>" in locales/) in the request's language."""
+        return host.core.t("music." + key, None, **params)
+
     log = host.logger
     host.register_media_type("audio", exts=AUDIO_EXTS, mime_map=_MIME)
     # the folders that hold music: tracks, their art and descriptions
@@ -232,7 +237,11 @@ def register(host):
     def _gen_covers():
         return str(host.config.get("music_generate_covers", True)).strip().lower() \
             not in ("0", "false", "no", "off", "")
-    host.add_config_key("music_generate_covers", default=True,
+    def _covers_turned_on(new, old):
+        """! @brief Turned on: songs already in the library without art get a waveform now."""
+        if new and not old:
+            threading.Thread(target=backfill_art, name="song-covers", daemon=True).start()
+    host.add_config_key("music_generate_covers", default=True, on_change=_covers_turned_on,
                         validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
     host.add_settings_field(key="music_generate_covers", label="Make a waveform cover for songs without art",
                             kind="toggle", pane="media", section="audio",
@@ -335,8 +344,9 @@ def register(host):
 
     def backfill_art():
         """! @brief Pictures for songs indexed before they were made (or that changed
-        while nothing indexed them), and ours drawn in an older style: the music
-        sections' tracks and the audio the core indexes elsewhere."""
+        while nothing indexed them), ours drawn in an older style, and - with waveform
+        covers on - songs recorded without any picture (indexed while it was off): the
+        music sections' tracks and the audio the core indexes elsewhere."""
         if _backfill_busy.is_set():
             return
         _backfill_busy.set()
@@ -349,14 +359,17 @@ def register(host):
             except Exception:
                 pass
             have = {r["rel_path"]: r for r in db().execute(
-                "SELECT rel_path, mtime, ours, style FROM music_art").fetchall()}
+                "SELECT rel_path, mtime, art, ours, style FROM music_art").fetchall()}
+            gen = _gen_covers()
             for rp in dict.fromkeys(rels):
                 h = have.get(rp)
-                if h is not None and not (h["ours"] and (h["style"] or 0) < ART_STYLE):
+                bare = h is not None and gen and not h["art"]
+                if h is not None and not bare and not (h["ours"] and (h["style"] or 0) < ART_STYLE):
                     continue       # changed files reach make_art through file.index
                 ap = host.safe_path(host.media_dir, rp)
                 if ap and os.path.exists(ap):
-                    _art_safe(rp, ap)
+                    # a song with no picture yet is looked at again even though unchanged
+                    _art_safe(rp, ap, force=bare)
             # pictures of songs that are gone
             known = set(rels)
             for rp in [r for r in have if r not in known]:
@@ -731,12 +744,12 @@ def register(host):
 
     def cluster():
         if state["clustering"]:
-            return jsonify({"success": False, "error": "already clustering"})
+            return jsonify({"success": False, "error": tr("msg.already_clustering")})
         k = (request.json or {}).get("k")
         paths, embs = load_embeddings(everyone=True)
         if len(paths) < 2:
             return jsonify({"success": False,
-                            "error": "Need at least 2 embedded tracks. Run 'Generate embeddings' first."})
+                            "error": tr("msg.need_two_embedded")})
         state["clustering"] = True
         try:
             labels, kk = ml.cluster_embeddings(paths, embs, k=int(k) if k else None, zscore=_zscore())
@@ -932,7 +945,7 @@ def register(host):
         Returns (songs, error)."""
         _, space, embed_text = _try_audio_handle()
         if not space:
-            return [], "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], tr("msg.no_model")
         if embed_text is None:
             return [], ("The picked audio model has no text space; pick CLAP or "
                         "MuQ-MuLan for text search over music.")
@@ -940,10 +953,10 @@ def register(host):
         for w in query.split():
             (neg if w.startswith("-") and len(w) > 1 else pos).append(w.lstrip("-"))
         if not pos:
-            return [], "Semantic search needs at least one positive term."
+            return [], tr("msg.sem_needs_term")
         qv = embed_text(" ".join(pos))
         if qv is None:
-            return [], "Failed to embed the query."
+            return [], tr("msg.embed_query_failed")
         hits = rank_by_vector(qv, limit=limit)
         if not hits:
             return [], f"No tracks embedded in '{space}' - press Embed first."
@@ -1156,7 +1169,7 @@ def register(host):
         seed_vecs = [v for v in (ml.unpack_emb(r["emb"]) for r in db().execute(
             f"SELECT emb FROM music{w}", wp).fetchall()) if v is not None]
         if not seed_vecs:
-            return jsonify({"success": False, "error": "Seed has no embedding. Generate embeddings first."})
+            return jsonify({"success": False, "error": tr("msg.seed_no_embedding")})
         paths, embs = load_embeddings()
         order = ml.shuffle_by(seed_vecs, paths, embs, temperature=temp, zscore=_zscore(), limit=len(paths))
         # versions of one song sit side by side in embedding space: keep the first
@@ -1188,16 +1201,16 @@ def register(host):
                            (rel_path,)).fetchone()
         space = _audio_space()
         if not space:
-            return [], [], "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], [], tr("msg.no_model")
         v = ml.unpack_emb(row["emb"]) if row and row["emb_sig"] == space else None
         if v is None:
             embed, _, _ = _try_audio_handle()
             ap = host.safe_path(host.media_dir, rel_path)
             if embed is None or not ap or not os.path.exists(ap):
-                return [], [], "Track has no embedding in the current space - press Embed."
+                return [], [], tr("msg.track_no_embedding")
             v = embed(ap)
             if v is None:
-                return [], [], "Could not embed the track."
+                return [], [], tr("msg.embed_track_failed")
             host.update_file(rel_path, table="music", dont_write=True,
                              set={"emb": ml._pack_emb(v), "emb_sig": space})
         hits = rank_by_vector(v, exclude=rel_path, limit=top_k * 6 if distinct else top_k)
@@ -1323,7 +1336,7 @@ def register(host):
         """! @brief Build the next round. Returns (songs, info, error)."""
         _, space, embed_text = _try_audio_handle()
         if not space:
-            return [], {}, "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], {}, tr("msg.no_model")
         paths, embs = load_embeddings()
         if len(paths) < 2:
             return [], {}, f"Fewer than 2 tracks embedded in '{space}' - press Embed first."
@@ -1351,7 +1364,7 @@ def register(host):
                 if rng.random() < _TWICE.get(int(st), 0.0):
                     twice.append(p)
         if len(keep) < 2:
-            return [], {}, "Nothing left to play after the seasonal / rating filters."
+            return [], {}, tr("msg.nothing_left")
         gap = float(host.config.get("music_radio_min_gap_hours") or 0) * 3600.0
         now = time.time()
         recent = {r["rel_path"]: r["t"] for r in db().execute(
@@ -1382,7 +1395,7 @@ def register(host):
             k = skey(p)
             recent_song[k] = max(t, recent_song.get(k, 0.0))
         if len(keep) < 2:
-            return [], {}, "Nothing left to play after the seasonal / rating filters."
+            return [], {}, tr("msg.nothing_left")
         last = _radio_get("last_vec")
         order = ml.route_playlist(keep, [embs_by_path[p] for p in keep],
                                   start_vec=np.asarray(last, np.float32) if last else None,
@@ -1507,7 +1520,7 @@ def register(host):
     def playlist():
         r = _pl_row(request.args.get("id"))
         if r is None:
-            return jsonify({"success": False, "error": "no such playlist"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
         return jsonify({"success": True, "playlist": {"id": r["id"], "name": r["name"], "updated_at": r["updated_at"]},
                         "songs": songs_for_ordered(_pl_paths(r["id"]))})
 
@@ -1516,17 +1529,17 @@ def register(host):
         name = str(d.get("name") or "").strip()[:200]
         items = d.get("items")
         if not name:
-            return jsonify({"success": False, "error": "name required"}), 400
+            return jsonify({"success": False, "error": tr("msg.name_required")}), 400
         if items is not None and not isinstance(items, list):
-            return jsonify({"success": False, "error": "items must be a list of rel_paths"}), 400
+            return jsonify({"success": False, "error": tr("msg.items_list")}), 400
         if items is not None and len(items) > _PL_MAX_ITEMS:
-            return jsonify({"success": False, "error": f"at most {_PL_MAX_ITEMS} items"}), 400
+            return jsonify({"success": False, "error": tr("msg.too_many_items", n=_PL_MAX_ITEMS)}), 400
         now = time.time()
         conn = db()
         if d.get("id") not in (None, ""):
             r = _pl_row(d.get("id"))
             if r is None:
-                return jsonify({"success": False, "error": "no such playlist"}), 404
+                return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
             pid = r["id"]
             conn.execute("UPDATE music_playlists SET name=?, updated_at=? WHERE id=?", (name, now, pid))
         else:
@@ -1544,7 +1557,7 @@ def register(host):
     def playlist_delete():
         r = _pl_row((request.get_json(silent=True) or {}).get("id"))
         if r is None:
-            return jsonify({"success": False, "error": "no such playlist"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
         db().execute("DELETE FROM music_playlist_items WHERE playlist_id=?", (r["id"],))
         db().execute("DELETE FROM music_playlists WHERE id=?", (r["id"],))
         db().commit()

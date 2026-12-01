@@ -23,6 +23,7 @@
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
                                            body: JSON.stringify(body || {}) }).then(r => r.json());
+  const T = (k, p) => _t("people.ui.pick." + k, p);
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
   const faceCache = new Map();          // filename -> Promise<faces>
 
@@ -103,16 +104,16 @@
       host.style.cssText = "z-index:300;background:var(--cim-scrim, rgba(0,0,0,.6))";
       host.innerHTML = `
         <div class="bg-gray-800 border border-gray-600 rounded shadow-xl p-3 flex flex-col gap-2" style="width:20rem;max-width:92vw">
-          <div class="text-sm font-bold text-gray-100">${esc(opts.title || "Change person")}</div>
-          <input id="cim_pp_q" autocomplete="off" placeholder="Search by name, or type a new one"
+          <div class="text-sm font-bold text-gray-100">${esc(opts.title || T("title"))}</div>
+          <input id="cim_pp_q" autocomplete="off" placeholder="${esc(T("search_ph"))}"
                  class="p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
           <div id="cim_pp_list" class="overflow-y-auto flex flex-col" style="max-height:18rem">
-            <div class="text-xs text-gray-500 p-1">Loading...</div></div>
+            <div class="text-xs text-gray-500 p-1">${esc(_t("common.loading"))}</div></div>
           <div class="flex items-center gap-2">
-            ${opts.allowRemove ? cimButtonHtml({ id: "cim_pp_remove", variant: "danger", label: "Remove from person",
-                                                 title: "This face is nobody you know: unname it (unknown face)" }) : ""}
+            ${opts.allowRemove ? cimButtonHtml({ id: "cim_pp_remove", variant: "danger", label: T("remove"),
+                                                 title: T("remove_title") }) : ""}
             <span class="flex-1"></span>
-            ${cimButtonHtml({ id: "cim_pp_cancel", variant: "neutral", label: "Cancel" })}
+            ${cimButtonHtml({ id: "cim_pp_cancel", variant: "neutral", label: _t("common.cancel") })}
           </div>
         </div>`;
       document.body.appendChild(host);
@@ -129,11 +130,11 @@
         shown = people.filter(p => !t || p.name.toLowerCase().includes(t));
         if (t && !people.some(p => p.name.toLowerCase() === t)) shown.push({ newName: q.value.trim() });
         list.innerHTML = shown.length ? shown.map((p, i) => p.newName
-          ? `<button type="button" data-i="${i}" class="text-left text-sm px-2 py-1 rounded hover:bg-gray-700 text-blue-300">+ New person "${esc(p.newName)}"</button>`
+          ? `<button type="button" data-i="${i}" class="text-left text-sm px-2 py-1 rounded hover:bg-gray-700 text-blue-300">${esc(T("new_person", { name: p.newName }))}</button>`
           : `<button type="button" data-i="${i}" class="text-left text-sm px-2 py-1 rounded hover:bg-gray-700 text-gray-100 flex items-center gap-1">
                <span class="${p.favorite ? "text-amber-400" : "text-gray-600"}">${p.favorite ? "★" : "☆"}</span>
                <span class="flex-1 truncate">${esc(p.name)}</span></button>`).join("")
-          : `<div class="text-xs text-gray-500 p-1">No named people yet - type a name.</div>`;
+          : `<div class="text-xs text-gray-500 p-1">${esc(T("none"))}</div>`;
         list.querySelectorAll("[data-i]").forEach(b => b.addEventListener("click", () => choose(shown[+b.dataset.i])));
       }
       function onKey(e) {
@@ -171,7 +172,7 @@
       if (choice.remove) res.name = "";
       faceCache.delete(target.filename);
       window.dispatchEvent(new CustomEvent("cim:people-changed", { detail: { filename: target.filename, ...res } }));
-    } else if (typeof showToast === "function") showToast((res && res.error) || "Could not change the person");
+    } else if (typeof showToast === "function") showToast((res && res.error) || T("failed"));
     return res;
   }
 
@@ -230,7 +231,7 @@
       b.className = "region-person text-blue-300 px-1 flex-shrink-0";
       b.dataset.feature = "tab.faces";
       b.setAttribute("data-write-gate", "tab.faces");   // reassigning needs write on the People tab
-      b.title = `Change person${r.region_name ? " (now " + r.region_name + ")" : ""}`;
+      b.title = r.region_name ? T("change_now", { name: r.region_name }) : T("title");
       b.textContent = "👤";
       b.addEventListener("click", e => { e.stopPropagation(); changeRegion(i); });
       row.insertBefore(b, row.querySelector(".region-del"));

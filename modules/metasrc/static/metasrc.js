@@ -3,11 +3,12 @@
  * about and how the app reloads afterwards. Source modules are invisible
  * here: the hub merges their candidates and labels each with its source. */
 (function () {
-  const BTN = (kind, title) => ({label: '🔎 Lookup', onclick: `metasrcOpen('${kind}')`, title,
+  const T = (k, p) => _t('metasrc.ui.' + k, p);
+  const BTN = (kind, title) => ({label: '🔎 ' + T('lookup'), onclick: `metasrcOpen('${kind}')`, title,
                                  feature: 'metasrc', variant: 'neutral'});
-  registerControlButton('description_tools', BTN('photo', 'Look up tags / description from online sources'));
-  registerControlButton('book_tools', BTN('book', 'Look up book metadata (Open Library, Google Books, ...)'));
-  registerControlButton('music_tools', BTN('music', 'Look up track metadata (MusicBrainz, Discogs, ...)'));
+  registerControlButton('description_tools', BTN('photo', T('photo_title')));
+  registerControlButton('book_tools', BTN('book', T('book_title')));
+  registerControlButton('music_tools', BTN('music', T('music_title')));
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let state = { kind: '', rel: '', cands: [] };
@@ -28,17 +29,17 @@
     m.innerHTML = `
       <div class="bg-gray-900 border border-gray-700 rounded-lg w-[min(52rem,95vw)] max-h-[85vh] flex flex-col">
         <div class="flex items-center gap-2 px-3 py-2 border-b border-gray-700">
-          <span class="font-bold text-blue-300 text-sm">Metadata lookup</span>
+          <span class="font-bold text-blue-300 text-sm">${esc(T('title'))}</span>
           <span id="metasrc_file" class="text-[11px] text-gray-500 font-mono truncate flex-1"></span>
           <button onclick="metasrcClose()" class="text-gray-400 hover:text-white">✕</button>
         </div>
         <div class="flex items-center gap-2 px-3 py-2 border-b border-gray-800">
-          <input id="metasrc_q" type="text" placeholder="search..." onkeydown="if(event.key==='Enter')metasrcSearch()"
+          <input id="metasrc_q" type="text" placeholder="${esc(T('search_ph'))}" onkeydown="if(event.key==='Enter')metasrcSearch()"
             class="flex-1 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm">
           <select id="metasrc_src" class="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs"></select>
-          <button onclick="metasrcSearch()" class="bg-blue-600 hover:bg-blue-500 rounded px-3 py-1 text-sm font-bold">Search</button>
-          <label class="text-xs text-gray-300 flex items-center gap-1" title="Otherwise only empty fields are filled">
-            <input type="checkbox" id="metasrc_overwrite" class="accent-blue-500"> overwrite</label>
+          <button onclick="metasrcSearch()" class="bg-blue-600 hover:bg-blue-500 rounded px-3 py-1 text-sm font-bold">${esc(T('search'))}</button>
+          <label class="text-xs text-gray-300 flex items-center gap-1" title="${esc(T('overwrite_title'))}">
+            <input type="checkbox" id="metasrc_overwrite" class="accent-blue-500"> ${esc(T('overwrite'))}</label>
         </div>
         <div id="metasrc_list" class="overflow-y-auto p-2 flex flex-col gap-2 text-sm"></div>
       </div>`;
@@ -51,7 +52,7 @@
 
   window.metasrcOpen = async function (kind) {
     const rel = relFor(kind);
-    if (!rel) { showToast('Open a file first.'); return; }
+    if (!rel) { showToast(T('open_first')); return; }
     state = { kind, rel, cands: [] };
     const m = modal();
     m.classList.remove('hidden');
@@ -59,11 +60,11 @@
     document.getElementById('metasrc_q').value = '';
     const srcs = (await fetch('/api/metasrc/sources').then(r => r.json())).sources?.[kind] || [];
     document.getElementById('metasrc_src').innerHTML =
-      '<option value="">all sources</option>' +
-      srcs.map(s => `<option value="${esc(s.id)}" ${s.available ? '' : 'disabled'}>${esc(s.label)}${s.available ? '' : ' (not configured)'}</option>`).join('');
+      `<option value="">${esc(T('all_sources'))}</option>` +
+      srcs.map(s => `<option value="${esc(s.id)}" ${s.available ? '' : 'disabled'}>${esc(s.label)}${s.available ? '' : esc(T('not_configured'))}</option>`).join('');
     if (!srcs.some(s => s.available)) {
       document.getElementById('metasrc_list').innerHTML =
-        '<div class="text-gray-500 p-2">No sources for this media kind are enabled. Turn some on in Settings › Modules (metasrc_*).</div>';
+        `<div class="text-gray-500 p-2">${esc(T('no_sources'))}</div>`;
       return;
     }
     metasrcSearch();
@@ -71,7 +72,7 @@
 
   window.metasrcSearch = async function () {
     const list = document.getElementById('metasrc_list');
-    list.innerHTML = '<div class="text-gray-500 p-2">Searching...</div>';
+    list.innerHTML = `<div class="text-gray-500 p-2">${esc(T('searching'))}</div>`;
     const body = { kind: state.kind, rel_path: state.rel, q: document.getElementById('metasrc_q').value,
                    source: document.getElementById('metasrc_src').value };
     const d = await fetch('/api/metasrc/search', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -80,7 +81,7 @@
     if (!body.q) document.getElementById('metasrc_q').value = d.query || '';
     state.cands = d.candidates || [];
     const errs = (d.errors || []).map(e => `<div class="text-amber-400 text-xs px-2">${esc(e)}</div>`).join('');
-    if (!state.cands.length) { list.innerHTML = errs + '<div class="text-gray-500 p-2">No matches.</div>'; return; }
+    if (!state.cands.length) { list.innerHTML = errs + `<div class="text-gray-500 p-2">${esc(T('no_matches'))}</div>`; return; }
     list.innerHTML = errs + state.cands.map((c, i) => `
       <div class="flex gap-3 p-2 rounded bg-gray-800 border border-gray-700">
         ${c.thumb ? `<img src="${esc(c.thumb)}" class="w-14 h-20 object-cover rounded flex-shrink-0" loading="lazy">` : ''}
@@ -90,7 +91,7 @@
           <div class="text-xs text-gray-400 truncate">${esc(c.subtitle || '')}</div>
           <div class="text-[11px] text-gray-500 mt-1 line-clamp-3">${esc(fieldsPreview(c.fields))}</div>
         </div>
-        <button onclick="metasrcApply(${i})" class="self-start bg-green-700 hover:bg-green-600 rounded px-3 py-1 text-xs font-bold">Use</button>
+        <button onclick="metasrcApply(${i})" class="self-start bg-green-700 hover:bg-green-600 rounded px-3 py-1 text-xs font-bold">${esc(T('use'))}</button>
       </div>`).join('');
   };
 
@@ -107,9 +108,9 @@
                    overwrite: document.getElementById('metasrc_overwrite').checked };
     const d = await fetch('/api/metasrc/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                                    body: JSON.stringify(body) }).then(r => r.json());
-    if (!d.success) { showToast(d.error || 'Apply failed.'); return; }
+    if (!d.success) { showToast(d.error || T('apply_failed')); return; }
     const keys = Object.keys(d.written || {});
-    showToast(keys.length ? `Applied ${keys.join(', ')} from ${c.source_label}.` : (d.note || 'Nothing to fill.'));
+    showToast(keys.length ? T('applied', { fields: keys.join(', '), source: c.source_label }) : (d.note || T('nothing')));
     metasrcClose();
     if (state.kind === 'photo' && window.currentFile === state.rel) selectFile(state.rel);
     else if (state.kind === 'book' && window.booksShowFor) booksShowFor(state.rel);

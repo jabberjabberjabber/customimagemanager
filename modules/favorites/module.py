@@ -73,6 +73,11 @@ def _sql_literal(s):
 def register(host):
     """! @brief Wire the favorites table, routes, enricher, search token, sort key and assets."""
     files_where = host.core.files_where
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("favorites.<key>" in locales/) in the request's language."""
+        return host.core.t("favorites." + key, None, **params)
+
     host.register_feature(FEATURE, "Favorites", section="library",
                           section_label="Library maintenance", default="write")
 
@@ -252,7 +257,7 @@ def register(host):
         q = (request.args.get("q") or "").strip()
         if q.lower().startswith("sem:") or q.startswith("~"):
             return jsonify({"success": False,
-                            "error": "Favorites can't show a semantic (sem:/~) search; switch to the grid."}), 400
+                            "error": tr("msg.no_semantic")}), 400
         where_sql, params, _text, _structured = files_where(
             q, (request.args.get("folder") or "").strip(), (request.args.get("album") or "").strip())
         params = list(params)

@@ -2,5 +2,52 @@
   "module": {
     "name": "Movies",
     "description": "Movie library with posters, fanart, .nfo metadata and subtitles; Movies tab."
+  },
+  "msg": {
+    "row_movies": "Movies",
+    "row_extras": "Extras",
+    "row_status": "Status",
+    "already_scanning": "Already scanning the movies folders.",
+    "scanning": "Scanning the movies folders..."
+  },
+  "ui": {
+    "load_failed": "Could not load the movies",
+    "page": "Page {page} / {pages} ({n} movies)",
+    "empty": "No movies. Put them in movies/Title (Year)/Title (Year).mkv and press Reindex.",
+    "no_poster": "no poster",
+    "part": "Part {n}",
+    "subtitles": "subtitles",
+    "forced": "forced",
+    "stat": "{movies} movies, {extras} extras",
+    "stat_scanning": " (scanning {done}/{total})",
+    "all_genres": "All genres",
+    "descending": "Descending",
+    "ascending": "Ascending",
+    "search_ph": "Search title / plot / genre / year...",
+    "sort": "Sort",
+    "sort_title": "Title",
+    "sort_year": "Year",
+    "sort_added": "Recently added",
+    "sort_path": "Path",
+    "genre": "Genre"
+  },
+  "buttons": {
+    "reindex": {
+      "label": "Reindex",
+      "title": "Walk the movies folders again (file names, .nfo, posters, subtitles)",
+      "busy": "Scanning..."
+    }
+  },
+  "left_tabs": {
+    "movies": "Movies"
+  },
+  "tile_badges": {
+    "movie_title": {
+      "text": "Movie",
+      "title": "A movie of the Movies section"
+    }
+  },
+  "library_sections": {
+    "movies": "Movies"
   }
 }

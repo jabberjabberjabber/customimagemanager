@@ -201,8 +201,8 @@
           const sel = box.querySelector(`select[data-ui-for="${a.id}"]`);
           try {
             const d = await post(a.url, sel ? { option: sel.value } : {});
-            msg.textContent = d.success ? (d.message || d.note || _t("module_ui.done")) : _t("module_ui.failed", { error: d.error || "" });
-          } catch (e) { msg.textContent = _t("module_ui.failed", { error: e }); }
+            msg.textContent = d.success ? (d.message || d.note || _t("module_ui.done")) : _t("errors.failed_with", { error: d.error || "" });
+          } catch (e) { msg.textContent = _t("errors.failed_with", { error: e }); }
           refresh(sec);
         });
       }

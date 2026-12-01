@@ -11,7 +11,7 @@
        second sub-tab registers, so a lone Box tab isn't shown. -->
   <div id="tr_subtabs" class="hidden flex border-b border-gray-700 bg-gray-800 flex-shrink-0 text-xs">
     <button data-trsub="box" onclick="trSubtab('box')" class="tr-subtab"
-      title="Build image sets, draw boxes, and train a YOLO / Mayaku box model.">Box</button>
+      title="{{ t('trainer.ui.pane.box_tip') }}">{{ t('trainer.ui.pane.box') }}</button>
   </div>
 
 <div id="tr_sub_box" class="flex-1 flex flex-col overflow-hidden">
@@ -22,110 +22,109 @@
         <select id="tr_set_select" onchange="trOnSetChange()"
           class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white"></select>
         <button onclick="trRenameSet()" data-feature="ai.trainer.keep"
-          class="text-xs text-indigo-300 hover:text-indigo-200 whitespace-nowrap" title="Give this set a name.">Rename</button>
+          class="text-xs text-indigo-300 hover:text-indigo-200 whitespace-nowrap" title="{{ t('trainer.ui.pane.rename_tip') }}">{{ t('common.rename') }}</button>
         <button onclick="trDeleteSet()" data-feature="ai.trainer.keep"
-          class="text-xs text-red-400 hover:text-red-300 whitespace-nowrap">Delete</button>
+          class="text-xs text-red-400 hover:text-red-300 whitespace-nowrap">{{ t('common.delete') }}</button>
       </div>
       <p class="text-xs text-gray-500 mt-1">
-        <span id="tr_set_count" class="text-indigo-300">0</span> keep |
-        <span id="tr_withdata" class="text-blue-400">0</span> with data |
-        <span id="tr_checked" class="text-green-400">0</span> checked<span id="tr_acc"></span></p>
+        <span id="tr_set_count" class="text-indigo-300">0</span> {{ t('trainer.ui.pane.keep') }} |
+        <span id="tr_withdata" class="text-blue-400">0</span> {{ t('trainer.ui.pane.with_data') }} |
+        <span id="tr_checked" class="text-green-400">0</span> {{ t('trainer.ui.pane.checked') }}<span id="tr_acc"></span></p>
       <label class="flex items-center gap-2 text-xs text-gray-300 mt-1" data-feature="ai.trainer.keep"
-             title="Gallery-safe: the set only adds boxes. Unsafe: boxes may be removed or replaced; edits stay in the set's own copy.">
+             title="{{ t('trainer.ui.pane.gsafe_tip') }}">
         <input id="tr_gallery_safe" type="checkbox" class="accent-green-500" onchange="trSetGallerySafe()">
-        <span id="tr_gsafe_label">Gallery-unsafe (isolated copy)</span>
+        <span id="tr_gsafe_label">{{ t('trainer.ui.gsafe_off') }}</span>
       </label>
     </div>
 
     <!-- Build a new set - collapses to a one-line summary once a set is active so
          a short monitor isn't stuck showing a single grid row. Reopens on click. -->
     <details id="tr_build" class="border-t border-gray-700 pt-2" data-feature="ai.trainer.select">
-      <summary class="text-xs font-bold text-gray-300 cursor-pointer select-none">Build a new set</summary>
+      <summary class="text-xs font-bold text-gray-300 cursor-pointer select-none">{{ t('trainer.ui.pane.build') }}</summary>
       <div class="space-y-2 mt-2">
         <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-400 w-14">Name</span>
-          <input id="tr_new_name" type="text" placeholder="auto (folder name or Set N)"
+          <span class="text-xs text-gray-400 w-14">{{ t('trainer.ui.pane.name') }}</span>
+          <input id="tr_new_name" type="text" placeholder="{{ t('trainer.ui.pane.name_ph') }}"
             class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm">
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-400 w-14">From</span>
+          <span class="text-xs text-gray-400 w-14">{{ t('trainer.ui.pane.from') }}</span>
           <select id="tr_folder" onchange="trFolderChange()"
             class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm"
-            title="Copy from one folder and its subfolders.">
-            <option value="">Whole library</option>
+            title="{{ t('trainer.ui.pane.folder_tip') }}">
+            <option value="">{{ t('trainer.ui.whole_library') }}</option>
           </select>
-          <button onclick="trLoadFolders()" class="text-xs text-gray-400 hover:text-gray-200" title="Refresh folder list">&#x21bb;</button>
+          <button onclick="trLoadFolders()" class="text-xs text-gray-400 hover:text-gray-200" title="{{ t('trainer.ui.pane.refresh_folders') }}">&#x21bb;</button>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-400 w-14">Count</span>
+          <span class="text-xs text-gray-400 w-14">{{ t('trainer.ui.pane.count') }}</span>
           <input id="tr_n" type="number" value="50" min="1"
             class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm">
           <label class="flex items-center gap-1 text-xs text-gray-300 whitespace-nowrap"
-                 title="Take every image in the chosen folder instead of a count.">
-            <input id="tr_all" type="checkbox" class="accent-indigo-500" onchange="trFolderChange()"> All</label>
+                 title="{{ t('trainer.ui.pane.all_tip') }}">
+            <input id="tr_all" type="checkbox" class="accent-indigo-500" onchange="trFolderChange()"> {{ t('trainer.ui.pane.all') }}</label>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
-            <label class="text-xs text-gray-400 block mb-1">Priority</label>
+            <label class="text-xs text-gray-400 block mb-1">{{ t('trainer.ui.pane.priority') }}</label>
             <select id="tr_strategy" class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm">
-              <option value="recent">Recent</option>
-              <option value="random">Random</option>
-              <option value="diverse">Diverse</option>
+              <option value="recent">{{ t('trainer.ui.pane.recent') }}</option>
+              <option value="random">{{ t('trainer.ui.pane.random') }}</option>
+              <option value="diverse">{{ t('trainer.ui.pane.diverse') }}</option>
             </select>
           </div>
           <div>
-            <label class="text-xs text-gray-400 block mb-1">Media</label>
+            <label class="text-xs text-gray-400 block mb-1">{{ t('trainer.ui.pane.media') }}</label>
             <select id="tr_media" class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm">
-              <option value="image">Images</option>
-              <option value="image_video">Images + video</option>
+              <option value="image">{{ t('trainer.ui.pane.images') }}</option>
+              <option value="image_video">{{ t('trainer.ui.pane.images_video') }}</option>
             </select>
           </div>
         </div>
         <label class="flex items-center gap-2 text-xs text-gray-300">
           <input id="tr_exclude_sets" type="checkbox" checked class="accent-indigo-500">
-          Exclude images already in a set
+          {{ t('trainer.ui.pane.exclude') }}
         </label>
         <label class="flex items-center gap-2 text-xs text-gray-300">
           <input id="tr_build_gsafe" type="checkbox" class="accent-green-500">
-          Gallery-safe (only adding boxes)
+          {{ t('trainer.ui.pane.build_gsafe') }}
         </label>
         <button onclick="trBuildSet()"
-          class="w-full bg-indigo-600 hover:bg-indigo-500 py-2 rounded font-bold text-sm">Create set</button>
-        <p class="text-xs text-gray-500">Images are copied into the set's own folder; box edits don't touch your gallery. Recent = latest nx2; diverse = most distinct embeddings.
-          YOLO can't use audio.</p>
+          class="w-full bg-indigo-600 hover:bg-indigo-500 py-2 rounded font-bold text-sm">{{ t('trainer.ui.pane.create') }}</button>
+        <p class="text-xs text-gray-500">{{ t('trainer.ui.pane.build_help') }}</p>
       </div>
     </details>
     <!-- Auto-label: type what to find, the vision LLM boxes it on every image in
          the set. No saved AI action needed. Repeat per component. -->
     <details id="tr_auto" class="border-t border-gray-700 pt-2" data-feature="ai.trainer.keep" open>
-      <summary class="text-xs font-bold text-emerald-300 cursor-pointer select-none">Auto-label with VLM</summary>
+      <summary class="text-xs font-bold text-emerald-300 cursor-pointer select-none">{{ t('trainer.ui.pane.al_title') }}</summary>
       <div class="space-y-2 mt-2">
-        <input id="tr_al_prompt" type="text" placeholder='e.g. find the blue tube'
+        <input id="tr_al_prompt" type="text" placeholder='{{ t('trainer.ui.pane.al_prompt_ph') }}'
           onkeydown="if(event.key==='Enter')trAutoLabel()" oninput="trAlPromptInput()"
           class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm">
         <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-400 w-14">Label</span>
-          <input id="tr_al_label" type="text" placeholder="from prompt" list="tr_al_labels"
+          <span class="text-xs text-gray-400 w-14">{{ t('trainer.ui.pane.label') }}</span>
+          <input id="tr_al_label" type="text" placeholder="{{ t('trainer.ui.from_prompt') }}" list="tr_al_labels"
             class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-sm"
-            title="Class name the boxes get. Empty = taken from the prompt (find the blue tube -> blue tube).">
+            title="{{ t('trainer.ui.pane.al_label_tip') }}">
           <datalist id="tr_al_labels"></datalist>
         </div>
         <div class="flex items-center gap-2">
           <select id="tr_al_mode" class="flex-1 min-w-0 p-1.5 bg-gray-700 rounded border border-gray-600 text-white text-xs"
-            title="Skip: only images without this label yet. Replace: redo this label everywhere. Add: keep existing and add more.">
-            <option value="skip">Images missing this label</option>
-            <option value="replace">All images, replace this label</option>
-            <option value="add">All images, add to existing</option>
+            title="{{ t('trainer.ui.pane.al_mode_tip') }}">
+            <option value="skip">{{ t('trainer.ui.pane.al_skip') }}</option>
+            <option value="replace">{{ t('trainer.ui.pane.al_replace') }}</option>
+            <option value="add">{{ t('trainer.ui.pane.al_add') }}</option>
           </select>
           <label class="flex items-center gap-1 text-xs text-gray-300 whitespace-nowrap"
-                 title="Confirmed boxes are used for training right away. Unchecked: boxes arrive unconfirmed (yellow) for review.">
-            <input id="tr_al_confirm" type="checkbox" checked class="accent-emerald-500"> Confirm</label>
+                 title="{{ t('trainer.ui.pane.al_confirm_tip') }}">
+            <input id="tr_al_confirm" type="checkbox" checked class="accent-emerald-500"> {{ t('trainer.ui.pane.al_confirm') }}</label>
         </div>
         <div class="flex gap-2">
           <button id="tr_al_go" onclick="trAutoLabel()"
-            class="flex-1 bg-emerald-700 hover:bg-emerald-600 py-1.5 rounded font-bold text-sm">Box it on all images</button>
+            class="flex-1 bg-emerald-700 hover:bg-emerald-600 py-1.5 rounded font-bold text-sm">{{ t('trainer.ui.pane.al_go') }}</button>
           <button id="tr_al_stop" onclick="trAutoLabelCancel()"
-            class="hidden bg-red-800 hover:bg-red-700 px-3 py-1.5 rounded text-sm">Stop</button>
+            class="hidden bg-red-800 hover:bg-red-700 px-3 py-1.5 rounded text-sm">{{ t('common.stop') }}</button>
         </div>
         <div id="tr_al_progress" class="hidden">
           <div class="h-1.5 bg-gray-700 rounded overflow-hidden"><div id="tr_al_bar" class="h-full bg-emerald-500" style="width:0%"></div></div>
@@ -135,13 +134,13 @@
       </div>
     </details>
     <button onclick="trClearSet()" data-feature="ai.trainer.keep"
-      class="w-full bg-red-800 hover:bg-red-700 py-1 rounded text-xs">Empty this set (keeps gallery)</button>
+      class="w-full bg-red-800 hover:bg-red-700 py-1 rounded text-xs">{{ t('trainer.ui.pane.clear') }}</button>
   </div>
 
   <!-- Set grid: same masonry/.gallery-item as the gallery. Click a tile to open
        it in the editor pane and draw/name boxes there. -->
   <div class="px-3 py-2 text-xs text-gray-500 flex items-center justify-between flex-shrink-0">
-    <span id="tr_grid_title">No set selected</span>
+    <span id="tr_grid_title">{{ t('trainer.ui.no_set') }}</span>
     <span id="tr_page_info" class="text-gray-600"></span>
   </div>
   <div class="flex-1 overflow-y-auto px-3 pb-2" id="tr_grid_scroll">
@@ -149,10 +148,10 @@
   </div>
   <div id="tr_pager" class="hidden flex items-center justify-between gap-2 px-3 py-2 border-t border-gray-700 bg-gray-800 flex-shrink-0">
     <button onclick="trChangePage(-1)" id="tr_prev"
-      class="px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 text-sm disabled:opacity-40">‹ Prev</button>
+      class="px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 text-sm disabled:opacity-40">{{ t('trainer.ui.pane.prev') }}</button>
     <span id="tr_showing" class="text-xs text-gray-500"></span>
     <button onclick="trChangePage(1)" id="tr_next"
-      class="px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 text-sm disabled:opacity-40">Next ›</button>
+      class="px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 text-sm disabled:opacity-40">{{ t('trainer.ui.pane.next') }}</button>
   </div>
 </div><!-- /tr_sub_box -->
 </div>

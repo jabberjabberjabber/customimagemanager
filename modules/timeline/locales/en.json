@@ -2,5 +2,26 @@
   "module": {
     "name": "Timeline",
     "description": "Gallery timeline view: zoom from a collage per year down to individual days."
+  },
+  "ui": {
+    "undated": "Undated",
+    "level": {
+      "years": "Years",
+      "months": "Months",
+      "days": "Days"
+    },
+    "zoom_out": "Zoom out (ctrl + wheel)",
+    "zoom_in": "Zoom in (ctrl + wheel)",
+    "all": "All",
+    "scrub_tip": "Drag to scroll through time",
+    "n_files": "{n} files",
+    "nothing": "Nothing matches.",
+    "select_month": "Select / deselect this month",
+    "select_day": "Select / deselect this day",
+    "otd_tip": "This day in other years",
+    "otd": "On this day"
+  },
+  "msg": {
+    "no_semantic": "The timeline can't show a ranked semantic search (sem:/~); use the about: filter instead (about:red_car), or switch to the grid."
   }
 }

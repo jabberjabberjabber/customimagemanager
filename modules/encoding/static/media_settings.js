@@ -20,6 +20,8 @@
   const S = window.CIMMediaSettings = {
     schema: null, values: {}, dirty: new Set(), view: 'simple', root: null, poll: null,
   };
+  /** @brief This module's UI text (modules/encoding/locales, under "encoding.ui."). */
+  const T = (k, p) => _t("encoding.ui." + k, p);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -42,7 +44,8 @@
   function fieldVisible(f, group) {
     if (!group.available) return false;
     if (f.expert && S.view !== 'expert') return false;
-    if (f.available === false) return false;
+    // a field whose tool is missing (mkvtoolnix for separate streams) stays in view,
+    // greyed out with the reason, so it is clear why it can't be used here
     if (!condOk(f.show)) return false;
     if (f.kind === 'select' && !liveOptions(f).length) return false;
     return true;
@@ -115,10 +118,19 @@
     input.title = hint;
     input.dataset.mediaKey = f.key;
     row.appendChild(input);
+    if (f.available === false) {
+      row.classList.add('opacity-60', 'flex-wrap');
+      (input.matches('input, select') ? [input] : [...input.querySelectorAll('input, select')])
+        .forEach(x => { x.disabled = true; });
+      const na = document.createElement('span');
+      na.className = 'basis-full text-[11px] text-gray-400 media-field-unavailable';
+      na.textContent = _t('encoding.media.unavailable', { reason: f.reason || '' });
+      row.appendChild(na);
+    }
     if ((f.unavailable || []).length) {
       const na = document.createElement('span');
       na.className = 'text-[10px] text-gray-500 cursor-help media-unavailable';
-      na.textContent = `(${f.unavailable.length} unavailable)`;
+      na.textContent = T('n_unavailable', { n: f.unavailable.length });
       na.title = f.unavailable.map(u => `${u.label}: ${u.reason}`).join('\n');
       row.appendChild(na);
     }
@@ -139,7 +151,7 @@
     if (f.key === 'enc_video_codec') {
       const n = document.createElement('span');
       n.className = 'text-[11px] text-gray-500 media-remux-note hidden';
-      n.textContent = 'Remux only: streams are copied, the picture is not re-encoded.';
+      n.textContent = T('remux_note');
       row.appendChild(n);
     }
     return row;
@@ -204,10 +216,10 @@
     const box = document.createElement('div');
     box.className = 'flex flex-wrap items-center gap-2 mt-1 media-tools';
     if ((S.schema.reencode_kinds || []).includes(g.id)) {
-      box.innerHTML = cimButton({ label: 'Re-encode existing files...', variant: 'neutral', size: 'xs',
-          cls: 'media-reencode', title: 'Convert library files of this kind that are not in the output format yet (counts first, runs in the background).' }) +
-        `<label class="text-[11px] text-gray-400 flex items-center gap-1" title="Copy each original to media/.cim/reencoded before replacing it (saved with the pane).">
-           <input type="checkbox" class="accent-amber-500 media-keep-orig"> keep original ${esc(g.id === 'video' ? 'videos' : g.id === 'image' ? 'images' : g.id)}</label>`;
+      box.innerHTML = cimButton({ label: T('reencode'), variant: 'neutral', size: 'xs',
+          cls: 'media-reencode', title: T('reencode_tip') }) +
+        `<label class="text-[11px] text-gray-400 flex items-center gap-1" title="${esc(T('keep_orig_tip'))}">
+           <input type="checkbox" class="accent-amber-500 media-keep-orig"> ${esc(T('keep_orig', { what: g.id === 'video' ? T('kind.videos') : g.id === 'image' ? T('kind.images') : g.id }))}</label>`;
       const keep = box.querySelector('.media-keep-orig');
       keep.dataset.kind = g.id;
       keep.checked = S.values[keepKey(g.id)] !== false;
@@ -215,16 +227,16 @@
       box.querySelector('.media-reencode').addEventListener('click', () => reencode(g.id, box));
       if (g.id === 'video' && S.schema.streams_available) {
         box.insertAdjacentHTML('beforeend',
-          cimButton({ label: 'Split existing videos...', variant: 'neutral', size: 'xs', cls: 'media-split',
-            title: 'Store library videos as separate streams (picture, one file per audio / subtitle track) - only where the parts rebuild the file exactly. Public movies / tv / music folders stay single files.' }) +
-          cimButton({ label: 'Put back together...', variant: 'neutral', size: 'xs', cls: 'media-join',
-            title: 'Rebuild every split video as one .mkv (before turning separate streams off).' }));
+          cimButton({ label: T('split'), variant: 'neutral', size: 'xs', cls: 'media-split',
+            title: T('split_tip') }) +
+          cimButton({ label: T('join'), variant: 'neutral', size: 'xs', cls: 'media-join',
+            title: T('join_tip') }));
         box.querySelector('.media-split').addEventListener('click', () => streams('demux'));
         box.querySelector('.media-join').addEventListener('click', () => streams('mux'));
       }
     } else if (g.id === 'thumb') {
-      box.innerHTML = cimButton({ label: 'Regenerate thumbnails now', variant: 'neutral', size: 'xs', cls: 'media-regen',
-        title: 'Rebuild every thumbnail at the saved settings in the background (otherwise they are rebuilt as they are viewed).' });
+      box.innerHTML = cimButton({ label: T('regen'), variant: 'neutral', size: 'xs', cls: 'media-regen',
+        title: T('regen_tip') });
       box.querySelector('.media-regen').addEventListener('click', regenThumbs);
     } else return null;
     return box;
@@ -232,50 +244,49 @@
 
   /** @brief Count, confirm, then queue a re-encode of one kind. */
   async function reencode(kind, box) {
-    if ([...S.dirty].some(k => !k.startsWith(KEEP))) { window.showToast && showToast('Save the media settings first.'); return; }
+    if ([...S.dirty].some(k => !k.startsWith(KEEP))) { window.showToast && showToast(T('save_first')); return; }
     const post = body => fetch('/api/encoding/reencode', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
     const d = await post({ kind, dry_run: true }).catch(() => null);
-    if (!d || !d.success) { window.showToast && showToast((d && d.error) || 'Re-encode check failed'); return; }
-    if (!d.convert && !d.check) { window.showToast && showToast(`Every ${kind} file is already ${d.target}.`); return; }
-    const msg = `${d.convert} file(s) will be converted to ${d.target}` +
-      (d.check ? `, ${d.check} more in ${d.target} will be checked and re-encoded if needed` : '') +
-      `; ${d.skip} skipped. This runs in the background. Continue?`;
+    if (!d || !d.success) { window.showToast && showToast((d && d.error) || T('reencode_check_failed')); return; }
+    if (!d.convert && !d.check) { window.showToast && showToast(T('already', { kind, target: d.target })); return; }
+    const msg = T('reencode_confirm.convert', { n: d.convert, target: d.target }) +
+      (d.check ? T('reencode_confirm.check', { n: d.check, target: d.target }) : '') +
+      T('reencode_confirm.rest', { skip: d.skip });
     if (!window.confirm(msg)) return;
     const r = await post({ kind, dry_run: false, keep_originals: S.values[keepKey(kind)] !== false }).catch(() => null);
-    if (!r || !r.success) { window.showToast && showToast((r && r.error) || 'Could not start'); return; }
+    if (!r || !r.success) { window.showToast && showToast((r && r.error) || T('not_started')); return; }
     watchJob();
   }
 
   /** @brief Count, confirm, then queue splitting existing videos (demux) or putting them back (mux). */
   async function streams(action) {
-    if ([...S.dirty].some(k => !k.startsWith(KEEP))) { window.showToast && showToast('Save the media settings first.'); return; }
+    if ([...S.dirty].some(k => !k.startsWith(KEEP))) { window.showToast && showToast(T('save_first')); return; }
     const post = body => fetch('/api/encoding/streams', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
     const d = await post({ action, dry_run: true }).catch(() => null);
-    if (!d || !d.success) { window.showToast && showToast((d && d.error) || 'Check failed'); return; }
+    if (!d || !d.success) { window.showToast && showToast((d && d.error) || T('check_failed')); return; }
     if (!d.todo) {
       window.showToast && showToast(action === 'demux'
-        ? ((S.values.enc_video_demux || []).length ? 'No video to split in the chosen libraries.'
-          : 'Choose the libraries under "Store as separate streams" first.') : 'No split video.');
+        ? ((S.values.enc_video_demux || []).length ? T('streams.none_to_split')
+          : T('streams.choose_libraries')) : T('streams.none_split'));
       return;
     }
     const msg = action === 'demux'
-      ? `${d.todo} video(s) in the libraries chosen under "Store as separate streams" will be split where the parts rebuild them exactly; ${d.skip} skipped.\n\n` +
-        'Plex, Jellyfin, Kodi and other players can\'t play split videos (a picture without sound, loose track files). Public library folders are never split.\n\nThis runs in the background. Continue?'
-      : `${d.todo} split video(s) will be put back together as .mkv files. Continue?`;
+      ? T('streams.split_confirm', { n: d.todo, skip: d.skip })
+      : T('streams.join_confirm', { n: d.todo });
     if (!window.confirm(msg)) return;
     const r = await post({ action, dry_run: false, keep_originals: action === 'demux' && S.values[keepKey('video')] !== false }).catch(() => null);
-    if (!r || !r.success) { window.showToast && showToast((r && r.error) || 'Could not start'); return; }
+    if (!r || !r.success) { window.showToast && showToast((r && r.error) || T('not_started')); return; }
     watchJob();
   }
 
   /** @brief Queue a thumbnail regeneration. */
   async function regenThumbs() {
-    if (S.dirty.size) { window.showToast && showToast('Save the media settings first.'); return; }
+    if (S.dirty.size) { window.showToast && showToast(T('save_first')); return; }
     const r = await fetch('/api/encoding/thumbs/regenerate', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json()).catch(() => null);
-    if (!r || !r.success) { window.showToast && showToast((r && r.error) || 'Could not start'); return; }
+    if (!r || !r.success) { window.showToast && showToast((r && r.error) || T('not_started')); return; }
     watchJob();
   }
 
@@ -286,11 +297,12 @@
     const active = job && (job.running || job.queued);
     el.classList.toggle('hidden', !active && !(job && job.finished));
     if (!job) return;
-    const what = job.action === 'thumbs' ? 'Thumbnails' : job.action === 'demux' ? 'Split into streams'
-      : job.action === 'mux' ? 'Put back together' : `Re-encode ${job.kind || ''}`;
+    const what = job.action === 'thumbs' ? T('job.thumbs') : job.action === 'demux' ? T('job.demux')
+      : job.action === 'mux' ? T('job.mux') : T('job.reencode', { kind: job.kind || '' });
+    const counts = { what, done: job.done, total: job.total, converted: job.converted, skipped: job.skipped, errors: job.errors.length };
     el.querySelector('.media-job-text').textContent = active
-      ? `${what}: ${job.done} / ${job.total} (${job.converted} done, ${job.skipped} skipped, ${job.errors.length} errors)`
-      : `${what} finished: ${job.converted} done, ${job.skipped} skipped, ${job.errors.length} errors${job.cancel ? ' (cancelled)' : ''}`;
+      ? T('job.running', counts)
+      : T('job.finished', counts) + (job.cancel ? T('job.cancelled') : '');
     el.querySelector('.media-job-cancel').classList.toggle('hidden', !active);
     el.title = (job.errors || []).map(e => `${e.rel_path}: ${e.error}`).join('\n');
   }
@@ -348,28 +360,28 @@
     root.innerHTML = `<div class="flex items-center gap-3 mb-3">
         <div class="inline-flex rounded border border-gray-600 overflow-hidden text-xs" role="group">
           <button type="button" class="media-view-btn px-3 py-1" data-view="simple" data-gate-keep
-            title="Output format and one quality slider per kind.">Simple</button>
+            title="${esc(T('view.simple_tip'))}">${esc(T('view.simple'))}</button>
           <button type="button" class="media-view-btn px-3 py-1" data-view="expert" data-gate-keep
-            title="Every codec, container and stream option.">Expert</button>
+            title="${esc(T('view.expert_tip'))}">${esc(T('view.expert'))}</button>
         </div>
-        <span class="text-[11px] text-gray-500">Applies to new uploads; hover any field for what it does.</span>
+        <span class="text-[11px] text-gray-500">${esc(T('view.applies'))}</span>
       </div>
       <div id="media_job" class="hidden text-xs text-gray-300 mb-2 flex items-center gap-2">
         <span class="media-job-text"></span>
-        ${cimButton({ label: 'Cancel', variant: 'warn', size: 'xs', cls: 'media-job-cancel' })}
+        ${cimButton({ label: _t('common.cancel'), variant: 'warn', size: 'xs', cls: 'media-job-cancel' })}
       </div>`;
     root.querySelectorAll('.media-view-btn').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
     // browser copies of videos browsers can't play (HEVC / ProRes, .mov / .mkv): made when
     // a video is opened, or for the whole library from here
     root.insertAdjacentHTML('beforeend', `<div class="flex items-center gap-2 text-[11px] text-gray-400 mb-2" id="media_video_copies">
-        ${cimButton({ label: 'Make browser copies of every video', variant: 'secondary', size: 'xs', cls: 'media-video-prepare',
-                      title: "Videos browsers can't play (HEVC, ProRes, 10-bit, .mov / .mkv containers) get a playable copy in .cim/play; the originals are untouched." })}
-        <span class="media-video-msg">Unplayable videos get a browser copy when they are opened; this queues them all now.</span></div>`);
+        ${cimButton({ label: T('copies.button'), variant: 'secondary', size: 'xs', cls: 'media-video-prepare',
+                      title: T('copies.tip') })}
+        <span class="media-video-msg">${esc(T('copies.note'))}</span></div>`);
     root.querySelector('.media-video-prepare').addEventListener('click', async () => {
       const d = await fetch('/api/encoding/video/prepare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         .then(r => r.json()).catch(() => null);
       root.querySelector('.media-video-msg').textContent = d && d.success
-        ? `${d.queued} video(s) queued for a browser copy.` : 'Could not queue the copies.';
+        ? T('copies.queued', { n: d.queued }) : T('copies.failed');
     });
     root.querySelector('.media-job-cancel').addEventListener('click', async () => {
       await fetch('/api/encoding/job/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
@@ -383,7 +395,7 @@
       if (!g.available) {
         const p = document.createElement('p');
         p.className = 'text-[11px] text-gray-500 cursor-help';
-        p.textContent = 'Unavailable on this server.';
+        p.textContent = T('group_unavailable');
         p.title = g.reason;
         sec.appendChild(p);
       }
@@ -399,8 +411,16 @@
         const tools = toolsRow(g);
         if (tools) sec.appendChild(tools);
       }
+      // other modules' settings for this kind (pane "media", section = the group id:
+      // the music module's waveform covers under Audio, the books module's covers under Books)
+      const mount = document.createElement('div');
+      mount.id = `module_settings_fields_media_${g.id}`;
+      mount.className = 'settings-compact';
+      mount.setAttribute('data-compact', '');
+      sec.appendChild(mount);
       root.appendChild(sec);
     }
+    if (window.remountSettingsFields) remountSettingsFields('media');
     refresh();
     renderJob(schema.job);
     if (schema.job && (schema.job.running || schema.job.queued)) watchJob();
@@ -414,7 +434,7 @@
       fetch('/api/encoding/schema').then(r => r.json()).catch(() => null),
       fetch('/api/state').then(r => r.json()).catch(() => null)]);
     if (S.root && schema && schema.groups) render(schema);
-    else if (S.root) S.root.innerHTML = '<p class="text-xs text-gray-500">Media settings could not be loaded.</p>';
+    else if (S.root) S.root.innerHTML = `<p class="text-xs text-gray-500">${esc(T('load_failed'))}</p>`;
     const fc = (s && s.filename_cleanup) || {};
     const el = id => document.getElementById(id);
     if (el('fn_clean_bad')) {
@@ -450,12 +470,12 @@
     if (el('fn_clean_bad')) body.filename_cleanup = {
       bad: el('fn_clean_bad').checked, web: el('fn_clean_web').checked, storage: el('fn_clean_storage').value };
     const res = await window.postSettings(body);
-    if (!res.ok) return { ok: false, error: 'Media settings: ' + res.error };
+    if (!res.ok) return { ok: false, error: T('save_error', { error: res.error }) };
     const errs = Object.fromEntries(Object.entries((res.data && res.data.errors) || {})
       .filter(([, e]) => !String(e).startsWith('applied')));
     S.dirty = new Set();
     window._mediaLoaded = false;   // reload the pane (new defaults, simple values) next time
-    if (Object.keys(errs).length) return { ok: false, error: 'Media settings: ' + Object.entries(errs).map(([k, e]) => `${k}: ${e}`).join('; ') };
+    if (Object.keys(errs).length) return { ok: false, error: T('save_error', { error: Object.entries(errs).map(([k, e]) => `${k}: ${e}`).join('; ') }) };
     return { ok: true };
   }
   if (window.registerSettingsPersist) window.registerSettingsPersist(persistMediaSettings, 'media');

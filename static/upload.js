@@ -341,7 +341,7 @@
         html += `<div class="upload-failed flex items-center gap-2" title="${esc(it.error)}">`
           + `<span class="truncate flex-1 text-gray-300">${esc(joinFolder(it.folder, it.file.name))}</span>`
           + `<span class="truncate text-red-400 max-w-[50%]">${esc(it.error)}</span>`
-          + `<button class="underline text-blue-400" onclick="CIMUpload.retry(${i})">${_t('upload.retry')}</button></div>`;
+          + `<button class="underline text-blue-400" onclick="CIMUpload.retry(${i})">${_t('common.retry')}</button></div>`;
       });
       html += '</div>';
     }

@@ -15,5 +15,28 @@
       "label": "Personal IQA size table",
       "help": "One per line: name width depth (width a multiple of 8)."
     }
+  },
+  "msg": {
+    "no_torch": "torch not installed",
+    "running": "training already running",
+    "started": "Training started."
+  },
+  "sections": {
+    "train": {
+      "text": "Learns your taste from your star ratings. Rate images, retrain, then pick \"Personal\" as the IQA model. Base model, encoder and grow/rebuild are set in the Models tab under the Personal provider.",
+      "actions": {
+        "retrain": {
+          "label": "Retrain"
+        }
+      }
+    }
+  },
+  "models": {
+    "iqa": {
+      "personal": {
+        "label": "Personal (learned from my ratings)",
+        "note": "Predicts your taste. Rate >=50 images, Retrain in Settings > Personal IQA; enabled once it beats the base model on validation."
+      }
+    }
   }
 }

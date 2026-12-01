@@ -12,5 +12,51 @@
       "label": "Receiver link base URL",
       "help": "Blank = this page's address."
     }
+  },
+  "ui": {
+    "receiver": {
+      "title": "Slideshow",
+      "expired": "This cast link has expired.",
+      "expired_hint": "Start the slideshow again and cast it from there.",
+      "waiting": "Waiting for the slideshow...",
+      "waiting_hint": "Start it on the device that opened this link.",
+      "tap_full": "Tap for full screen",
+      "ended": "Slideshow ended",
+      "cast_ended": "Cast ended",
+      "close_window": "Close this window.",
+      "stopped": "Slideshow stopped",
+      "resume": "It will resume here when it is started again."
+    },
+    "no_session": "could not create a cast session",
+    "no_picker": "This browser has no cast picker (Presentation API). Use a second screen window or the link.",
+    "casting_selected": "Casting to the selected display",
+    "casting": "Casting to display",
+    "cancelled": "Cast cancelled or no display found: {error}",
+    "one_screen": "Only one screen is known to the browser; opening a window here. Extend or mirror a display (Miracast / AirPlay) first for a second screen.",
+    "new_window": "Opening the receiver in a new window; drag it to the other screen and press F for full screen.",
+    "title": "Cast the slideshow",
+    "mirror": "Mirror this screen",
+    "auto": "Play on its own (this device may sleep)",
+    "picker_tip": "The browser's cast picker: Chromecast, Miracast displays (Windows), AirPlay (Safari)",
+    "picker": "Cast picker",
+    "screen_tip": "Open the receiver full screen on another monitor (also a display mirrored or extended over Miracast / AirPlay)",
+    "screen": "Second screen",
+    "link_tip": "A link and QR code any TV browser can open",
+    "link": "Link / QR",
+    "off_tip": "End the cast session",
+    "off": "Disconnect",
+    "qr_alt": "QR code of the receiver link",
+    "copy": "Copy",
+    "link_help": "Open it on the TV's browser. It works until the session expires, without a login, and only for the pictures in this show.",
+    "copied": "Link copied",
+    "status": {
+      "off": "Not casting.",
+      "connected": "A screen is connected.",
+      "waiting": "Session open, waiting for a screen...",
+      "via_picker": " (cast picker)",
+      "via_window": " (second screen window)"
+    },
+    "button": "Cast",
+    "button_tip": "Play this slideshow on another screen"
   }
 }

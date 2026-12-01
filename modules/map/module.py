@@ -128,6 +128,11 @@ def _floats(value, n_min, n_max):
 def register(host):
     """! @brief Wire the geo / places caches, the Map tab, the Places view and the search tokens."""
     geo.bind(host)
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("map.<key>" in locales/) in the request's language."""
+        return host.core.t("map." + key, None, **params)
+
     host.add_table(_DDL, kind="cache")  # GPS read from the files' EXIF / XMP
     host.add_table(_PLACES_DDL, kind="cache")  # from the positions + the files' place fields
     host.add_table(_APPROX_DDL, kind="cache")  # typed place names -> the offline city table
@@ -628,8 +633,7 @@ def register(host):
         """! @brief Countries -> regions -> cities with file counts, scoped like the gallery."""
         if not places.available():
             return jsonify({"success": False, "available": False,
-                            "error": "Place names are unavailable: reverse_geocode "
-                                     "is not installed."})
+                            "error": tr("msg.no_reverse_geocode")})
         sub, params = _scope()
         rows = host.db().execute(
             "SELECT p.cc, p.country, p.continent, p.admin1, p.city, COUNT(*) AS n "
@@ -660,9 +664,9 @@ def register(host):
         """! @brief GET /api/map/file?filename=: one file's position, place and the tile settings."""
         rel = (request.args.get("filename") or "").strip()
         if not rel:
-            return jsonify({"success": False, "error": "filename required"}), 400
+            return jsonify({"success": False, "error": tr("msg.filename_required")}), 400
         if not _abs(rel) or not host.check_path(rel):
-            return jsonify({"success": False, "error": "file not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.file_not_found", None)}), 404
         pos = _locate(rel, approx_now=True)
         approx = None if pos or not _approx_on() else _approx_of(rel)
         return jsonify({"success": True, "filename": rel,

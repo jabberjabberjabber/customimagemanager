@@ -11,13 +11,25 @@
       "label": "Max longest side (px)"
     },
     "llm_pp_interp": {
-      "label": "Interpolation"
+      "label": "Interpolation",
+      "options": {
+        "nearest": "nearest",
+        "linear": "linear",
+        "cubic": "cubic",
+        "area": "area (best downscale)",
+        "lanczos4": "lanczos4"
+      }
     },
     "llm_pp_pad": {
       "label": "Pad to an allowed aspect ratio"
     },
     "llm_pp_fill": {
-      "label": "Pad fill"
+      "label": "Pad fill",
+      "options": {
+        "black": "black",
+        "white": "white",
+        "noise": "random noise"
+      }
     },
     "llm_pp_ratios": {
       "label": "Allowed ratios (comma list)"

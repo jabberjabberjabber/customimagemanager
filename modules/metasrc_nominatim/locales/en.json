@@ -1,6 +1,6 @@
 {
   "module": {
-    "name": "Nominatim / OSM (photos)",
-    "description": "Turns a photo's GPS position into its place (city, region, country, place name) and a location description via OpenStreetMap."
+    "name": "Nominatim / OSM (places)",
+    "description": "Turns a file's GPS position (photos and videos) into its place (city, region, country, place name) and a location description via OpenStreetMap."
   }
 }

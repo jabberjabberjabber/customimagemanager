@@ -9,45 +9,45 @@
   <!-- toolbar -->
   <div class="p-3 bg-gray-800 border-b border-gray-700 flex items-center gap-2 flex-wrap flex-shrink-0">
     <div class="flex rounded overflow-hidden border border-gray-600 text-xs font-bold">
-      <button id="mtab_albums" onclick="musicView('albums')" class="px-3 py-1 bg-blue-600">Albums</button>
+      <button id="mtab_albums" onclick="musicView('albums')" class="px-3 py-1 bg-blue-600">{{ t('music.ui.tab.albums') }}</button>
       <button id="mtab_artists" onclick="musicView('artists')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Artists</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('music.ui.tab.artists') }}</button>
       <button id="mtab_songs" onclick="musicView('songs')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Songs</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('music.ui.tab.songs') }}</button>
       <button id="mtab_genres" onclick="musicView('genres')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Genres</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('music.ui.tab.genres') }}</button>
       <button id="mtab_clusters" onclick="musicView('clusters')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Clusters</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('music.ui.tab.clusters') }}</button>
       <button id="mtab_playlists" onclick="musicView('playlists')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Playlists</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('music.ui.playlists') }}</button>
     </div>
 
-    <input id="music_search" type="text" placeholder="Search title / artist / album / genre / tag..."
+    <input id="music_search" type="text" placeholder="{{ t('music.ui.search_placeholder') }}"
       oninput="musicSearchDebounced()"
       class="flex-1 min-w-[160px] bg-gray-700 rounded border border-gray-600 text-sm px-3 py-1">
 
-    <select id="music_sort" onchange="musicSortChanged()" title="Sort"
+    <select id="music_sort" onchange="musicSortChanged()" title="{{ t('music.ui.sort.sort') }}"
       class="bg-gray-700 rounded border border-gray-600 text-xs px-1 py-1"></select>
-    <button id="music_sort_dir" onclick="musicToggleDir()" title="Ascending"
+    <button id="music_sort_dir" onclick="musicToggleDir()" title="{{ t('music.ui.sort.ascending') }}"
       class="bg-gray-700 hover:bg-gray-600 rounded border border-gray-600 text-xs px-2 py-1">&#8593;</button>
   </div>
 
   <!-- worker bar -->
   <div class="px-3 py-1.5 bg-gray-850 border-b border-gray-700 flex items-center gap-2 flex-wrap
               flex-shrink-0 text-[10px]">
-    <button onclick="musicReindex()" title="Scan the media folder for audio (resumable)"
-      class="bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1 rounded">Reindex</button>
+    <button onclick="musicReindex()" title="{{ t('music.ui.tip.reindex') }}"
+      class="bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1 rounded">{{ t('music.ui.btn.reindex') }}</button>
     <button onclick="musicEmbed()"
-      title="Generate audio embeddings with the picked model (Settings → Models → Audio embedding) for similar / shuffle / radio / sem: search"
-      class="bg-indigo-700 hover:bg-indigo-600 font-bold px-2 py-1 rounded">Embed</button>
-    <button onclick="musicCluster()" title="Cluster tracks by sound"
-      class="bg-indigo-800 hover:bg-indigo-700 font-bold px-2 py-1 rounded">Cluster</button>
+      title="{{ t('music.ui.tip.embed') }}"
+      class="bg-indigo-700 hover:bg-indigo-600 font-bold px-2 py-1 rounded">{{ t('music.ui.btn.embed') }}</button>
+    <button onclick="musicCluster()" title="{{ t('music.ui.tip.cluster') }}"
+      class="bg-indigo-800 hover:bg-indigo-700 font-bold px-2 py-1 rounded">{{ t('music.ui.ctx_cluster') }}</button>
     <button onclick="toggleRadio()" id="radio_btn_pane"
-      title="Play the whole library as one route through embedding space, round after round"
-      class="bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">Radio</button>
+      title="{{ t('music.ui.tip.radio_pane') }}"
+      class="bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">{{ t('music.ui.radio.button') }}</button>
     <span id="music_stat" class="text-gray-400">-</span>
     <!-- now playing: reopens the player when the centre shows something else -->
-    <button id="music_np_chip" onclick="musicShowPlayer()" title="Show the player"
+    <button id="music_np_chip" onclick="musicShowPlayer()" title="{{ t('music.ui.tip.show_player') }}"
       class="hidden ml-auto max-w-[45%] truncate bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded text-gray-200">
       <span id="music_np_chip_icon">♪</span> <span id="music_np_chip_text"></span>
     </button>
@@ -63,8 +63,8 @@
 
   <div id="music_pager"
     class="hidden flex-shrink-0 bg-gray-800 border-t border-gray-700 p-2 flex items-center justify-center gap-3 text-xs">
-    <button onclick="musicPage(-1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">‹ Prev</button>
+    <button onclick="musicPage(-1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">‹ {{ t('common.prev') }}</button>
     <span id="music_page_label" class="text-gray-400">-</span>
-    <button onclick="musicPage(1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Next ›</button>
+    <button onclick="musicPage(1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">{{ t('common.next') }} ›</button>
   </div>
 </div>

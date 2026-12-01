@@ -51,7 +51,8 @@ fi
 SYS="build-essential python3-venv python3-dev curl git libjxl-tools libexiv2-dev libboost-python-dev libgomp1"
 # (calibre is not needed: the books module reads with its pip packages; its
 #  ebook-convert is picked up when you install it yourself)
-[ "$MODE" = ultralight ] || SYS="$SYS ffmpeg libgl1 libglib2.0-0 p7zip-full unrar-free"
+# mkvtoolnix: videos stored as separate streams (Settings -> Media -> Video)
+[ "$MODE" = ultralight ] || SYS="$SYS ffmpeg mkvtoolnix libgl1 libglib2.0-0 p7zip-full unrar-free"
 [ "$APP" = 0 ] || SYS="$SYS unzip"
 if [ "$SYSTEM" = 1 ]; then
     if ! command -v apt-get >/dev/null; then

@@ -5,5 +5,94 @@
   },
   "tabs": {
     "archive": "Archive"
+  },
+  "fields": {
+    "archive_policy_enabled": {
+      "label": "Auto-archive on a timer",
+      "help": "Apply the policy below every interval (and with Run policy now)."
+    },
+    "archive_policy_older_days": {
+      "label": "Older than (days)",
+      "help": "Archive files taken more than this many days ago; 0 = off."
+    },
+    "archive_policy_max_rating": {
+      "label": "User rating at most",
+      "help": "Archive files whose user star rating is this or lower; -1 = off (needs the rating module)."
+    },
+    "archive_policy_tags": {
+      "label": "Archive tags",
+      "help": "Comma list; a file with any of these tags is archived."
+    },
+    "archive_policy_exclude_tags": {
+      "label": "Never archive tags",
+      "help": "Comma list; a file with any of these tags is never auto-archived."
+    },
+    "archive_policy_in_albums": {
+      "label": "Archive files in albums",
+      "help": "Off: a file that is in an album is never auto-archived."
+    },
+    "archive_policy_interval_hours": {
+      "label": "Interval (hours)",
+      "help": "How often the timer applies the policy and packs; 0 = never."
+    },
+    "archive_pack_enabled": {
+      "label": "Cold store: pack archived files",
+      "help": "Pack long-archived files into compressed tars and drop them from the live library."
+    },
+    "archive_pack_after_days": {
+      "label": "Pack after (days archived)",
+      "help": "A file must have been archived at least this long before it is packed."
+    },
+    "archive_pack_min_files": {
+      "label": "Minimum files per pack",
+      "help": "Wait until at least this many files are eligible before writing a pack."
+    },
+    "archive_pack_compression": {
+      "label": "Compression",
+      "options": {
+        "xz": "xz (smallest, slow)",
+        "gz": "gzip",
+        "none": "none (plain tar)"
+      }
+    },
+    "archive_pack_dir": {
+      "label": "Pack folder",
+      "help": "Where packs are written; empty = <media>/.archive (a dot folder the library scan skips)."
+    }
+  },
+  "ui": {
+    "archive_failed": "Archive failed.",
+    "archived_n": "Archived {n} file(s).",
+    "unarchived_n": "Unarchived {n} file(s).",
+    "restore_failed": "Restore failed.",
+    "restored_n": "Restored {n} file(s).",
+    "policy_done": "Policy archived {n} of {total} candidate(s).",
+    "policy_failed": "Policy failed.",
+    "pack_done": "Packed {n} file(s), repacked {packs} pack(s).",
+    "pack_failed": "Pack failed.",
+    "packed": "packed",
+    "policy_on": "policy on (every {hours}h)",
+    "policy_off": "policy off",
+    "packing_on": "packing on ({compression}, after {days}d)",
+    "packing_off": "packing off",
+    "summary": "{total} shown, {archived} archived ({packed} packed), live {live}, packs {packs} for {original} of originals",
+    "run_policy": "Run policy now",
+    "run_policy_title": "Apply the auto-archive policy (Settings > Archive) now",
+    "pack_now": "Pack now",
+    "pack_now_title": "Pack every eligible archived file into the cold store now",
+    "empty": "Nothing archived in this scope.",
+    "archive": "Archive",
+    "view_title": "Archive (archived and packed files)",
+    "archive_title": "Hide the selected files in the archive",
+    "unarchive": "Unarchive",
+    "unarchive_title": "Put the selected archived files back in the library",
+    "restore": "Restore",
+    "restore_title": "Unpack (when packed) and unarchive the selected files",
+    "archive_one_title": "Archive this file"
+  },
+  "msg": {
+    "no_files": "No files given.",
+    "no_semantic": "The archive can't show a semantic search.",
+    "no_thumb": "No thumbnail stored."
   }
 }

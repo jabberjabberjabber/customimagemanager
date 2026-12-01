@@ -51,11 +51,11 @@ MANIFEST = {
 }
 
 SHIM = "/modules/kobold_chat/static/chat_shim.js"
-DOWN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Chat unavailable</title>
+DOWN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="font-family:system-ui,sans-serif;background:#111827;color:#e5e7eb;padding:3rem">
-<h1 style="font-size:1.4rem">The chat server is not running</h1>
-<p>{reason}</p><p><a style="color:#60a5fa" href="/">Back to the library</a></p></body></html>"""
+<h1 style="font-size:1.4rem">{heading}</h1>
+<p>{reason}</p><p><a style="color:#60a5fa" href="/">{back}</a></p></body></html>"""
 
 
 def register(host):
@@ -64,6 +64,15 @@ def register(host):
     if not kobold:
         host.logger.warning("kobold_chat: kobold service missing; /chat not registered")
         return
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("kobold_chat.<key>" in locales/) in the request's language."""
+        return host.core.t("kobold_chat." + key, None, **params)
+
+    def down_page(reason):
+        """! @brief The "chat server is not running" page in the request's language."""
+        return DOWN_PAGE.format(title=tr("down.title"), heading=tr("down.heading"), back=tr("down.back"),
+                                reason=reason)
     tools = tools_mod.ChatTools(host)
 
     host.register_feature(tools_mod.USE_FEATURE, "Library chat (/chat, /chatk) and its read tools",
@@ -107,7 +116,12 @@ def register(host):
         data = {"csrf": g.session["csrf"] if g.get("session") else None,
                 "user": u.get("username") or "", "prefix": prefix,
                 "actions": "/api/kobold_chat/actions",
-                "can_edit": tools.has(tools_mod.EDIT_FEATURE, "write")}
+                "can_edit": tools.has(tools_mod.EDIT_FEATURE, "write"),
+                "strings": {"badge_title": tr("ui.shim.badge_title"), "title": tr("ui.shim.title"),
+                            "intro": tr("ui.shim.intro"), "not_applied": tr("ui.shim.not_applied"),
+                            "failed": host.core.t("errors.failed", None), "unreachable": tr("ui.shim.unreachable"),
+                            "approve": tr("ui.shim.approve"), "deny": tr("ui.shim.deny"),
+                            "changes_one": tr("ui.shim.changes.one"), "changes_other": tr("ui.shim.changes.other")}}
         return Response("window.CIM_CHAT = " + json.dumps(data) + ";\n", 200,
                         {"Content-Type": "application/javascript", "Cache-Control": "no-store"})
 
@@ -115,7 +129,7 @@ def register(host):
         """! @brief A chat completion through the tool loop (streamed or not)."""
         body = request.get_json(force=True, silent=True)
         if not isinstance(body, dict):
-            return jsonify({"error": {"message": "invalid JSON body"}}), 400
+            return jsonify({"error": {"message": tr("msg.invalid_json")}}), 400
         ag = agent_mod.Agent(
             tools,
             lambda b, stream: px.send("POST", "v1/chat/completions", json_body=b, stream=stream,
@@ -156,8 +170,7 @@ def register(host):
         try:
             if sub in ("", "index.html") and request.method == "GET":
                 if not kobold["running"]():
-                    return Response(DOWN_PAGE.format(
-                        reason="An admin can start it in Settings -> Kobold."), 503,
+                    return Response(down_page(tr("down.admin_can_start")), 503,
                         {"Content-Type": "text/html; charset=utf-8"})
                 return px.page("")
             if sub.strip("/") == "v1/chat/completions" and request.method == "POST":
@@ -168,9 +181,9 @@ def register(host):
         except requests.RequestException as e:
             host.logger.info(f"chat proxy: koboldcpp unreachable ({e})")
             if request.method == "GET" and "html" in (request.headers.get("Accept") or ""):
-                return Response(DOWN_PAGE.format(reason="The model server is starting or stopped."), 503,
+                return Response(down_page(tr("down.starting_or_stopped")), 503,
                                 {"Content-Type": "text/html; charset=utf-8"})
-            return jsonify({"error": {"message": "the model server is not reachable"}}), 503
+            return jsonify({"error": {"message": tr("msg.unreachable")}}), 503
 
     methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
     for prefix in proxies:
@@ -215,7 +228,7 @@ def register(host):
             return jsonify({"success": False, "error": why}), 403
         row = tools.decide(action_id, approve)
         if row is None:
-            return jsonify({"success": False, "error": "no such proposal"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_proposal")}), 404
         ok = row["status"] in ("done", "denied")
         return jsonify({"success": ok, "action": row, "message": row["result"] or row["status"],
                         **({} if ok else {"error": row["result"]})})

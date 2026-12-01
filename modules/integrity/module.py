@@ -625,11 +625,12 @@ def register(host):
         return walk_finish(ws)
 
     # -- the checks ----------------------------------------------------------------
-    def check_cheap(rel, row, new, now, since, settle=True):
+    def check_cheap(rel, row, new, now, since, settle=False):
         """! @brief Stat one file and its sidecar; report missing, re-index changed.
         @param row    its files row; @param new {kind: [rel]} collects new issues.
         @param settle a sidecar written under WALK_MIN_AGE ago that does not parse is left
-                      for the next cycle (another tool may be writing it); False reports it.
+                      for the next cycle (another tool may be writing it). Only the
+                      background pass sets it; any other caller gets the finding now.
         @return "missing" | "purged" | "reindexed" | "sidecar" | "ok" | "skipped".
         """
         fp = host.safe_path(host.media_dir, rel)
@@ -694,7 +695,7 @@ def register(host):
             log.warning(f"integrity: row check {rel}: {e}")
         return result
 
-    def check_deep(rel, new, now, mb_per_s=None, abort=None, decode=None, settle=True):
+    def check_deep(rel, new, now, mb_per_s=None, abort=None, decode=None, settle=False):
         """! @brief Re-hash one file against files.sha256; decode / probe it at a lower rate;
         parse its sidecar.
         @param decode  force (True) or skip (False) the decode; None = when due.
@@ -796,7 +797,7 @@ def register(host):
         new, since = {}, last_sync()
         for r in rows:
             try:
-                check_cheap(r["rel_path"], r, new, now, since)
+                check_cheap(r["rel_path"], r, new, now, since, settle=True)
             except Exception as e:
                 log.warning(f"integrity: quick check {r['rel_path']}: {e}")
         notify(new)
@@ -835,7 +836,7 @@ def register(host):
                     meta_set({"deep_cursor": None, "deep_finished": time.time()})
                     return
                 try:
-                    res = check_deep(r["rel_path"], new, time.time(), abort=abort)
+                    res = check_deep(r["rel_path"], new, time.time(), abort=abort, settle=True)
                 except Exception as e:
                     log.warning(f"integrity: deep check {r['rel_path']}: {e}")
                     res = "skipped"
@@ -1030,8 +1031,8 @@ def register(host):
             notify(new)
             r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
             return (dict(r) if r else None), ""
-        if check_cheap(rel, row, new, now, last_sync(), settle=False) not in ("missing", "purged"):
-            check_deep(rel, new, now, mb_per_s=0, decode=True, settle=False)
+        if check_cheap(rel, row, new, now, last_sync()) not in ("missing", "purged"):
+            check_deep(rel, new, now, mb_per_s=0, decode=True)
         r = host.db().execute("SELECT * FROM integrity_issues WHERE rel_path=?", (rel,)).fetchone()
         return (dict(r) if r else None), ""
 
@@ -1183,7 +1184,7 @@ def register(host):
         .cim/xmp-backup/ either way. @return (how, error)."""
         fp = host.safe_path(host.media_dir, rel)
         if not fp or not os.path.isfile(fp):
-            return None, tr("msg.file_not_found")
+            return None, core.t("errors.file_not_found", None)
         side = checks.sidecar_path(fp)
         if not checks.sidecar_error(side):
             clear(rel, ["sidecar"])
@@ -1259,7 +1260,7 @@ def register(host):
         sidecar hold now as the truth (hash, size, metadata) by indexing it again."""
         fp = host.safe_path(host.media_dir, rel)
         if not fp or not os.path.isfile(fp):
-            return None, tr("msg.file_not_found")
+            return None, core.t("errors.file_not_found", None)
         rerr = checks.read_error(fp)
         if rerr:
             return None, tr("msg.unreadable", error=rerr)
@@ -1282,7 +1283,7 @@ def register(host):
         media = host.media
         fp = host.safe_path(host.media_dir, rel)
         if not fp or not os.path.isfile(fp):
-            return None, tr("msg.file_not_found")
+            return None, core.t("errors.file_not_found", None)
         if files_row(rel) is not None:
             return None, tr("msg.in_library")
         real = media.sniff_ext(fp)

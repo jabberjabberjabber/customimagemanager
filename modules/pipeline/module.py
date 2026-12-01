@@ -108,6 +108,12 @@ def register(host):
     })
 
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("pipeline.<key>" in locales/) in the request's
+    language."""
+    return pc.HOST.core.t("pipeline." + key, None, **params)
+
+
 def _register_pipelines(host):
     """! @brief Several pipelines: the `pipelines` setting, the agent's run table and the
     routes the Pipeline tab manages them with (Settings -> Pipeline)."""
@@ -162,7 +168,7 @@ def _register_pipelines(host):
             return jsonify({"success": False, "error": str(e)}), 400
         if cur is None:
             if any(x["id"] == new["id"] for x in lst):
-                return jsonify({"success": False, "error": "a pipeline with that id exists"}), 409
+                return jsonify({"success": False, "error": tr("msg.id_exists")}), 409
             new["graph"] = pls.editor_graph(host.config, lst[-1])
             lst.insert(len(lst) - 1, new)
         else:
@@ -174,7 +180,7 @@ def _register_pipelines(host):
     def api_delete():
         pid = str((request.get_json(silent=True) or {}).get("id") or "")
         if pid == pls.DEFAULT_ID:
-            return jsonify({"success": False, "error": "the default pipeline can't be deleted"}), 400
+            return jsonify({"success": False, "error": tr("msg.default_undeletable")}), 400
         host.db().execute("DELETE FROM pipeline_agent_runs WHERE pipeline_id=?", (pid,))
         host.db().commit()
         return save_list([x for x in pls.listing(host.config) if x["id"] != pid])
@@ -191,7 +197,7 @@ def _register_pipelines(host):
         pid = request.args.get("id") or pls.DEFAULT_ID
         p = pls.get(host.config, pid)
         if p is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         raw = pls.graph_of(host.config, p)
         return jsonify({"success": True, "graph": pls.editor_graph(host.config, p),
                         "is_graph": graph_engine.is_graph(raw), "catalog": graph_engine.catalog(stages())})
@@ -200,9 +206,9 @@ def _register_pipelines(host):
         d = request.get_json(silent=True) or {}
         pid, g = str(d.get("id") or pls.DEFAULT_ID), d.get("graph")
         if not isinstance(g, dict):
-            return jsonify({"success": False, "error": "graph must be an object"}), 400
+            return jsonify({"success": False, "error": tr("msg.graph_object")}), 400
         if pls.get(host.config, pid) is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         if pid == pls.DEFAULT_ID:
             host.set_config("pipeline_tree", g)
             return jsonify({"success": True})
@@ -242,9 +248,9 @@ def _register_pipelines(host):
     def api_adopt():
         pid = str((request.get_json(silent=True) or {}).get("id") or pls.DEFAULT_ID)
         if pls.get(host.config, pid) is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         if not pc._adopt_learned(pid):
-            return jsonify({"success": False, "error": "the agent hasn't run on this pipeline yet"}), 400
+            return jsonify({"success": False, "error": tr("msg.agent_not_run")}), 400
         return jsonify({"success": True})
 
     def api_forget():

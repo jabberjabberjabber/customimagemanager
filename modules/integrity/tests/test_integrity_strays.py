@@ -507,3 +507,21 @@ def test_fix_messages_follow_the_language(host, client, stray_dir, monkeypatch):
     monkeypatch.setattr(host.core, "t", lambda key, default=None, **p: seen.append(key) or real(key, default, **p))
     r = client.post("/api/integrity/fix", json={"rel_path": tmp}).get_json()
     assert r["success"] and "integrity.msg.removed" in seen
+
+
+def test_background_pass_waits_for_a_sidecar_being_written(host, stray_dir):
+    """A sidecar written seconds ago that does not parse may still be being written by
+    another tool: the background pass (settle=True) looks again next cycle; any other
+    caller (Re-check, the API) gets the finding at once."""
+    pic = _put(stray_dir, "fresh.jpg", _jpeg(50))
+    _svc(host)["scan"](stray_dir)
+    side = media_path(os.path.splitext(pic)[0] + ".xmp")
+    with open(side, "w") as f:
+        f.write("<x:xmpmeta><rdf:RDF>half written")
+    st = os.stat(side)
+    os.utime(side, (st.st_atime, st.st_mtime + 20))
+    check = _svc(host)["check_cheap"]
+    assert check(pic, _row(host, pic), {}, time.time(), 0, settle=True) == "skipped"
+    assert _issue(host, pic) is None
+    assert check(pic, _row(host, pic), {}, time.time(), 0) == "sidecar"
+    assert _issue(host, pic)["kind"] == "sidecar"

@@ -4313,7 +4313,9 @@ def _sections_reply() -> list:
     """! @brief The registered sections for GET /api/sections: [{id, label, kinds, folders}]."""
     out = []
     for sid, spec in sorted(mt.library_sections().items()):
-        out.append({"id": sid, "label": spec["label"], "kinds": sorted(spec["kinds"]),
+        out.append({"id": sid, "label": _tr(f"{_module_ns(spec.get('module_id'))}library_sections.{_kid(sid)}",
+                                            spec["label"]) if has_request_context() else spec["label"],
+                    "kinds": sorted(spec["kinds"]),
                     "sidecars": sorted(spec.get("sidecars") or ()),
                     "per_user": bool(spec["per_user"]), "folders": _section_folders(sid)})
     return out
@@ -4576,7 +4578,8 @@ def api_modules():
             for t in getattr(module_host, "settings_tabs", [])
             if module_registry.is_enabled(t["module_id"])]
     # pipeline stages of enabled modules only
-    stages = [{"name": name, "label": s["label"], "editor": s["editor"]}
+    stages = [{"name": name, "label": _tr(f"{_module_ns(s['module_id'])}pipeline_stages.{_kid(name)}", s["label"]),
+               "editor": s["editor"]}
               for name, s in getattr(module_host, "pipeline_stages", {}).items()
               if module_registry.is_enabled(s["module_id"])]
     # option callables resolved now
@@ -4627,7 +4630,18 @@ def _models_payload():
     for c in modules.broker.status():
         if c.get("hidden"):
             continue
+        # labels in the request's language: "<owner>.capabilities.<cap>.label|summary"
+        # ("capabilities..." for the core's), "<module>.models.<cap>.<provider>.label|note"
+        cns = f"{_module_ns(c['owner'] if c.get('owner') != 'core' else None)}capabilities.{_kid(c['id'])}."
+        c["label"] = _tr(cns + "label", c.get("label"))
+        if c.get("summary"):
+            c["summary"] = _tr(cns + "summary", c["summary"])
         for p in c["providers"]:
+            pns = f"{_module_ns(p.get('module_id'))}models.{_kid(c['id'])}.{_kid(p['id'])}."
+            p["label"] = _tr(pns + "label", p.get("label"))
+            if p.get("note"):
+                p["note"] = _tr(pns + "note", p["note"])
+            settings = []
             for f in p.get("settings", []):
                 opts = f.get("options")
                 if callable(opts):
@@ -4637,6 +4651,8 @@ def _models_payload():
                         opts = []
                 f["options"] = opts
                 f["value"] = state.get(f["key"])
+                settings.append(_tr_entry(f, f"{_module_ns(p.get('module_id'))}fields.{f['key']}."))
+            p["settings"] = settings
         caps.append(c)
     return caps
 
@@ -4796,7 +4812,9 @@ def _user_setting(key, username=None):
 
 # -- translations: locales/<lang>.json, plus modules/<id>/locales/<lang>.json under "<id>." --
 catalog = i18n.Catalog()
-for _mid, _folder in module_registry.folders().items():
+# core modules too (encoding, metadata, theming): they are not plugins, but their
+# modules/<id>/locales are read the same way
+for _mid, _folder in {**module_registry.core_folders(), **module_registry.folders()}.items():
     catalog.add_module(_mid, _folder)
 
 def _lang():
@@ -4832,6 +4850,8 @@ def _module_ns(module_id):
     return f"{module_id}." if module_id else ""
 
 app.jinja_env.globals["t"] = _tr
+# the permission catalog (Users, API keys) in the request's language
+features.set_translator(lambda key, default: _tr(key, default) if has_request_context() else default)
 
 @app.context_processor
 def _inject_i18n():
@@ -8228,7 +8248,7 @@ def api_tag_review():
     action = d.get("action", "accept")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     if not tag:
         return jsonify({"success": False, "error": _tr("errors.no_tag_given")})
     meta = read_metadata(fp)
@@ -8254,7 +8274,7 @@ def api_confirm_all_tags():
     fn = (request.json or {}).get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     out = [make_tag(t, confirmed=True) for t in meta["tags"]]
     update_file(fp, set={"tags": out}, meta=meta)
@@ -8424,7 +8444,7 @@ def api_flag():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     delete = bool(request.json.get("delete", False))
     reason = str(request.json.get("reason", ""))[:300]
     update_file(fp, set={"flag": {"delete": delete, "reason": reason}})
@@ -8442,7 +8462,7 @@ def api_review_boxes():
     decisions = d.get("decisions", []) or []
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     regions = list(meta.get("regions", []))
 
@@ -8484,7 +8504,7 @@ def api_confirm_all():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": _tr("errors.file_not_found_2")})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     regions = [{**r, "confirmed": True} for r in meta["regions"]]
     update_file(fp, set={"regions": regions}, meta=meta)
@@ -8606,11 +8626,17 @@ def _ai_groups():
     """! @brief [{target, label, actions: [{id, label}]}]: fixed target order, unknown last, empty dropped."""
     by = {}
     for g, a in _ai_sources():
+        # "<module>.ai_actions.<source>_<id>"; the action's own label is the default
+        label = a.get("label") or str(a["id"])
+        key = f"{_module_ns(g.get('module_id'))}ai_actions.{_kid(g['source'])}_{_kid(a['id'])}"
         by.setdefault(str(a.get("target") or "description"), []).append(
-            {"id": f"{g['source']}:{a['id']}", "label": a.get("label") or a["id"]})
+            {"id": f"{g['source']}:{a['id']}", "label": _tr(key, label) if has_request_context() else label})
     order = [t for t, _ in AI_TARGET_LABELS] + sorted(t for t in by if t not in dict(AI_TARGET_LABELS))
     labels = dict(AI_TARGET_LABELS)
-    return [{"target": t, "label": labels.get(t, t.title()), "actions": by[t]} for t in order if by.get(t)]
+    def target_label(t):
+        lbl = labels.get(t, t.title())
+        return _tr(f"ai.targets.{_kid(t)}", lbl) if has_request_context() else lbl
+    return [{"target": t, "label": target_label(t), "actions": by[t]} for t in order if by.get(t)]
 
 
 def _ai_resolve(action_id):
@@ -9069,10 +9095,64 @@ def static_build(filename):
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return resp
 
+def _kid(x) -> str:
+    """! @brief An id as one catalog key segment ("embed.audio" -> "embed_audio")."""
+    return str(x).replace(".", "_")
+
+def _tr_ui(kind, e) -> dict:
+    """! @brief One declared-UI entry with its texts in the request's language, under
+    "<module>.<kind>.<id>." (left_tabs, controls_tabs, buttons, sections, import_tabs,
+    tile_badges); the declared English is the default, so nothing changes until a
+    catalog has the key."""
+    e = dict(e)
+    if not has_request_context():
+        return e
+    ns = _module_ns(e.get("module_id"))
+    def tr(key, val):
+        return _tr(ns + key, val) if isinstance(val, str) and val else val
+    if kind in ("left_tabs", "controls_tabs"):
+        e["label"] = tr(f"{kind}.{_kid(e['id'])}", e.get("label"))
+    elif kind == "buttons":
+        b = f"buttons.{_kid(e['id'])}."
+        for k in ("label", "title", "confirm", "busy"):
+            e[k] = tr(b + k, e.get(k))
+        e["options"] = [dict(o, label=tr(f"{b}options.{_kid(o.get('value'))}", o.get("label")))
+                        if isinstance(o, dict) else o for o in e.get("options") or []]
+    elif kind == "sections":
+        s = f"sections.{_kid(e['id'])}."
+        for k in ("title", "text"):
+            e[k] = tr(s + k, e.get(k))
+        e["actions"] = [dict(a, **{k: tr(f"{s}actions.{_kid(a.get('id'))}.{k}", a.get(k))
+                                   for k in ("label", "title", "confirm", "lead") if a.get(k)})
+                        for a in e.get("actions") or []]
+    elif kind == "import_tabs":
+        t = f"import_tabs.{_kid(e['tab'])}."
+        e["title"] = tr(t + "title", e.get("title"))
+        e["intro"] = tr(t + "intro", e.get("intro"))
+        e["sourcesLabel"] = tr(t + "sources", e.get("sourcesLabel"))
+        e["addLabel"] = tr(t + "add", e.get("addLabel"))
+        fields = []
+        for f in e.get("fields") or []:
+            f = dict(f)
+            fk = f"{t}fields.{_kid(f.get('key'))}."
+            for k in ("label", "help", "placeholder"):
+                f[k] = tr(fk + k, f.get(k))
+            if isinstance(f.get("options"), list):
+                f["options"] = [[o[0], tr(f"{fk}options.{_kid(o[0])}", o[1])]
+                                if isinstance(o, (list, tuple)) and len(o) > 1 else o for o in f["options"]]
+            fields.append(f)
+        e["fields"] = fields
+    elif kind == "tile_badges":
+        bt = f"tile_badges.{_kid(e.get('field'))}."
+        e["text"] = tr(bt + "text", e.get("text"))
+        e["title"] = tr(bt + "title", e.get("title"))
+    return e
+
 def _module_ui() -> dict:
     """! @brief The declared UI of the enabled modules (host.add_button, add_settings_section,
-    register_left_pane / register_controls_pane tabs, add_tile_badge) for the page's module_ui.js."""
-    return {k: [dict(e) for e in v if not e["module_id"] or module_registry.is_enabled(e["module_id"])]
+    register_left_pane / register_controls_pane tabs, add_tile_badge) for the page's
+    module_ui.js, its texts in the request's language (_tr_ui)."""
+    return {k: [_tr_ui(k, e) for e in v if not e["module_id"] or module_registry.is_enabled(e["module_id"])]
             for k, v in module_host.ui.items()}
 
 @app.route("/api/module_ui")

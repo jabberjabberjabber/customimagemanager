@@ -100,7 +100,7 @@
         '<select id="cim-na-role" title="' + _t('users.role') + '" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)"></select>' +
         '<button id="cim-na-group" type="button" title="' + _t('users.groups') + '" data-gids="[]" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);cursor:pointer">groups: none \u25be</button>' +
         '<button id="cim-add" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;' +
-        'padding:6px 12px;cursor:pointer">' + _t('users.add') + '</button></div>' +
+        'padding:6px 12px;cursor:pointer">' + _t('common.add') + '</button></div>' +
         '<hr style="border:0;border-top:1px solid var(--cim-gray-700, #374151);margin:18px 0">' +
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
         '<h3 style="font-size:13px;margin:0">' + _t('users.groups_title') + '</h3></div>' +
@@ -168,7 +168,7 @@
         '<button data-gfeat="' + g.id + '" style="background:var(--cim-accent2-800, #3730a3);color:var(--cim-accent2-100, #e0e7ff);border:0;' +
         'border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">' + _t('users.features') + '</button>' +
         '<button data-gdel="' + g.id + '" style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;' +
-        'border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('users.delete') + '</button></td>';
+        'border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('common.delete') + '</button></td>';
       t.appendChild(tr); tr._grp = g;
     });
     t.querySelectorAll('[data-grole]').forEach(s => s.onchange = async () => {
@@ -193,7 +193,7 @@
     t.querySelectorAll('[data-gdel]').forEach(b => b.onclick = async () => {
       if (!confirm(_t('users.confirm_delete_group'))) return;
       const r2 = await post('/api/auth/groups/delete', { id: +b.dataset.gdel });
-      if (!r2.ok) err((await r2.json()).error || _t('users.delete_failed'));
+      if (!r2.ok) err((await r2.json()).error || _t('errors.delete_failed'));
       refreshGroups(); refreshUsers();
     });
   }
@@ -331,7 +331,7 @@
         (u.is_admin ? '' : '<button data-feat="' + u.id + '" ' +
           'style="background:var(--cim-accent2-800, #3730a3);color:var(--cim-accent2-100, #e0e7ff);border:0;border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">' + _t('users.features') + '</button>') +
         '<button data-del="' + u.id + '" ' +
-        'style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('users.delete') + '</button></td>';
+        'style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('common.delete') + '</button></td>';
       t.appendChild(tr);
       tr._user = u;
     });
@@ -382,8 +382,8 @@
       '<p style="color:var(--cim-gray-400, #9ca3af);margin:6px 0 12px">' + esc(_t('users.features_help')) + '</p>' +
       '<table style="width:100%;border-collapse:collapse">' + rows + '</table>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">' +
-      '<button id="cim-feat-cancel" style="background:var(--cim-gray-600, #4b5563);color:var(--cim-gray-200, #e5e7eb);border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('users.cancel') + '</button>' +
-      '<button id="cim-feat-save" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('users.save') + '</button></div>' +
+      '<button id="cim-feat-cancel" style="background:var(--cim-gray-600, #4b5563);color:var(--cim-gray-200, #e5e7eb);border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('common.cancel') + '</button>' +
+      '<button id="cim-feat-save" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('common.save') + '</button></div>' +
       '</div>';
     document.body.appendChild(m);
     m.querySelector('#cim-feat-close').onclick = () => m.remove();
@@ -397,7 +397,7 @@
       });
       const url = kind === 'user' ? '/api/auth/users/update' : '/api/auth/groups/update';
       const r = await post(url, { id, perms: out });
-      if (!r.ok) { err((await r.json()).error || _t('users.save_failed')); return; }
+      if (!r.ok) { err((await r.json()).error || _t('errors.save_failed')); return; }
       m.remove();
       if (kind === 'user') refreshUsers(); else refreshGroups();
     };
@@ -431,7 +431,7 @@
   async function del(id) {
     if (!confirm(_t('users.confirm_delete_user'))) { refreshUsers(); return; }
     const r = await post('/api/auth/users/delete', { id });
-    if (!r.ok) err((await r.json()).error || _t('users.delete_failed'));
+    if (!r.ok) err((await r.json()).error || _t('errors.delete_failed'));
     refreshUsers();
   }
   async function addUser() {

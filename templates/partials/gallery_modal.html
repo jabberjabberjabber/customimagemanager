@@ -20,7 +20,7 @@
           <h2 id="gallery_modal_title" class="text-lg font-bold text-blue-400 truncate">{{ t('gallery.gallery') }}</h2>
           <span id="gallery_modal_sub" class="text-xs text-gray-400 truncate"></span>
           <button onclick="closeGalleryModal()"
-            class="ml-auto text-sm bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold">✕ {{ t('gallery.close') }}</button>
+            class="ml-auto text-sm bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold">✕ {{ t('common.close') }}</button>
         </div>
 
         <!-- album-mode header: only shown when the modal was opened from an album -->
@@ -59,7 +59,7 @@
           <button onclick="addSelectedToAlbum()" title="{{ t('gallery.add_every_selected_image_to') }}" data-feature="tab.albums.edit"
             class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold">📁 {{ t('gallery.add_to_album') }}</button>
           <button onclick="bulkDelete()" data-feature="data.delete" class="text-xs bg-red-700 hover:bg-red-600 px-3 py-1.5 rounded font-bold">🗑
-            {{ t('gallery.delete') }}</button>
+            {{ t('common.delete') }}</button>
           <button onclick="bulkBox()" data-feature="ai.autotag" title="{{ t('gallery.run_ai_box_detection_on') }}"
             class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">{{ t('gallery.ai_box') }}</button>
           <!-- Extension region: modules append bulk buttons here via
@@ -88,10 +88,10 @@
         <!-- Pagination bar -->
         <div class="flex items-center gap-2 px-4 py-2 flex-shrink-0 text-xs text-gray-400">
           <button id="btn_prev" onclick="changePage(-1)"
-            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('gallery.prev') }}</button>
+            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('common.prev') }}</button>
           <span id="page_info">{{ t('gallery.page_1') }}</span>
           <button id="btn_next" onclick="changePage(1)"
-            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('gallery.next') }} ▶</button>
+            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('common.next') }} ▶</button>
           <span class="ml-auto" id="showing_info"></span>
         </div>
 

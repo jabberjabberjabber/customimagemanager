@@ -668,6 +668,14 @@ class ModuleRegistry:
         """! @brief {id: folder} of every discovered plugin."""
         return {pid: lm.path for pid, lm in self._plugins.items()}
 
+    def core_folders(self):
+        """! @brief {id: folder} of the built-in core modules that have a folder under
+        modules/ (encoding, metadata, theming, ...): their locales/ are read like a
+        plugin's, under "<id>."."""
+        base = os.path.dirname(os.path.abspath(__file__))
+        return {mid: os.path.join(base, mid) for mid in self._core
+                if os.path.isdir(os.path.join(base, mid))}
+
     def status(self):
         """! @brief Module descriptors for /api/modules."""
         out = []

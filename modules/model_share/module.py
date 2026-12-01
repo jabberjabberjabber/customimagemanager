@@ -58,6 +58,10 @@ def _norm(s):
 def register(host):
     core = host.core
     log = host.logger
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("model_share.<key>" in locales/) in the request's language."""
+        return core.t("model_share." + key, None, **params)
     _lock = threading.Lock()
     _classes_mem = {}          # weights path -> (mtime, [names])
     _export_locks = {}
@@ -158,17 +162,18 @@ def register(host):
             hits = [m for m in rows if n in (m["name"], m["file"]) or stem == m["name"]
                     or (m["source"] != "trained" and stem == os.path.splitext(m["file"])[0])]
             if not hits:
-                return None, f"no model named {n!r}"
+                return None, tr("msg.no_model_named", name=repr(n))
             rows = hits
         if cls:
             want = _norm(cls)
             rows = [m for m in rows if any(_norm(c) == want for c in m["classes"])]
             if not rows:
                 known = sorted({c for m in catalog() for c in m["classes"]})
-                return None, (f"no model boxes {cls!r}" + (f" (known classes: {', '.join(known[:40])})" if known else
-                                                           " (no model has class names yet)"))
+                return None, (tr("msg.no_model_boxes", cls=repr(cls)) +
+                              (tr("msg.known_classes", classes=", ".join(known[:40])) if known
+                               else tr("msg.no_class_names")))
         if not rows:
-            return None, "no models on this server"
+            return None, tr("msg.no_models")
         rows.sort(key=lambda m: (m["source"] != "trained", len(m["classes"]) or 10 ** 6, -m["mtime"]))
         return rows[0], ""
 
@@ -221,7 +226,7 @@ def register(host):
         """! @brief ?name= and/or ?class= -> the model a download would send."""
         name, cls = _args()
         if not name and not cls:
-            return jsonify({"success": False, "error": "give ?name= or ?class="}), 400
+            return jsonify({"success": False, "error": tr("msg.give_name")}), 400
         m, err = find(name, cls)
         if m is None:
             return jsonify({"success": False, "error": err}), 404
@@ -232,9 +237,9 @@ def register(host):
         name, cls = _args()
         fmt = (request.args.get("format") or "pt").strip().lower()
         if fmt not in FORMATS:
-            return jsonify({"success": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_format", formats=", ".join(sorted(FORMATS)))}), 400
         if not name and not cls:
-            return jsonify({"success": False, "error": "give ?name= or ?class="}), 400
+            return jsonify({"success": False, "error": tr("msg.give_name")}), 400
         m, err = find(name, cls)
         if m is None:
             return jsonify({"success": False, "error": err}), 404
@@ -254,7 +259,7 @@ def register(host):
         """! @brief For other modules (the sealed device route): -> (path, download name,
         public row) or raises LookupError / ValueError / RuntimeError."""
         if fmt not in FORMATS:
-            raise ValueError(f"format must be one of {', '.join(sorted(FORMATS))}")
+            raise ValueError(tr("msg.bad_format", formats=", ".join(sorted(FORMATS))))
         m, err = find(name, cls)
         if m is None:
             raise LookupError(err)

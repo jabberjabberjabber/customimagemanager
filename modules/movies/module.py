@@ -79,6 +79,11 @@ _SORTS = {
 
 def register(host):
     db = host.db
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("movies.<key>" in locales/) in the request's language."""
+        return host.core.t("movies." + key, None, **params)
+
     log = host.logger
     host.register_library_section(SECTION, label="Movies", kinds={"video", "image", "book"},
                                   sidecars={".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup"})
@@ -379,7 +384,7 @@ def register(host):
     def item():
         rp = request.args.get("rel_path", "")
         if not rp or not host.check_path(rp):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         w, wp = where(["rel_path=?"], [rp])
         r = db().execute(f"SELECT * FROM movies{w}", wp).fetchone()
         if r is None:
@@ -388,7 +393,7 @@ def register(host):
                 upsert(rp, ap)
                 r = db().execute(f"SELECT * FROM movies{w}", wp).fetchone()
         if r is None:
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         k = _key(r)
         w, wp = where(["folder=?", "base=?"], [r["folder"], r["base"]])
         same = [x for x in db().execute(f"SELECT * FROM movies{w} ORDER BY part, rel_path", wp).fetchall()
@@ -414,16 +419,16 @@ def register(host):
         x = db().execute(f"SELECT COUNT(*) n FROM movies{w}", wp).fetchone()["n"]
         return jsonify({"success": True, "state": state, "movies": n, "extras": x,
                         "folders": host.core.section_folders(SECTION),
-                        "view": {"rows": [{"label": "Movies", "value": n}, {"label": "Extras", "value": x},
-                                          {"label": "Status", "value": state["status"]}],
+                        "view": {"rows": [{"label": tr("msg.row_movies"), "value": n}, {"label": tr("msg.row_extras"), "value": x},
+                                          {"label": tr("msg.row_status"), "value": state["status"]}],
                                  "busy": state["indexing"]}})
 
     def reindex():
         if state["indexing"]:
-            return jsonify({"success": True, "message": "Already scanning the movies folders."})
+            return jsonify({"success": True, "message": tr("msg.already_scanning")})
         threading.Thread(target=index_all, args=(bool((request.json or {}).get("force")),),
                          daemon=True).start()
-        return jsonify({"success": True, "message": "Scanning the movies folders..."})
+        return jsonify({"success": True, "message": tr("msg.scanning")})
 
     def subtitle(filename):
         """! @brief A subtitle file of the section as WebVTT, for a <track> element."""
@@ -431,7 +436,7 @@ def register(host):
         if (not fp or not os.path.exists(fp) or not host.check_path(filename)
                 or host.core.library_section(filename)[0] != SECTION
                 or os.path.splitext(filename)[1].lower() not in movie_import.SUBTITLE_EXTS):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         return Response(movie_import.srt_to_vtt(_read_text(fp)), mimetype="text/vtt")
 
     R, W = "read", "write"

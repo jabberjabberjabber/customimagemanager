@@ -2,5 +2,811 @@
   "module": {
     "name": "Encoding",
     "description": "Storage format, codecs, quality and thumbnails per media kind (Settings -> Media)."
+  },
+  "media": {
+    "unavailable": "Not available on this server: {reason}"
+  },
+  "schema": {
+    "image": {
+      "label": "Images",
+      "hint": "Still photos and pictures (JPEG, PNG, WebP, HEIC, ...).",
+      "simple": {
+        "label": "Quality",
+        "hint": "100 = lossless (JPEG: best quality); lower = smaller files."
+      }
+    },
+    "anim": {
+      "label": "Animations",
+      "hint": "Animated GIF / APNG / WebP / JXL."
+    },
+    "video": {
+      "label": "Video",
+      "hint": "Video files (mp4, mkv, webm, mov, avi, ...).",
+      "simple": {
+        "label": "Quality",
+        "hint": "Higher = better picture and bigger files."
+      }
+    },
+    "audio": {
+      "label": "Audio",
+      "hint": "Music and other audio files (the Music module).",
+      "simple": {
+        "label": "Quality",
+        "hint": "Higher = higher bitrate for lossy formats."
+      }
+    },
+    "raw": {
+      "label": "Camera raws",
+      "hint": "Raw files are developed into an image on upload."
+    },
+    "book": {
+      "label": "Books",
+      "hint": "E-books and comic archives (the Books module)."
+    },
+    "thumb": {
+      "label": "Thumbnails",
+      "hint": "The small previews in the gallery and albums."
+    },
+    "media_storage": {
+      "image": {
+        "mode": {
+          "label": "Output",
+          "hint": "Keep uploads as they are, or convert them to one storage format.",
+          "options": {
+            "none": {
+              "label": "Keep original",
+              "hint": "Store images exactly as uploaded."
+            },
+            "all": {
+              "label": "Convert to",
+              "hint": "Convert all images to the format below."
+            },
+            "unsafe": {
+              "label": "Convert only what browsers can't show",
+              "hint": "Formats most browsers can display are kept; the rest are converted."
+            }
+          }
+        },
+        "target": {
+          "label": "Format",
+          "hint": "The format converted images are stored in.",
+          "options": {
+            "_jxl": {
+              "label": "JPEG XL",
+              "hint": "Best compression; lossless JPEG transcode. Needs cjxl."
+            },
+            "_webp": {
+              "label": "WebP",
+              "hint": "Shown by every browser; lossy or lossless."
+            },
+            "_avif": {
+              "label": "AVIF",
+              "hint": "Small lossy files; slow to encode."
+            },
+            "_png": {
+              "label": "PNG",
+              "hint": "Lossless, large, universally supported."
+            },
+            "_jpg": {
+              "label": "JPEG",
+              "hint": "Lossy only, universally supported."
+            }
+          }
+        }
+      },
+      "video": {
+        "mode": {
+          "label": "Output",
+          "hint": "Keep uploads as they are, or convert / remux them.",
+          "options": {
+            "none": {
+              "label": "Keep original",
+              "hint": "Store videos exactly as uploaded."
+            },
+            "all": {
+              "label": "Convert to",
+              "hint": "Convert all videos to the format below."
+            },
+            "unsafe": {
+              "label": "Convert only what browsers can't show",
+              "hint": "Formats most browsers can display are kept; the rest are converted."
+            }
+          }
+        },
+        "target": {
+          "label": "Container",
+          "hint": "The file format videos are stored in.",
+          "options": {
+            "_mp4": {
+              "label": "MP4",
+              "hint": "Plays everywhere (H.264 / H.265 / AV1)."
+            },
+            "_webm": {
+              "label": "WebM",
+              "hint": "Open format for VP9 / AV1 with Opus audio."
+            },
+            "_mkv": {
+              "label": "MKV",
+              "hint": "Holds any codec, subtitles and attachments; few browsers play it."
+            }
+          }
+        }
+      },
+      "audio": {
+        "mode": {
+          "label": "Output",
+          "hint": "Keep uploads as they are, or convert them.",
+          "options": {
+            "none": {
+              "label": "Keep original",
+              "hint": "Store audio files exactly as uploaded."
+            },
+            "all": {
+              "label": "Convert to",
+              "hint": "Convert all audio files to the format below."
+            },
+            "unsafe": {
+              "label": "Convert only what browsers can't show",
+              "hint": "Formats most browsers can display are kept; the rest are converted."
+            }
+          }
+        },
+        "target": {
+          "label": "Format",
+          "hint": "The format converted audio is stored in.",
+          "options": {
+            "_flac": {
+              "label": "FLAC",
+              "hint": "Lossless."
+            },
+            "_opus": {
+              "label": "Opus",
+              "hint": "Best lossy codec."
+            },
+            "_ogg": {
+              "label": "Ogg Vorbis",
+              "hint": "Older open lossy codec."
+            },
+            "_mp3": {
+              "label": "MP3",
+              "hint": "Plays everywhere."
+            }
+          }
+        }
+      },
+      "book": {
+        "mode": {
+          "label": "Output",
+          "hint": "Keep uploads as they are, or convert them.",
+          "options": {
+            "none": {
+              "label": "Keep original",
+              "hint": "Store books exactly as uploaded."
+            },
+            "all": {
+              "label": "Convert to",
+              "hint": "Convert all books to the format below."
+            },
+            "unsafe": {
+              "label": "Convert only what the reader can't open",
+              "hint": "EPUB, DOCX, FB2, PDF, TXT and HTML are kept (the reader opens them without calibre); the rest are converted."
+            }
+          }
+        },
+        "target": {
+          "label": "Format",
+          "hint": "Books convert with calibre. DOCX uploads are stored as they are when DOCX is chosen (no calibre wait). Comic archives (cbz/cbr/cb7) are read as they are; they repack only when CBZ is chosen.",
+          "options": {
+            "_epub": {
+              "label": "EPUB"
+            },
+            "_docx": {
+              "label": "DOCX",
+              "hint": "Word documents. The reader opens them directly."
+            },
+            "_pdf": {
+              "label": "PDF"
+            },
+            "_cbz": {
+              "label": "CBZ (comics only)"
+            }
+          }
+        }
+      }
+    },
+    "enc_image_mode": {
+      "label": "Compression",
+      "hint": "Lossless keeps every pixel; lossy trades invisible detail for much smaller files.",
+      "options": {
+        "lossless": {
+          "label": "Lossless"
+        },
+        "lossy": {
+          "label": "Lossy"
+        }
+      }
+    },
+    "enc_image_quality": {
+      "label": "Quality",
+      "hint": "1-100: lossy quality for WebP / AVIF / JPEG (and JPEG XL when distance is 0)."
+    },
+    "enc_jxl_distance": {
+      "label": "JXL distance",
+      "hint": "Butteraugli distance for lossy JPEG XL: 1.0 is visually lossless; 0 follows Quality.",
+      "long_hint": "cjxl -d. 0.5-1.0 is transparent to most eyes, 2-3 is web quality, above 6 artefacts show. 0 maps the Quality value to a distance the way cjxl -q does."
+    },
+    "enc_image_effort": {
+      "label": "JXL effort",
+      "hint": "1 fastest ... 9 smallest file (cjxl -e)."
+    },
+    "enc_jpeg_transcode": {
+      "label": "Keep JPEGs bit-exact",
+      "hint": "Lossless JPEG to JXL transcode: about 20% smaller and the original JPEG can be rebuilt.",
+      "long_hint": "Off re-encodes the pixels losslessly instead (larger). Ignored when metadata is stripped or the image is downscaled, which both need a pixel re-encode."
+    },
+    "enc_webp_method": {
+      "label": "WebP method",
+      "hint": "0 fastest ... 6 smallest file."
+    },
+    "enc_avif_speed": {
+      "label": "AVIF speed",
+      "hint": "0 slowest / smallest ... 10 fastest."
+    },
+    "enc_png_level": {
+      "label": "PNG compression",
+      "hint": "zlib level 0 (none, fast) ... 9 (smallest). Always lossless."
+    },
+    "enc_jpeg_progressive": {
+      "label": "Progressive JPEG",
+      "hint": "Progressive JPEGs load blurry-to-sharp and are usually a little smaller."
+    },
+    "enc_image_chroma": {
+      "label": "Chroma subsampling",
+      "hint": "Colour resolution: 4:4:4 keeps it all, 4:2:0 halves it (smaller, fine for photos).",
+      "long_hint": "Lossless AVIF always uses 4:4:4. Text and line art look better at 4:4:4.",
+      "options": {
+        "4_4_4": {
+          "label": "4:4:4 (full)"
+        },
+        "4_2_2": {
+          "label": "4:2:2"
+        },
+        "4_2_0": {
+          "label": "4:2:0 (smallest)"
+        }
+      }
+    },
+    "enc_image_max_dim": {
+      "label": "Downscale above (px)",
+      "hint": "Shrink converted images whose long side is larger; 0 = never.",
+      "long_hint": "Applies to converted uploads only (kept originals are never resized). A downscaled JPEG cannot be transcoded bit-exactly."
+    },
+    "enc_image_metadata": {
+      "label": "Embedded metadata",
+      "hint": "Keep or strip EXIF / XMP inside converted files. The XMP sidecar is always written.",
+      "long_hint": "Strip removes camera EXIF and embedded XMP from the stored file; the capture date and GPS are copied into the sidecar first, so search and dates keep working. ICC colour profiles are always kept.",
+      "options": {
+        "keep": {
+          "label": "Keep"
+        },
+        "strip": {
+          "label": "Strip"
+        }
+      }
+    },
+    "enc_anim_target": {
+      "label": "Output",
+      "hint": "How animated uploads are stored.",
+      "options": {
+        "image": {
+          "label": "Same as still images",
+          "hint": "Follow the Images output format."
+        },
+        "keep": {
+          "label": "Keep original",
+          "hint": "Store GIF / APNG / WebP / JXL as uploaded."
+        },
+        "_jxl": {
+          "label": "Animated JPEG XL",
+          "hint": "Lossless, small; few browsers play it natively."
+        },
+        "_webp": {
+          "label": "Animated WebP",
+          "hint": "Plays everywhere; lossy or lossless."
+        },
+        "_avif": {
+          "label": "Animated AVIF",
+          "hint": "Small lossy animations."
+        },
+        "video": {
+          "label": "Video",
+          "hint": "Always convert to a video (see Video)."
+        }
+      }
+    },
+    "enc_anim_video_cutoff": {
+      "label": "Long animations become video after (s)",
+      "hint": "Animations longer than this are stored as a video instead; 0 = never.",
+      "long_hint": "Uses the Video container and codec (or MKV / H.264 when videos are kept as uploaded)."
+    },
+    "enc_video_codec": {
+      "label": "Video codec",
+      "hint": "Copy keeps the video stream (remux only); the others re-encode it.",
+      "options": {
+        "copy": {
+          "label": "Copy (remux, no re-encode)",
+          "hint": "Change the container / strip streams without touching the picture."
+        },
+        "h264": {
+          "label": "H.264",
+          "hint": "Plays everywhere."
+        },
+        "h265": {
+          "label": "H.265 / HEVC",
+          "hint": "About half the size of H.264; Safari / Edge play it."
+        },
+        "vp9": {
+          "label": "VP9",
+          "hint": "Open codec, browsers play it."
+        },
+        "av1": {
+          "label": "AV1 (SVT-AV1)",
+          "hint": "Smallest files; fast AV1 encoder."
+        },
+        "av1_aom": {
+          "label": "AV1 (libaom)",
+          "hint": "Reference AV1 encoder: slow, very efficient."
+        }
+      }
+    },
+    "enc_video_hw": {
+      "label": "Hardware encoder",
+      "hint": "Encode on the GPU: much faster, somewhat larger files at the same quality.",
+      "long_hint": "Listed when this ffmpeg has the encoder; the device must also exist at run time. A failed hardware encode falls back to the software encoder.",
+      "options": {
+        "none": {
+          "label": "Off (software)"
+        },
+        "nvenc": {
+          "label": "NVIDIA NVENC"
+        },
+        "vaapi": {
+          "label": "VA-API (Intel / AMD, Linux)"
+        },
+        "qsv": {
+          "label": "Intel Quick Sync"
+        },
+        "videotoolbox": {
+          "label": "Apple VideoToolbox"
+        }
+      }
+    },
+    "enc_video_rc": {
+      "label": "Rate control",
+      "hint": "How the encoder spends bits.",
+      "options": {
+        "crf": {
+          "label": "Constant quality (CRF)",
+          "hint": "Same quality everywhere; size varies."
+        },
+        "cq": {
+          "label": "Constrained quality",
+          "hint": "CRF with a bitrate ceiling."
+        },
+        "bitrate": {
+          "label": "Target bitrate",
+          "hint": "Predictable size; quality varies."
+        }
+      }
+    },
+    "enc_video_crf": {
+      "label": "CRF",
+      "hint": "Lower = better. H.264 18 is about visually lossless; VP9 / AV1 use 25-35.",
+      "long_hint": "x264 / x265 use 0-51, VP9 / AV1 0-63 (clamped). Hardware encoders map it to their own quantiser."
+    },
+    "enc_video_bitrate": {
+      "label": "Bitrate (kbps)",
+      "hint": "Target (or, for constrained quality, maximum) video bitrate."
+    },
+    "enc_video_preset": {
+      "label": "Speed preset",
+      "hint": "Slower presets make smaller files at the same quality.",
+      "long_hint": "x264 / x265 names; mapped to VP9 / libaom cpu-used, the SVT-AV1 preset and NVENC p1-p7.",
+      "options": {
+        "ultrafast": {
+          "label": "ultrafast"
+        },
+        "superfast": {
+          "label": "superfast"
+        },
+        "veryfast": {
+          "label": "veryfast"
+        },
+        "faster": {
+          "label": "faster"
+        },
+        "fast": {
+          "label": "fast"
+        },
+        "medium": {
+          "label": "medium"
+        },
+        "slow": {
+          "label": "slow"
+        },
+        "slower": {
+          "label": "slower"
+        },
+        "veryslow": {
+          "label": "veryslow"
+        }
+      }
+    },
+    "enc_video_bits": {
+      "label": "Bit depth",
+      "hint": "10-bit avoids banding in gradients; 8-bit plays on more devices.",
+      "long_hint": "10-bit H.264 plays almost nowhere; 10-bit H.265 / VP9 / AV1 are widely supported.",
+      "options": {
+        "8": {
+          "label": "8-bit"
+        },
+        "10": {
+          "label": "10-bit"
+        }
+      }
+    },
+    "enc_video_max_height": {
+      "label": "Max resolution",
+      "hint": "Downscale larger videos (short side); smaller ones are never upscaled.",
+      "options": {
+        "0": {
+          "label": "Original"
+        },
+        "2160": {
+          "label": "2160p"
+        },
+        "1440": {
+          "label": "1440p"
+        },
+        "1080": {
+          "label": "1080p"
+        },
+        "720": {
+          "label": "720p"
+        },
+        "480": {
+          "label": "480p"
+        }
+      }
+    },
+    "enc_video_max_fps": {
+      "label": "Max frame rate",
+      "hint": "Drop frames above this rate; lower rates are kept.",
+      "options": {
+        "0": {
+          "label": "Original"
+        },
+        "120": {
+          "label": "120"
+        },
+        "60": {
+          "label": "60"
+        },
+        "50": {
+          "label": "50"
+        },
+        "30": {
+          "label": "30"
+        },
+        "25": {
+          "label": "25"
+        },
+        "24": {
+          "label": "24"
+        }
+      }
+    },
+    "enc_video_audio": {
+      "label": "Audio",
+      "hint": "The soundtrack: copied, re-encoded, or removed.",
+      "options": {
+        "auto": {
+          "label": "Automatic",
+          "hint": "Copy when remuxing, else the container's usual codec."
+        },
+        "copy": {
+          "label": "Copy"
+        },
+        "aac": {
+          "label": "AAC"
+        },
+        "opus": {
+          "label": "Opus"
+        },
+        "none": {
+          "label": "None (remove)"
+        }
+      }
+    },
+    "enc_video_audio_bitrate": {
+      "label": "Audio bitrate (kbps)",
+      "hint": "Bitrate of a re-encoded soundtrack."
+    },
+    "enc_video_faststart": {
+      "label": "Fast start",
+      "hint": "Move the MP4 index to the front so playback starts before the download ends."
+    },
+    "enc_video_subs": {
+      "label": "Keep subtitles",
+      "hint": "Carry subtitle tracks over (converted to the container's text format).",
+      "long_hint": "Picture-based subtitles (PGS / VobSub) cannot go into MP4 / WebM; the file is then stored without them."
+    },
+    "enc_video_chapters": {
+      "label": "Keep chapters",
+      "hint": "Carry chapter markers over."
+    },
+    "enc_video_metadata": {
+      "label": "Keep metadata",
+      "hint": "Carry title / date / location tags over. The XMP sidecar is always written."
+    },
+    "enc_video_demux": {
+      "label": "Store as separate streams",
+      "hint": "Split new videos in these libraries into their raw streams: the picture, one file per audio and subtitle track named by its language, chapters and attachments, beside an .m3u8 manifest. Manage tracks one by one from the viewer (Tracks).",
+      "long_hint": "The picture stays as Movie.avc (.hevc / .ivf / .obu / .m2v); tracks become Movie - english.aac, Movie - english.srt, ... A video is only split when the parts rebuild it exactly; otherwise it stays one file. Playing, downloading and publishing use a file rebuilt from the parts. Public movies / tv / music folders are never split. Needs mkvtoolnix.",
+      "notice": "Other players can't use split videos: Plex, Jellyfin, Kodi or a file manager find a picture without sound and loose track files. Only for folders this app serves; public library folders stay single files.",
+      "options": {
+        "music": {
+          "label": "Music",
+          "hint": "Music videos, lyric videos, concerts in music folders."
+        },
+        "tv": {
+          "label": "TV",
+          "hint": "Series and anime: dubs and subtitle tracks per language."
+        },
+        "movies": {
+          "label": "Movies",
+          "hint": "Movie folders (private ones)."
+        },
+        "other": {
+          "label": "Other folders",
+          "hint": "Everything outside a library section: family videos, phone clips."
+        }
+      }
+    },
+    "enc_audio_bitrate": {
+      "label": "Bitrate (kbps)",
+      "hint": "Bitrate for lossy audio targets."
+    },
+    "enc_flac_level": {
+      "label": "FLAC compression",
+      "hint": "0 fastest ... 12 smallest; always lossless."
+    },
+    "enc_audio_cover": {
+      "label": "Keep cover art",
+      "hint": "Carry embedded album art into FLAC / MP3."
+    },
+    "enc_raw_target": {
+      "label": "Develop to",
+      "hint": "The format a developed raw is stored in (raws themselves are never library files).",
+      "options": {
+        "image": {
+          "label": "Same as still images"
+        },
+        "_jxl": {
+          "label": "JPEG XL"
+        },
+        "_webp": {
+          "label": "WebP"
+        },
+        "_avif": {
+          "label": "AVIF"
+        },
+        "_png": {
+          "label": "PNG (16-bit)"
+        },
+        "_jpg": {
+          "label": "JPEG"
+        }
+      }
+    },
+    "keep_raws": {
+      "label": "Keep the original raw",
+      "hint": "Keep the raw file in the hidden raw store next to the developed image."
+    },
+    "enc_raw_wb": {
+      "label": "White balance",
+      "hint": "Use the camera's white balance or estimate one.",
+      "options": {
+        "camera": {
+          "label": "As shot (camera)"
+        },
+        "auto": {
+          "label": "Automatic"
+        }
+      }
+    },
+    "enc_raw_bright": {
+      "label": "Auto brightness",
+      "hint": "Let the developer stretch the histogram (off keeps the exposure as shot)."
+    },
+    "enc_raw_bits": {
+      "label": "Develop bit depth",
+      "hint": "16-bit keeps highlight / shadow detail for lossless targets.",
+      "options": {
+        "16": {
+          "label": "16-bit"
+        },
+        "8": {
+          "label": "8-bit"
+        }
+      }
+    },
+    "thumb_size": {
+      "label": "Thumbnail size (px)",
+      "hint": "Long side of gallery thumbnails, 128-1024.",
+      "warn": "Larger thumbnails use more disk and memory and load slower."
+    },
+    "thumb_quality": {
+      "label": "Thumbnail quality",
+      "hint": "JPEG / WebP quality of thumbnails, 30-100."
+    },
+    "thumb_format": {
+      "label": "Thumbnail format",
+      "hint": "WebP thumbnails are about a third smaller.",
+      "options": {
+        "jpeg": {
+          "label": "JPEG"
+        },
+        "webp": {
+          "label": "WebP"
+        }
+      }
+    }
+  },
+  "reason": {
+    "ffmpeg": "ffmpeg is not installed",
+    "ffprobe": "ffprobe is not installed",
+    "cjxl": "cjxl (libjxl tools) is not installed",
+    "ebook_convert": "calibre's ebook-convert is not installed",
+    "pil_webp": "Pillow was built without WebP",
+    "pil_avif": "Pillow was built without AVIF",
+    "pil_webp_anim": "Pillow cannot write animated WebP",
+    "pil_avif_anim": "Pillow cannot write animated AVIF",
+    "pil_png": "Pillow cannot write PNG",
+    "pil_jpeg": "Pillow cannot write JPEG",
+    "heif": "pillow-heif is not installed",
+    "rawpy": "rawpy is not installed: camera raws cannot be developed",
+    "thumb_webp": "OpenCV was built without WebP",
+    "mkvtoolnix": "mkvtoolnix (mkvmerge, mkvextract) is not installed: rerun ./install.sh (or apt install mkvtoolnix)",
+    "no_encoder": "ffmpeg has no {name} encoder",
+    "missing": "{cap} is not available"
+  },
+  "user_fields": {
+    "media_settings_view": {
+      "label": "Media settings view",
+      "help": "Settings -> Media: simple shows output formats and one quality slider per kind; expert shows every codec option.",
+      "options": {
+        "simple": "Simple",
+        "expert": "Expert"
+      }
+    }
+  },
+  "ui": {
+    "n_unavailable": "({n} unavailable)",
+    "remux_note": "Remux only: streams are copied, the picture is not re-encoded.",
+    "reencode": "Re-encode existing files...",
+    "reencode_tip": "Convert library files of this kind that are not in the output format yet (counts first, runs in the background).",
+    "keep_orig_tip": "Copy each original to media/.cim/reencoded before replacing it (saved with the pane).",
+    "keep_orig": "keep original {what}",
+    "kind": {
+      "videos": "videos",
+      "images": "images"
+    },
+    "split": "Split existing videos...",
+    "split_tip": "Store library videos as separate streams (picture, one file per audio / subtitle track) - only where the parts rebuild the file exactly. Public movies / tv / music folders stay single files.",
+    "join": "Put back together...",
+    "join_tip": "Rebuild every split video as one .mkv (before turning separate streams off).",
+    "regen": "Regenerate thumbnails now",
+    "regen_tip": "Rebuild every thumbnail at the saved settings in the background (otherwise they are rebuilt as they are viewed).",
+    "save_first": "Save the media settings first.",
+    "reencode_check_failed": "Re-encode check failed",
+    "already": "Every {kind} file is already {target}.",
+    "reencode_confirm": {
+      "convert": "{n} file(s) will be converted to {target}",
+      "check": ", {n} more in {target} will be checked and re-encoded if needed",
+      "rest": "; {skip} skipped. This runs in the background. Continue?"
+    },
+    "not_started": "Could not start",
+    "check_failed": "Check failed",
+    "streams": {
+      "none_to_split": "No video to split in the chosen libraries.",
+      "choose_libraries": "Choose the libraries under \"Store as separate streams\" first.",
+      "none_split": "No split video.",
+      "split_confirm": "{n} video(s) in the libraries chosen under \"Store as separate streams\" will be split where the parts rebuild them exactly; {skip} skipped.\n\nPlex, Jellyfin, Kodi and other players can't play split videos (a picture without sound, loose track files). Public library folders are never split.\n\nThis runs in the background. Continue?",
+      "join_confirm": "{n} split video(s) will be put back together as .mkv files. Continue?"
+    },
+    "job": {
+      "thumbs": "Thumbnails",
+      "demux": "Split into streams",
+      "mux": "Put back together",
+      "reencode": "Re-encode {kind}",
+      "running": "{what}: {done} / {total} ({converted} done, {skipped} skipped, {errors} errors)",
+      "finished": "{what} finished: {converted} done, {skipped} skipped, {errors} errors",
+      "cancelled": " (cancelled)"
+    },
+    "view": {
+      "simple_tip": "Output format and one quality slider per kind.",
+      "simple": "Simple",
+      "expert_tip": "Every codec, container and stream option.",
+      "expert": "Expert",
+      "applies": "Applies to new uploads; hover any field for what it does."
+    },
+    "copies": {
+      "button": "Make browser copies of every video",
+      "tip": "Videos browsers can't play (HEVC, ProRes, 10-bit, .mov / .mkv containers) get a playable copy in .cim/play; the originals are untouched.",
+      "note": "Unplayable videos get a browser copy when they are opened; this queues them all now.",
+      "queued": "{n} video(s) queued for a browser copy.",
+      "failed": "Could not queue the copies."
+    },
+    "group_unavailable": "Unavailable on this server.",
+    "load_failed": "Media settings could not be loaded.",
+    "save_error": "Media settings: {error}",
+    "tracks": {
+      "warning": "Other players can't use a split video: Plex, Jellyfin, Kodi or a file manager find a picture without sound and loose track files. This app plays it, and downloads and Publish rebuild one file.",
+      "missing": "missing",
+      "title": "Tracks",
+      "audio": "audio",
+      "subs": "subs",
+      "file_tip": "The file",
+      "language_tip": "Language code (BCP 47): en, fr, pt-BR, zh-Hant ... - the file is named after it",
+      "name_ph": "name",
+      "name_tip": "Track name (commentary, SDH, ...) - added to the file name",
+      "default_tip": "Played / shown first",
+      "default": "default",
+      "forced_tip": "Always shown (signs, foreign dialogue)",
+      "forced": "forced",
+      "offset_tip": "Start offset of this audio, in milliseconds",
+      "offset": "offset",
+      "up": "Move up",
+      "down": "Move down",
+      "remove": "Remove this track (its file is deleted on Save)",
+      "needs_mkvtoolnix": "Splitting needs mkvtoolnix (mkvmerge, mkvextract) on the server.",
+      "public_folder": "It is in a public movies / tv / music folder: Plex and Jellyfin need single files.",
+      "one_file": "This video is one file.",
+      "split": "Split into separate streams",
+      "split_note": "The picture stays as the video, each audio and subtitle track becomes its own file named by its language. It is only split when the parts rebuild the file exactly.",
+      "picture": "Picture:",
+      "chapters": "chapters",
+      "attachments": "{n} attachment(s)",
+      "title_label": "Title",
+      "col": {
+        "kind": "Kind",
+        "file": "File",
+        "language": "Language",
+        "name": "Name",
+        "flags": "Flags"
+      },
+      "no_tracks": "No audio or subtitle tracks.",
+      "undo": "Undo changes",
+      "join_tip": "Rebuild this video as one .mkv with every track in it",
+      "join": "Put back together",
+      "add_track": "Add a track",
+      "lang_ph": "language (en)",
+      "name_opt_ph": "name (optional)",
+      "add_note": "One audio or subtitle track per file; a .m4a / .mka / .mks is reduced to its raw stream. It is checked against the video before it is kept.",
+      "unavailable": "Tracks unavailable",
+      "delete_confirm": "Delete {n} track file(s)?",
+      "saved": "Tracks saved.",
+      "choose_file": "Choose a file first.",
+      "add_failed": "Add failed",
+      "added": "Track added.",
+      "split_confirm": "Split this video into separate streams?",
+      "splitting": "Splitting... (checking that the parts rebuild the file)",
+      "stays_one": "Stays one file: {error}",
+      "join_confirm": "Put this video back together as one .mkv? Its track files are removed.",
+      "joined": "Put back together: {rel}",
+      "open_first": "Open a video first.",
+      "button_tip": "Audio and subtitle tracks of this video (separate streams)"
+    }
   }
 }

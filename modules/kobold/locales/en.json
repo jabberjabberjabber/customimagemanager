@@ -5,5 +5,22 @@
   },
   "tabs": {
     "kobold": "Kobold"
+  },
+  "sections": {
+    "server": {
+      "actions": {
+        "start": {
+          "label": "▶ Start"
+        },
+        "stop": {
+          "label": "■ Stop"
+        },
+        "download": {
+          "label": "⬇ Download build",
+          "title": "Fetch the latest release build for this OS",
+          "lead": "No koboldcpp?"
+        }
+      }
+    }
   }
 }

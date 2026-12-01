@@ -63,7 +63,9 @@
     }
     return mount;
   }
+  let _lastFields = [];
   function buildSettingsFields(fields) {
+    _lastFields = fields;
     window._moduleFields = {};
     // Drop only the widgets a previous build made: a mount also holds whatever a
     // module rendered into it itself (the pipeline graph editor, the agent panel),
@@ -81,12 +83,38 @@
         mount.appendChild(el);
       }
     }
-    // a section a template keeps hidden until a module puts a field in it
-    document.querySelectorAll("[data-unhide-with-fields]").forEach(sec =>
-      sec.classList.toggle("hidden", !sec.querySelector("[data-settings-field]")));
+    unhideSections();
     if (window.renderModuleSettingsButtons) renderModuleSettingsButtons();
     if (window.applyFeatureVisibility) applyFeatureVisibility();
   }
+
+  /** @brief A section a template keeps hidden until a module puts a field in it. */
+  function unhideSections() {
+    document.querySelectorAll("[data-unhide-with-fields]").forEach(sec =>
+      sec.classList.toggle("hidden", !sec.querySelector("[data-settings-field]")));
+  }
+
+  /** @brief Put `pane`'s module fields into section mounts drawn after Settings opened (the
+   *  Media pane draws one per media kind when it is first shown). A field already in its
+   *  mount stays as it is; one that moves is drawn again in its new mount's style, with
+   *  any change not saved yet. */
+  window.remountSettingsFields = function (pane) {
+    for (const f of _lastFields) {
+      if ((f.pane || "general") !== pane) continue;
+      const mount = fieldMount(f);
+      if (!mount) continue;
+      const old = [...document.querySelectorAll("[data-settings-field]")]
+        .find(el => el.getAttribute("data-settings-field") === f.key);
+      if (old && old.parentElement === mount) continue;
+      const cur = Object.assign({}, f, f.key in _pendingFields ? { value: _pendingFields[f.key] } : {});
+      const el = fieldEl(cur, saveSetting, mount.hasAttribute("data-compact"));
+      el.setAttribute("data-settings-field", f.key);
+      if (old) old.remove();
+      mount.appendChild(el);
+    }
+    unhideSections();
+    if (window.applyFeatureVisibility) applyFeatureVisibility();
+  };
 
   /** @brief One settings widget. save(key, value) receives every change (module
    *  settings and User settings both buffer it for the modal's Save).
@@ -238,7 +266,7 @@
   window.persistModuleFields = async function () {
     if (!Object.keys(_pendingFields).length) return { ok: true };
     const res = await window.postSettings(_pendingFields);
-    if (!res.ok) return { ok: false, error: res.error || _t("settings.save_failed") };
+    if (!res.ok) return { ok: false, error: res.error || _t("errors.save_failed") };
     _pendingFields = {};
     return { ok: true };
   };
@@ -312,12 +340,22 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         sum.textContent = GROUP_LABELS[c.group] || (c.group.charAt(0).toUpperCase() + c.group.slice(1) + " models");
         const body = document.createElement("div");
         body.className = "space-y-3 p-2 pt-0";
+        // a pipeline of the group (the People scan) heads it; its models follow
+        const head = document.createElement("div");
+        head.className = "space-y-3";
+        const models = document.createElement("div");
+        models.className = "space-y-3";
+        body.appendChild(head);
+        body.appendChild(models);
         det.appendChild(sum);
         det.appendChild(body);
-        groups[c.group] = { det, body, n: 0 };
+        groups[c.group] = { det, body, head, models, n: 0, steps: [] };
       }
-      groups[c.group].n += 1;
-      return groups[c.group].body;
+      const g = groups[c.group];
+      if (c.kind === "pipeline") return g.head;
+      g.n += 1;
+      g.steps.push(c.label || c.id);
+      return g.models;
     };
     for (const c of caps) {
       const provs = c.providers || [];
@@ -325,10 +363,32 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       const p = provs.find((x) => x.id === c.selected) || provs[0];
       const v = c.variant || {};
       const row = document.createElement("div");
-      row.className = "border border-gray-700 rounded p-2";
+      const isPipe = c.kind === "pipeline";
+      row.className = isPipe ? "border-2 border-indigo-500/70 bg-indigo-950/30 rounded p-2"
+                             : "border border-gray-700 rounded p-2";
+      if (isPipe) row.setAttribute("data-model-pipeline", c.id);
       const head = document.createElement("div");
       head.className = "text-xs text-sky-300 font-bold mb-1";
       head.textContent = c.label || c.id; if (c.summary) head.title = c.summary;
+      if (isPipe) {
+        head.className = "flex items-center gap-2 text-xs font-bold mb-1 text-indigo-200";
+        head.textContent = "";
+        const badge = document.createElement("span");
+        badge.className = "px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] uppercase tracking-wide";
+        badge.textContent = _t("models.pipeline.badge");
+        const name = document.createElement("span");
+        name.textContent = c.label || c.id;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "ml-auto text-[11px] font-normal bg-indigo-700 hover:bg-indigo-600 text-white px-2 py-0.5 rounded";
+        edit.textContent = _t("models.pipeline.edit");
+        edit.title = _t("models.pipeline.edit_title");
+        edit.addEventListener("click", () => {
+          const tab = document.querySelector('[data-settings-tab="module_pipeline"]');
+          if (tab) tab.click();
+        });
+        head.append(badge, name, edit);
+      }
       row.appendChild(head);
       const grid = document.createElement("div");
       grid.className = "grid grid-cols-3 gap-x-4 gap-y-2";
@@ -337,6 +397,9 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
           background: v.background, classes: v.classes || [], bg: c.bg || null,
           conf: v.conf, ...patch })
         .then(buildModelPicker);
+      // a pipeline with a single implementation and no sizes: nothing to pick, no empty boxes
+      const bare = isPipe && provs.length < 2 && !(p.sizes || []).length && !(p.types || []).length;
+      if (bare) grid.classList.add("hidden");
       grid.appendChild(_cell(_t("models.family"), _select(
         provs.map((x) => ({ value: x.id, title: x.available ? "" : x.reason,
           label: (SPEED_BADGE[x.speed] ? SPEED_BADGE[x.speed] + " " : "") + x.label
@@ -373,6 +436,19 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     }
     for (const g of Object.values(groups)) {
       g.det.querySelector("summary").textContent += ` - ${g.n}`;
+      // a pipeline head says what it runs, and its models get a heading of their own
+      for (const pipe of g.head.querySelectorAll("[data-model-pipeline]")) {
+        const steps = document.createElement("p");
+        steps.className = "text-[11px] text-indigo-200/80 mb-1";
+        steps.textContent = _t("models.pipeline.runs", { steps: g.steps.join(" \u2192 ") });
+        pipe.firstChild.after(steps);
+      }
+      if (g.head.children.length && g.models.children.length) {
+        const h = document.createElement("div");
+        h.className = "text-[10px] uppercase tracking-wide text-gray-500 pt-1";
+        h.textContent = _t("models.pipeline.models_heading");
+        g.models.prepend(h);
+      }
       mount.appendChild(g.det);
     }
     if (window.applyFeatureVisibility) applyFeatureVisibility(mount);
@@ -389,7 +465,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       _checkingRetries = 0;
     }
   }
-  /** @brief "Run on every image" toggle + class whitelist for region-producing
+  /** @brief "Run on every image / song / ..." toggle + class whitelist for region-producing
    *  capabilities. Classes come from the selected provider (may load weights).
    */
   function backgroundBlock(c, p, v, pick) {
@@ -403,7 +479,9 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     cb.type = "checkbox"; cb.className = "accent-sky-500"; cb.checked = !!v.background;
     cb.addEventListener("change", () => pick({ background: cb.checked }));
     lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(" " + _t("models.run_background")));
+    // the switch names what the capability runs on: songs for audio embeddings
+    const media = ["audio", "video", "text"].includes(c.media) ? c.media : "image";
+    lbl.appendChild(document.createTextNode(" " + _t("models.run_background_" + media)));
     head.appendChild(lbl);
     const box = document.createElement("div");
     box.className = "hidden mt-1 max-h-32 overflow-y-auto grid grid-cols-4 gap-x-2 gap-y-0.5 " +

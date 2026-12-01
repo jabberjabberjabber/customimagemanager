@@ -35,6 +35,10 @@ MANIFEST = {
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("gallerydl.<key>" in locales/) in the request's language."""
+        return host.core.t("gallerydl." + key, None, **params)
+
     fetch = host.get_service("fetch")
     if fetch is None:
         host.logger.info("gallerydl: fetch service unavailable; not registering")
@@ -245,7 +249,7 @@ def register(host):
         d = request.get_json(force=True, silent=True) or {}
         url = (d.get("url") or "").strip()
         if not url:
-            return jsonify({"success": False, "error": "no url"})
+            return jsonify({"success": False, "error": tr("msg.no_url")})
         try:
             found = gdl.discover_fields(url, opts=_resolve_opts(url))   # {"site", "fields": [...]}
         except gdl.GdlError as e:
@@ -314,14 +318,14 @@ def register(host):
     def api_site():
         url = (request.get_json(force=True, silent=True) or {}).get("url", "").strip()
         if not url:
-            return jsonify({"success": False, "error": "url required"}), 400
+            return jsonify({"success": False, "error": tr("msg.url_required")}), 400
         try:
             site = gdl.site_of(url) or ""
         except Exception as e:
             return jsonify({"success": False, "error": str(e)}), 400
         if not site:
             return jsonify({"success": False,
-                            "error": "No gallery-dl extractor matches that URL."}), 400
+                            "error": tr("msg.no_gallery_dl_extractor_matches_that_url")}), 400
         _learn_fields(site, [])          # a URL for a new site registers it
         return jsonify({"success": True, **_site_public(site)})
 
@@ -330,7 +334,7 @@ def register(host):
         if request.method == "POST":     # {site} -> full record
             site = (request.get_json(force=True, silent=True) or {}).get("site", "").strip()
             if not site:
-                return jsonify({"success": False, "error": "site required"}), 400
+                return jsonify({"success": False, "error": tr("msg.site_required")}), 400
             return jsonify({"success": True, **_site_public(site)})
         return jsonify({"success": True, "sites": [
             {"site": s, "fields": len(_fields_rec(s)["fields"]),

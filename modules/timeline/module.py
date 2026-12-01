@@ -91,8 +91,7 @@ def register(host):
 
     def _semantic_refused():
         return jsonify({"success": False,
-                        "error": "The timeline can't show a ranked semantic search (sem:/~); use the "
-                                 "about: filter instead (about:red_car), or switch to the grid."}), 400
+                        "error": host.core.t("timeline.msg.no_semantic", None)}), 400
 
     def api_buckets():
         if _is_semantic(request.args.get("q")):

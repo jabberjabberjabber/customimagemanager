@@ -340,7 +340,7 @@ window.postSettings = async function (values) {
     if (!r.ok || data.success === false)
       return { ok: false, error: data.error || _t('settings.save_failed_status', { status: r.status }), data };
     return { ok: true, data };
-  } catch (e) { return { ok: false, error: _t('settings.save_failed') }; }
+  } catch (e) { return { ok: false, error: _t('errors.save_failed') }; }
 };
 window.registerSettingsPersist = function (fn, tab) {
   if (typeof fn !== 'function') return;
@@ -350,7 +350,7 @@ window.registerSettingsPersist = function (fn, tab) {
 
 async function saveAllSettings() {
   const btn = document.getElementById('settings_save_btn');
-  if (btn) { btn.disabled = true; btn.textContent = _t('settings.saving'); }
+  if (btn) { btn.disabled = true; btn.textContent = _t('common.saving'); }
   const steps = [];
   if (typeof persistBranding === 'function')      steps.push({ fn: persistBranding, tab: null });   // gates itself on the branding feature
   if (typeof persistTiersConfig === 'function')   steps.push({ fn: persistTiersConfig, tab: 'storage' });
@@ -359,10 +359,10 @@ async function saveAllSettings() {
   for (const step of steps) {
     if (step.tab && !settingsCanWrite(step.tab)) continue;
     let res;
-    try { res = await step.fn(); } catch (e) { res = { ok: false, error: _t('settings.save_failed') }; }
-    if (res && res.ok === false) { failed = res.error || _t('settings.save_failed'); break; }
+    try { res = await step.fn(); } catch (e) { res = { ok: false, error: _t('errors.save_failed') }; }
+    if (res && res.ok === false) { failed = res.error || _t('errors.save_failed'); break; }
   }
-  if (btn) { btn.disabled = false; btn.textContent = _t('settings.save'); }
+  if (btn) { btn.disabled = false; btn.textContent = _t('common.save'); }
   if (failed) {
     if (window.showToast) showToast(failed);
     return;   // leave the modal open (still frozen) so the user can fix it

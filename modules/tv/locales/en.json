@@ -2,5 +2,66 @@
   "module": {
     "name": "TV",
     "description": "TV library with posters, fanart, .nfo metadata and subtitles; TV tab."
+  },
+  "msg": {
+    "specials": "Specials",
+    "season": "Season {n}",
+    "unknown_season": "Unknown season",
+    "row_shows": "Shows",
+    "row_episodes": "Episodes",
+    "row_status": "Status",
+    "already_scanning": "Already scanning the tv folders.",
+    "scanning": "Scanning the tv folders..."
+  },
+  "ui": {
+    "load_shows_failed": "Could not load the shows",
+    "empty": "No shows. Put them in tv/Show (Year)/Season 01/Show - s01e01 - Title.mkv and press Reindex.",
+    "seasons": {
+      "one": "{n} season",
+      "other": "{n} seasons"
+    },
+    "eps": "{n} ep.",
+    "no_poster": "no poster",
+    "shows": "Shows",
+    "load_seasons_failed": "Could not load the seasons",
+    "episodes": {
+      "one": "{n} episode",
+      "other": "{n} episodes"
+    },
+    "specials": "Specials",
+    "unknown_season": "Unknown season",
+    "season": "Season {n}",
+    "load_episodes_failed": "Could not load the episodes",
+    "subtitles": "subtitles",
+    "forced": "forced",
+    "stat": "{shows} shows, {episodes} episodes",
+    "stat_scanning": " (scanning {done}/{total})",
+    "descending": "Descending",
+    "ascending": "Ascending",
+    "search_ph": "Search shows...",
+    "sort": "Sort",
+    "sort_title": "Title",
+    "sort_year": "Year",
+    "sort_added": "Recently added",
+    "sort_path": "Path"
+  },
+  "buttons": {
+    "reindex": {
+      "label": "Reindex",
+      "title": "Walk the tv folders again (file names, .nfo, posters, subtitles)",
+      "busy": "Scanning..."
+    }
+  },
+  "left_tabs": {
+    "tv": "TV"
+  },
+  "tile_badges": {
+    "show": {
+      "text": "{value}",
+      "title": "An episode of the TV section"
+    }
+  },
+  "library_sections": {
+    "tv": "TV"
   }
 }

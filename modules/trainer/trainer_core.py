@@ -51,6 +51,12 @@ def _bind(host):
     })
 
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("trainer.<key>" in locales/) in the request's
+    language."""
+    return HOST.core.t("trainer." + key, None, **params)
+
+
 def _is_still(abs_path):
     """! @brief A member a detector trains / validates on: a still image in any stored
     format (.jxl, or .webp / .png / .jpg when Settings > Media keeps or converts to
@@ -258,7 +264,7 @@ def trainer_runs():
     """! @brief GET ?set= -> this set's runs (progression), newest last."""
     set_name = (request.args.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     runs = _list_runs(set_name)
     for r in runs:
         r.pop("dir", None)
@@ -390,7 +396,7 @@ def trainer_sets():
 def trainer_set_members():
     name = (request.args.get("set", "") or "").strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     classes = request.args.getlist("class") or None
     meta = ts.get_meta(_db(), name)
     files = _member_entries(name, want_classes=classes)
@@ -401,7 +407,7 @@ def trainer_set_members():
 def trainer_set_delete():
     name = (request.args.get("set", "") or (request.json or {}).get("set", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.delete_set(_db(), name)
     _remove_set_workdir(name)      # drop the isolated copies too
     return jsonify({"success": True})
@@ -411,7 +417,7 @@ def trainer_gallery_safe():
     d = request.json or {}
     name = (d.get("set") or "").strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.set_meta(_db(), name, gallery_safe=bool(d.get("gallery_safe")))
     return jsonify({"success": True, "gallery_safe": bool(d.get("gallery_safe"))})
 
@@ -425,9 +431,9 @@ def trainer_preset_save():
     name = (d.get("name") or "").strip()
     settings = d.get("settings")
     if not name:
-        return jsonify({"success": False, "error": "preset name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.preset_required")}), 400
     if not isinstance(settings, dict):
-        return jsonify({"success": False, "error": "settings must be an object"}), 400
+        return jsonify({"success": False, "error": tr("msg.settings_object")}), 400
     try:
         ts.save_preset(_db(), name, settings)
     except ValueError as e:
@@ -438,7 +444,7 @@ def trainer_preset_save():
 def trainer_preset_delete():
     name = (request.args.get("name", "") or (request.json or {}).get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "preset name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.preset_required")}), 400
     ts.delete_preset(_db(), name)
     return jsonify({"success": True})
 
@@ -448,7 +454,7 @@ def trainer_checked():
     name = (d.get("set") or "").strip()
     src = (d.get("rel_path") or "").strip()   # may be work_path or src; match either
     if not name or not src:
-        return jsonify({"success": False, "error": "set + rel_path required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_rel_required")}), 400
     # rel_path from the grid is the work copy; map it back to the member's source
     matched = None
     for rec in ts.member_records(_db(), name):
@@ -477,11 +483,11 @@ def trainer_select():
     d = request.json or {}
     strategy = d.get("strategy", "random")
     if strategy not in ts.STRATEGIES:
-        return jsonify({"success": False, "error": f"unknown strategy {strategy!r}"}), 400
+        return jsonify({"success": False, "error": tr("msg.unknown_strategy", name=repr(strategy))}), 400
     try:
         n = max(0, int(d.get("n") or 0))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "n must be an integer"}), 400
+        return jsonify({"success": False, "error": tr("msg.n_integer")}), 400
     folder = (d.get("folder") or "").strip().strip("/")
     if d.get("all") or (folder and n <= 0):
         n = 10 ** 9
@@ -491,7 +497,7 @@ def trainer_select():
     gallery_safe = bool(d.get("gallery_safe", False))
     name = (d.get("name") or "").strip()
     if name and ts.set_exists(_db(), name):
-        return jsonify({"success": False, "error": f"a set named {name!r} already exists"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_exists", name=repr(name))}), 400
     if not name and folder:                  # importing a folder: name the set after it
         base = folder.rsplit("/", 1)[-1]
         name, i = base, 2
@@ -503,9 +509,9 @@ def trainer_select():
                           iter_emb=(HOST.get_service("embedding") or {}).get("iter_embeddings_ordered"),
                           folder=folder or None)
         if not picks:
-            return jsonify({"success": False, "error": "no images matched" +
-                            (f" in {folder}" if folder else "") +
-                            (" (all are already in a set?)" if exclude_all_sets else "")}), 400
+            return jsonify({"success": False, "error": tr("msg.no_match") +
+                            (tr("msg.no_match_in", folder=folder) if folder else "") +
+                            (tr("msg.no_match_in_sets") if exclude_all_sets else "")}), 400
         ts.create_set(_db(), name)
         ts.set_meta(_db(), name, gallery_safe=gallery_safe)
         # Copy each pick into the isolated folder; store rel->work mapping.
@@ -534,13 +540,13 @@ def trainer_rename():
     old = (d.get("set") or "").strip()
     new = (d.get("name") or "").strip()
     if not old or not new:
-        return jsonify({"success": False, "error": "set + name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_name_required")}), 400
     if old == new:
         return jsonify({"success": True, "set": new})
     if not ts.set_exists(_db(), old):
-        return jsonify({"success": False, "error": f"unknown set {old!r}"}), 404
+        return jsonify({"success": False, "error": tr("msg.unknown_set", name=repr(old))}), 404
     if _JOBS_BY_SET.get(old):
-        return jsonify({"success": False, "error": "auto-label is running on this set"}), 409
+        return jsonify({"success": False, "error": tr("msg.al_running")}), 409
     try:
         ts.rename_set(_db(), old, new)
     except ValueError as e:
@@ -681,12 +687,12 @@ def trainer_autolabel_start():
     set_name = (d.get("set") or "").strip()
     prompt = (d.get("prompt") or "").strip()
     if not set_name or not prompt:
-        return jsonify({"success": False, "error": "set + prompt required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_prompt_required")}), 400
     llm = HOST.get_service("llm")
     if not llm:
-        return jsonify({"success": False, "error": "Vision LLM module is not enabled"}), 400
+        return jsonify({"success": False, "error": tr("msg.no_vlm")}), 400
     if not (state.get("oai_endpoint") or "").strip() or not (state.get("oai_model") or "").strip():
-        return jsonify({"success": False, "error": "set the OpenAI-compatible endpoint + chat model in settings"}), 400
+        return jsonify({"success": False, "error": tr("msg.no_endpoint")}), 400
     label = (d.get("label") or "").strip() or _label_from_prompt(prompt)
     mode = d.get("mode") if d.get("mode") in ("skip", "replace", "add") else "skip"
     paths = ts.work_paths(_db(), set_name)
@@ -695,10 +701,10 @@ def trainer_autolabel_start():
         want = {p for p in only if isinstance(p, str)}
         paths = [p for p in paths if p in want]
     if not paths:
-        return jsonify({"success": False, "error": "no images in this set"}), 400
+        return jsonify({"success": False, "error": tr("msg.no_images")}), 400
     with _JOBS_LOCK:
         if _JOBS_BY_SET.get(set_name):
-            return jsonify({"success": False, "error": "auto-label already running on this set",
+            return jsonify({"success": False, "error": tr("msg.al_already"),
                             "job": _JOBS_BY_SET[set_name]}), 409
         job_id = f"al{int(time.time() * 1000)}"
         _JOBS[job_id] = {"id": job_id, "set": set_name, "prompt": prompt, "label": label,
@@ -744,7 +750,7 @@ def trainer_label_summary():
     so the auto-label panel shows what each prompt has produced."""
     set_name = (request.args.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     agg = {}
     for wp in ts.work_paths(_db(), set_name):
         fp = get_safe_path(MEDIA_DIR, wp)
@@ -774,11 +780,11 @@ def trainer_label_edit():
     action = d.get("action")
     to = (d.get("to") or "").strip()
     if not set_name or not label or action not in ("rename", "confirm", "delete"):
-        return jsonify({"success": False, "error": "set, label and a valid action required"}), 400
+        return jsonify({"success": False, "error": tr("msg.label_edit_required")}), 400
     if action == "rename" and not to:
-        return jsonify({"success": False, "error": "new name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.new_name_required")}), 400
     if _JOBS_BY_SET.get(set_name):
-        return jsonify({"success": False, "error": "auto-label is running on this set"}), 409
+        return jsonify({"success": False, "error": tr("msg.al_running")}), 409
     changed = 0
     for wp in ts.work_paths(_db(), set_name):
         fp = get_safe_path(MEDIA_DIR, wp)
@@ -818,7 +824,7 @@ def trainer_keep():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     paths = [p for p in (d.get("paths") or []) if isinstance(p, str)]
     total = ts.keep(_db(), set_name, paths)
     return jsonify({"success": True, "added": len(paths), "count": total})
@@ -829,7 +835,7 @@ def trainer_clear():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.clear(_db(), set_name)
     return jsonify({"success": True})
 
@@ -839,7 +845,7 @@ def trainer_remove():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     paths = [p for p in (d.get("paths") or []) if isinstance(p, str)]
     ts.remove(_db(), set_name, paths)
     return jsonify({"success": True, "removed": len(paths)})
@@ -884,7 +890,7 @@ def trainer_boxes():
     fn = (d.get("filename") or "").strip()
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."}), 404
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)}), 404
 
     if action == "read":
         regions = (read_metadata(fp) or {}).get("regions", []) or []
@@ -909,10 +915,10 @@ def trainer_boxes():
             clean.append(row)
         ok = update_file(fp, set={"regions": clean}, meta=meta).get("success")
         if not ok:
-            return jsonify({"success": False, "error": "write failed"}), 500
+            return jsonify({"success": False, "error": tr("msg.write_failed")}), 500
         return jsonify({"success": True, "count": len(clean)})
 
-    return jsonify({"success": False, "error": f"unknown action {action!r}"}), 400
+    return jsonify({"success": False, "error": tr("msg.unknown_action", name=repr(action))}), 400
 
 
 def trainer_validate():
@@ -923,18 +929,18 @@ def trainer_validate():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
 
     runs = _list_runs(set_name)
     want_run = (d.get("run") or "").strip()
     run = next((r for r in runs if r["run"] == want_run), None) if want_run else None
     if want_run and not run:
-        return jsonify({"success": False, "error": f"unknown run {want_run!r}"}), 400
+        return jsonify({"success": False, "error": tr("msg.unknown_run", name=repr(want_run))}), 400
     weights = run["weights"] if run else (ts.get_meta(_db(), set_name).get("weights")
                                           or state.get("trainer_last_weights"))
     if not weights or not os.path.exists(weights):
         return jsonify({"success": False,
-                        "error": "No trained model for this set yet - train first."}), 400
+                        "error": tr("msg.no_model")}), 400
     if not run:
         run = next((r for r in runs if os.path.abspath(r["weights"]) == os.path.abspath(weights)), None)
     run_name = run["run"] if run else os.path.basename(os.path.dirname(os.path.dirname(weights)))
@@ -1073,7 +1079,7 @@ def trainer_apply_prediction():
     fn = (d.get("filename") or "").strip()
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": HOST.core.t("errors.not_found", None)}), 404
     accepted = d.get("regions") or []
     scope = d.get("classes")
     if isinstance(scope, list) and scope:
@@ -1114,7 +1120,7 @@ def train():
     d          = request.json or {}
     set_name   = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     cfg        = dict(d.get("cfg") or {})
     # Training backend: "yolo" (default, unchanged) or "mayaku" (COCO-format).
     # Adds bonus Mayaku support without touching the YOLO path.
@@ -1195,8 +1201,7 @@ def train():
 
     if not labelled:
         HOST.set_status("No matching labelled images in this set!")
-        msg = ("No boxes of the selected class(es) in this set."
-               if want_set else "No labelled still images in this set. Draw boxes first.")
+        msg = (tr("msg.no_class_boxes") if want_set else tr("msg.no_labelled"))
         return jsonify({"success": False, "error": msg}), 400
 
     # Local, contiguous class indexing for THIS dataset only - independent of the

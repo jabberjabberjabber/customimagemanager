@@ -2,5 +2,19 @@
   "module": {
     "name": "Video duplicates (HEURDUV)",
     "description": "Learned duplicate scorer for videos (> 30 frames): trims, re-encodes, fps changes, rescales. Needs torch."
+  },
+  "capabilities": {
+    "dedup_video": {
+      "label": "Video duplicate scorer",
+      "summary": "Fraction of two videos' timelines that is the same content (0..1)."
+    }
+  },
+  "models": {
+    "dedup_video": {
+      "heurduv": {
+        "label": "HEURDUV",
+        "note": "Sequence CNN over 1 fps frames + DTW. nano/small for a Pi, medium for most. Sizes download from huggingface.co/yggdrasil75/HEURDUV on first use; until one exists the legacy clip model / naive video score answer."
+      }
+    }
   }
 }

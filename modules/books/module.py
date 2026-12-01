@@ -18,6 +18,9 @@ aliased as `book_index` via modules/__init__.py for upload.py / media_types.py
 / comic_pages.py compatibility.
 """
 
+import logging
+import threading
+
 from . import book_routes
 from . import book_index as bi
 import common
@@ -118,10 +121,22 @@ def register(host):
         "generate_covers": lambda: str(host.config.get("books_generate_covers", True)).strip().lower()
                            not in ("0", "false", "no", "off", ""),
     })
-    host.add_config_key("books_generate_covers", default=True,
+    def _covers_turned_on(new, old):
+        """! @brief Turned on: books already on the shelf without a cover get one now."""
+        if new and not old:
+            threading.Thread(target=_backfill_safe, name="book-covers", daemon=True).start()
+
+    def _backfill_safe():
+        try:
+            n = book_routes.backfill_all()
+            if n:
+                logging.getLogger("books").info(f"books: gave {n} existing book(s) a cover")
+        except Exception as e:
+            logging.getLogger("books").warning(f"books: cover backfill: {e}")
+    host.add_config_key("books_generate_covers", default=True, on_change=_covers_turned_on,
                         validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
     host.add_settings_field(key="books_generate_covers", label="Make covers for books without one",
-                            kind="toggle", pane="media", section="books",
+                            kind="toggle", pane="media", section="book",
                             help="Title and author on a plain cover, written into the book's own "
                                  "cover slot (EPUB, FB2, DOCX). PDFs and comics use their first page.")
 

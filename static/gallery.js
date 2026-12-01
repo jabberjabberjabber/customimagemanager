@@ -938,7 +938,7 @@ async function moveCurrentFolder(){
   const dest=to.trim().replace(/^\/+|\/+$/g,'');
   if(!dest || dest===from) return;
   const r=await fetch('/api/move_folder',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({folder:from,new_folder:dest})}).then(r=>r.json()).catch(()=>({success:false,error:_t('login.network_error')}));
+    body:JSON.stringify({folder:from,new_folder:dest})}).then(r=>r.json()).catch(()=>({success:false,error:_t('errors.network_error')}));
   if(!r.success){ alert(_t('gallery.move_failed_reason',{error:r.error||''})); return; }
   const skipped=r.skipped||[];
   if(skipped.length) alert(_tn('gallery.moved_some',r.moved,{skipped:skipped.length,folder:from})+'\n'
@@ -1062,7 +1062,7 @@ async function bulkDelete(){
     selectedFiles.clear();
     loadGallery();
   } else {
-    alert(_t('gallery.delete_failed'));
+    alert(_t('errors.delete_failed'));
   }
 }
 

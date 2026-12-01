@@ -6,5 +6,335 @@
   "tabs": {
     "permissions": "Permissions & audit",
     "sharing": "Account & sharing"
+  },
+  "fields": {
+    "upload_default_server": {
+      "label": "Uploads default to",
+      "help": "For accounts that leave \"Uploads default to\" on Server default. Upload-only and view-only accounts get Private instead of a personal folder.",
+      "options": {
+        "public": "Public (shared library; folder permissions apply)",
+        "private": "Private (only the uploader until shared)",
+        "personal": "The uploader's personal folder (users/<name>/)"
+      }
+    }
+  },
+  "user_fields": {
+    "upload_default": {
+      "label": "Uploads default to",
+      "help": "Where your uploads land and who sees them; the upload box can still pick per upload. Personal folders are not offered to upload-only and view-only accounts.",
+      "options": {
+        "": "Server default (Settings -> General)",
+        "public": "Public (shared library; folder permissions apply)",
+        "private": "Private (only me until I share it)",
+        "personal": "My personal folder (users/<me>/)"
+      }
+    }
+  },
+  "ui": {
+    "scope": {
+      "public": "Public",
+      "private": "Private",
+      "personal": "Personal folder",
+      "title": "Public: the shared library (the folder's permissions apply). Private: only you until you share it (Owner tab). Personal folder: your users/<you>/ tree."
+    },
+    "badge": {
+      "public": "public",
+      "private": "private",
+      "view_only": "view only",
+      "shared_with": {
+        "one": "shared with {n}",
+        "other": "shared with {n}"
+      }
+    },
+    "level": {
+      "can_view": "can view",
+      "can_edit": "can edit",
+      "view": "view"
+    },
+    "share_album": "Share album",
+    "share_title": "Share \"{name}\"",
+    "share_public": "Public - everyone on this server can view it",
+    "share_people": "Share with specific people:",
+    "no_accounts": "No other accounts yet.",
+    "share_failed": "Could not share album.",
+    "share_network": "Network error sharing album.",
+    "picture_failed": "Could not update the picture.",
+    "profile": "Profile",
+    "upload_picture": "Upload picture",
+    "picture_hint": "PNG, JPEG, WebP or HEIC; cropped to a square.",
+    "password": "Password",
+    "pw_current": "Current password",
+    "pw_new": "New password",
+    "pw_confirm": "Confirm new password",
+    "pw_change": "Change password",
+    "pw_ldap": "Your password is managed by your directory (LDAP) account and cannot be changed here.",
+    "uploading": "Uploading...",
+    "picture_updated": "Picture updated.",
+    "picture_removed": "Picture removed.",
+    "pw_enter": "Enter a new password.",
+    "pw_mismatch": "The new passwords do not match.",
+    "pw_failed": "Could not change the password ({status}).",
+    "pw_changed": "Password changed. Your other sessions have been signed out.",
+    "pw_changed_toast": "Password changed; other sessions were signed out.",
+    "pw_network": "Network error changing the password.",
+    "sign_in": "Sign in with an account to get a personal library. Without accounts everything is public.",
+    "sharing": "Sharing",
+    "sharing_intro": "Your personal uploads live in {folder}. Share that whole library with another account (view, or edit) - a partner, as in Immich. Public uploads are visible to everyone.",
+    "no_accounts_server": "No other accounts on this server yet.",
+    "sharing_failed": "Could not update sharing.",
+    "sharing_network": "Network error updating sharing.",
+    "shared_with_me_item": "{name} ({level})",
+    "shared_with_me": "Shared with you: {list}",
+    "reset_pw": "password",
+    "reset_pw_title": "Set a new password (signs the user out everywhere)",
+    "reset_pw_prompt": "New password for {name}:",
+    "reset_pw_failed": "Could not set the password.",
+    "reset_pw_done": "Password set for {name}.",
+    "reset_pw_done_plain": "Password set.",
+    "reset_pw_network": "Network error setting the password.",
+    "acl": {
+      "open_file": "Open a file to see its owner and permissions.",
+      "preset": {
+        "full": "Full control",
+        "modify": "Modify",
+        "read_write": "Read & write",
+        "read": "Read",
+        "write": "Write only (drop box)"
+      },
+      "applies": {
+        "this_subfolders_files": "This folder, subfolders and files",
+        "this_only": "This folder only",
+        "this_subfolders": "This folder and subfolders",
+        "this_files": "This folder and files",
+        "subfolders_files": "Subfolders and files only",
+        "subfolders": "Subfolders only",
+        "files": "Files only"
+      },
+      "type": {
+        "allow": "Allow",
+        "deny": "Deny",
+        "audit": "Audit"
+      },
+      "group_label": "Group: {name}",
+      "nothing": "nothing",
+      "not_available": "Not available.",
+      "this_file": "This file",
+      "folder_option": "Folder: {path}",
+      "library_root": "(library root)",
+      "root": "root",
+      "uploaded_it": "uploaded it",
+      "owns_folder": "owns the folder",
+      "nobody_owner": "nobody (shared library)",
+      "owner": "Owner",
+      "take_ownership": "Take ownership",
+      "change_owner": "Change owner...",
+      "your_access": "Your access: {access}",
+      "permissions": "Permissions",
+      "unsaved": "unsaved",
+      "inherit": "Inherit permissions from the parent folder",
+      "revert": "Revert",
+      "read_only": "Read-only: you may not change these permissions.",
+      "inherited": "Inherited",
+      "inherited_off": "(off: nothing above applies)",
+      "public_link": "Public link",
+      "public_link_yes": "Anyone with a public link may view this file.",
+      "public_link_no": "Public links can not show this file (no entry lets Everyone (public link) read it).",
+      "create_link": "Create public link",
+      "on_disk": "On disk",
+      "checking": "checking...",
+      "effective": "Effective access",
+      "check_account": "Check an account...",
+      "everyone_public": "Everyone (public link)",
+      "audit_log": "Audit log",
+      "show": "Show",
+      "discard_confirm": "Discard unsaved permission changes?",
+      "add_entry_for": "Add an entry for...",
+      "groups": "Groups",
+      "users": "Users",
+      "no_entries_protected": "No entries of its own - nobody but the owner and admins can open it.",
+      "no_entries_inherited": "No entries of its own - it uses the inherited ones.",
+      "remove_entry": "Remove entry",
+      "custom": "Custom...",
+      "children_only": "children only",
+      "children_only_title": "Only files and folders directly inside, not deeper",
+      "success": "success",
+      "failure": "failure",
+      "less": "less",
+      "advanced": "advanced",
+      "none": "None.",
+      "from": "from {source}",
+      "library_defaults": "library defaults",
+      "not_enforced": "not enforced on disk ({reason})",
+      "off_lc": "off",
+      "off": "Off",
+      "could_not_read": "could not read: {error}",
+      "matches": "matches ({backend})",
+      "differs": "differs from the app",
+      "disk_prefix": "Disk: ",
+      "disk_not_inheriting": "not inheriting; ",
+      "no_own_entries": "no entries of its own",
+      "unmapped": "Host accounts the app does not know: {list}",
+      "app_only": "Only enforced in the app (no directory account / group DN): {list}",
+      "disk_push": "Write to disk",
+      "disk_push_title": "Write the permissions above to the file system",
+      "disk_import": "Read from disk",
+      "disk_import_title": "Replace the permissions above with what the file system says",
+      "disk_push_failed": "Could not write to disk.",
+      "written_warnings": "Written, with warnings:\n{list}",
+      "disk_import_confirm": "Discard unsaved changes and read the permissions from disk?",
+      "disk_import_failed": "Could not read from disk.",
+      "stop_inherit_confirm": "Stop inheriting permissions from the parent folder.\n\nOK: copy the inherited entries here as its own (you can then edit them).\nCancel: start with no entries (only the owner and admins keep access).",
+      "save_failed": "Could not save the permissions.",
+      "saved_perms": "Permissions saved.",
+      "owner_failed": "Could not change the owner.",
+      "give_prompt": "Give ownership to (username):\n{names}",
+      "no_such_account": "No such account.",
+      "link_failed": "Could not create a link.",
+      "check_failed": "Could not check.",
+      "full_admin": "Full control (admin)",
+      "nothing_logged_yet": "Nothing logged yet.",
+      "nothing_logged": "Nothing logged.",
+      "admin_intro": "Folder and file permissions are edited in the Owner tab of the right-hand pane. Who sees that tab is the feature {feature} (Settings -&gt; Users -&gt; features: block it for basic accounts, read lets them look, write lets them change). Upload-only and view-only roles are blocked by default.",
+      "enforce_heading": "Enforce on disk (NTFS / NFSv4 ACLs)",
+      "f_user": "user",
+      "f_action": "action (acl.*, upload...)",
+      "f_q": "path or text",
+      "refused_only": "refused only",
+      "search": "Search",
+      "keep_for": "Keep the audit log for",
+      "days_forever": "days (0 = forever)",
+      "items_own": "Items with permissions of their own:",
+      "not_inheriting": "not inheriting",
+      "no_entries": "no entries",
+      "no_objects": "No folder or file has permissions of its own yet: the library uses the defaults.",
+      "entries": {
+        "one": "{n} entries",
+        "other": "{n} entries"
+      },
+      "newer": "Newer",
+      "older": "Older",
+      "save_failed_short": "Could not save.",
+      "fs_intro": "Writes the permissions to the files themselves, so nobody opening the media folder on the host or a share gets around them. Only with LDAP enabled: directory accounts and groups (with an LDAP DN) are what both sides know. The server's own account, SYSTEM / Administrators and the LDAP admin group always keep full control.",
+      "status": "Status:",
+      "fs_on": "on ({backend}, domain {domain})",
+      "enforce": "Enforce",
+      "when_ldap": "When LDAP is enabled",
+      "backend": "Backend",
+      "backend_auto": "Automatic (Windows: NTFS, else NFSv4)",
+      "backend_windows": "Windows NTFS (pywin32)",
+      "backend_nfs4": "NFSv4 (nfs4-acl-tools)",
+      "domain": "Domain",
+      "domain_ph": "from the LDAP base DN / idmapd.conf",
+      "everyone_disk": "\"Everyone signed in\" on disk",
+      "everyone_ph": "Authenticated Users / EVERYONE@ (e.g. CORP\\Domain Users)",
+      "server_account": "Server account",
+      "server_account_ph": "the account the app runs as",
+      "import_on_sync": "Read from disk on \"Sync with disk\"",
+      "fs_push": "Write everything to disk",
+      "fs_import": "Read folders from disk",
+      "and_files": "and files",
+      "job_last": "Last {kind}: ",
+      "job_running": "running, ",
+      "job_objects": {
+        "one": "{n} objects",
+        "other": "{n} objects"
+      },
+      "job_changed": ", {n} changed",
+      "job_errors": ", {n} errors",
+      "job_warnings": ", {n} warnings",
+      "fs_push_confirm": "Write the permissions of the whole library to disk? This replaces the ACLs of the media folder, users/ folders and every item with permissions of its own.",
+      "host_label": "Host: {ident}",
+      "special": {
+        "owner": "Owner (creator owner)",
+        "authenticated": "Everyone (signed in)",
+        "anonymous": "Everyone (public link)",
+        "everyone": "Everyone (signed in or public link)"
+      },
+      "rights": {
+        "read_data": {
+          "file": "Read file",
+          "dir": "List folder"
+        },
+        "write_data": {
+          "file": "Write file (new versions)",
+          "dir": "Add files"
+        },
+        "append_data": {
+          "file": "Append data",
+          "dir": "Create subfolders"
+        },
+        "read_named_attrs": {
+          "file": "Read tags & metadata",
+          "dir": "Read tags & metadata"
+        },
+        "write_named_attrs": {
+          "file": "Edit tags & metadata",
+          "dir": "Edit tags & metadata"
+        },
+        "execute": {
+          "file": "Execute",
+          "dir": "Traverse folder"
+        },
+        "delete_child": {
+          "file": "-",
+          "dir": "Delete subfolders and files"
+        },
+        "read_attributes": {
+          "file": "Read attributes",
+          "dir": "Read attributes"
+        },
+        "write_attributes": {
+          "file": "Write attributes",
+          "dir": "Write attributes"
+        },
+        "delete": {
+          "file": "Delete",
+          "dir": "Delete"
+        },
+        "read_acl": {
+          "file": "Read permissions",
+          "dir": "Read permissions"
+        },
+        "write_acl": {
+          "file": "Change permissions",
+          "dir": "Change permissions"
+        },
+        "write_owner": {
+          "file": "Take ownership",
+          "dir": "Take ownership"
+        },
+        "synchronize": {
+          "file": "Synchronize",
+          "dir": "Synchronize"
+        }
+      }
+    }
+  },
+  "msg": {
+    "path_outside": "path must be inside the library",
+    "no_such_path": "no such file or folder",
+    "no_read_acl": "You may not see the permissions of this item.",
+    "no_write_acl": "You may not change the permissions of this item.",
+    "entries_list": "entries must be a list of at most {n}",
+    "user_id_required": "user_id required",
+    "no_such_user": "no such user",
+    "owner_denied": "Only the owner, an account with take-ownership, or an admin can change the owner.",
+    "admin_only": "admin only",
+    "no_audit": "You may not see the audit log of this item.",
+    "unix_time": "{field} must be a unix time",
+    "limit_offset": "limit / offset must be numbers",
+    "host_acl_off": "Host ACLs are off: {reason}",
+    "sign_in_required": "a signed-in account is required",
+    "user_id_int": "user_id must be an integer",
+    "picture_admin_only": "only an admin can change another user's picture",
+    "user_not_found": "user not found",
+    "file_field_required": "multipart field 'file' required",
+    "level_values": "level must be read, write or null",
+    "album_not_found": "Album not found.",
+    "album_owner_only": "Only the album owner can share it.",
+    "visibility_values": "visibility must be public or private"
+  },
+  "controls_tabs": {
+    "owner": "Owner"
   }
 }

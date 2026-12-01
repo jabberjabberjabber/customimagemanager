@@ -78,6 +78,10 @@ def register(host):
     """! @brief Wire the memories module: feature, settings, routes, assets."""
     files_where = host.core.files_where
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("memories.<key>" in locales/) in the request's language."""
+        return host.core.t("memories." + key, None, **params)
+
     host.register_feature(FEATURE, "Memories (on this day)", section="library",
                           section_label="Library maintenance", default="read")
 
@@ -121,11 +125,11 @@ def register(host):
         raw = (request.args.get("date") or "").strip()
         if raw:
             if not _DATE_RE.match(raw):
-                return jsonify({"success": False, "error": "date must be YYYY-MM-DD"}), 400
+                return jsonify({"success": False, "error": tr("msg.bad_date_format")}), 400
             try:
                 anchor = date.fromisoformat(raw)
             except ValueError:
-                return jsonify({"success": False, "error": "date must be a real date"}), 400
+                return jsonify({"success": False, "error": tr("msg.bad_date")}), 400
         else:
             anchor = date.today()
         window = _clamp_int(request.args.get("window"), 0, MAX_WINDOW, cfg["window"])
@@ -165,7 +169,7 @@ def register(host):
             except ValueError:           # Feb 29 in a non-leap year
                 when = (anchor - timedelta(days=1)).replace(year=yr).isoformat()
             out.append({"years_ago": n, "year": yr, "date": when, "count": g["count"],
-                        "title": "1 year ago" if n == 1 else f"{n} years ago",
+                        "title": tr("msg.years_ago.one" if n == 1 else "msg.years_ago.other", n=n),
                         "files": g["files"]})
         return jsonify({"success": True, "date": anchor.isoformat(), "window": window,
                         "min_files": min_files, "show_on_start": cfg["show_on_start"],

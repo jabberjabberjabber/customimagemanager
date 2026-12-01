@@ -857,7 +857,7 @@ def sweep_progress(db):
 def register_sweep(host, batch):
     """! @brief The People pipeline capability (its background switch) and its sweep."""
     host.declare_capability(
-        CAP, label="People pipeline", background=True, group="people",
+        CAP, label="People pipeline", background=True, group="people", kind="pipeline",
         summary="The People scan as one pass per image: faces, people, identity, gender / age "
                 "and name suggestions (steps and backends: the Person pipeline graph in Settings > Pipeline).",
         input="rel_paths (the background sweep)", output="face_regions / body_regions rows, regions")

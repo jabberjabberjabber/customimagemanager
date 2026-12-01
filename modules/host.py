@@ -757,14 +757,19 @@ class Host:
                                                     " +%d more" % (len(j["keys"]) - 1) if len(j.get("keys") or ()) > 1 else ""))
 
     def declare_capability(self, cap_id, *, summary, input, output, label=None,
-                           background=False, group=None):
+                           background=False, group=None, media="image", kind="model"):
         """! @brief Declare a new capability contract (first declarer owns it).
         Only for capabilities the core doesn't declare already.
         @param group  a Models-tab subsection to list it in ("people"), else the main list.
+        @param media  what it runs on: "image", "audio", "video" or "text" (the wording
+                      of its "run in the background on every ..." switch).
+        @param kind   "model", or "pipeline" for one that runs the other capabilities of
+                      its group in order (drawn as the group's head in the Models tab).
         """
         return self.broker.declare(cap_id, summary=summary, input=input,
                                    output=output, owner=self._current_module,
-                                   label=label, background=background, group=group)
+                                   label=label, background=background, group=group,
+                                   media=media, kind=kind)
 
     def provide_model(self, cap_id, provider_id, *, label, loader,
                       transform=None, available=None, reason="",
@@ -929,7 +934,8 @@ class Host:
         """
         rec = self.media.register_library_section(section_id, label=label, kinds=kinds,
                                                   per_user=per_user, sidecars=sidecars)
-        rec = dict(rec, module_id=self._current_module)
+        rec["module_id"] = self._current_module   # its label's catalog key: <module>.library_sections.<id>
+        rec = dict(rec)
         self._refresh_section_filter()
         return rec
 

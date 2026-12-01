@@ -408,6 +408,10 @@ def register(host):
     host.add_table(_DDL, kind="state", check=_migrate)  # fetch jobs, item ledger and watches
     host.add_asset("fetch_importers.js")
     host.register_app_modal("fetch_modal.html")   # the Fetch dialog, for every URL fetcher
+    def tr(key, **params):
+        """! @brief This module's text `key` ("fetch.<key>" in locales/) in the request's language."""
+        return host.core.t("fetch." + key, None, **params)
+
     host.add_settings_tab("fetch_watch", "Watched fetches", icon="\u23f0")
     # each fetcher's default download options ({fetcher id: {key: value}}), edited in
     # Settings > Fetch defaults; a download's own choices overlay them
@@ -822,13 +826,13 @@ def register(host):
         # a fetcher picked in the dialog (none: each target goes to whichever handles it)
         fid_fixed = (d.get("fetcher") or "").strip() or None
         if fid_fixed and registry.get(fid_fixed) is None:
-            return jsonify({"success": False, "error": f"no fetcher {fid_fixed!r} on this server"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_fetcher", name=repr(fid_fixed))}), 400
         options = d.get("options") if isinstance(d.get("options"), dict) else {}
         if d.get("retry_id") is not None:       # re-run a row with its own folder/fetcher/options
             old = host.db().execute("SELECT * FROM fetch_queue WHERE id=?",
                                     (int(d["retry_id"]),)).fetchone()
             if old is None:
-                return jsonify({"success": False, "error": "no such job"}), 404
+                return jsonify({"success": False, "error": tr("msg.no_such_job")}), 404
             targets, folder, fid_fixed = [old["target"]], old["folder"], old["fetcher"] or None
             options = _loads(old["options"])
         if options:
@@ -859,14 +863,42 @@ def register(host):
         except Exception as e:
             return str(e)
 
+    def _tl(key, default):
+        """! @brief A text a fetcher supplied, in the request's language: "fetch.<key>" in the
+        fetch module's catalog, the fetcher's English as the default."""
+        if not isinstance(default, str) or not default:
+            return default
+        return host.core.t("fetch." + key, default)
+
+    def _kid(x):
+        return str(x).replace(".", "_")
+
+    def _schema_text(fid, sc):
+        """! @brief A copy of a fetcher's options schema with labels, help and option labels
+        looked up under fetch.fetchers.<id>.options.<key>.(label|help|group|values.<value>)."""
+        out = []
+        for fld in sc:
+            fk = f"fetchers.{_kid(fid)}.options.{_kid(fld['key'])}."
+            fld = dict(fld, label=_tl(fk + "label", fld.get("label")), help=_tl(fk + "help", fld.get("help")))
+            if fld.get("group"):
+                fld["group"] = _tl(f"fetchers.{_kid(fid)}.groups.{_kid(fld['group'])}", fld["group"])
+            if isinstance(fld.get("options"), list):
+                fld["options"] = [dict(o, label=_tl(f"{fk}values.{_kid(o.get('value'))}", o.get("label")))
+                                  if isinstance(o, dict) else o for o in fld["options"]]
+            out.append(fld)
+        return out
+
     def _fetcher_public(f):
         fid = _attr(f, "id") or ""
         sc = _schema(f)
-        return {"id": fid, "label": _attr(f, "label") or fid,
+        presets = [dict(p, label=_tl(f"fetchers.{_kid(fid)}.presets.{_kid(p['id'])}.label", p.get("label")),
+                        help=_tl(f"fetchers.{_kid(fid)}.presets.{_kid(p['id'])}.help", p.get("help")))
+                   for p in _presets(f)]
+        return {"id": fid, "label": _tl(f"fetchers.{_kid(fid)}.label", _attr(f, "label") or fid),
                 "url": _attr(f, "url", True) is not False,
                 "available": next((x["available"] for x in registry.available_fetchers()
                                    if x["id"] == fid), True),
-                "options": sc, "presets": _presets(f),
+                "options": _schema_text(fid, sc), "presets": presets,
                 "defaults": {**option_defaults(sc), **clean_options(sc, _saved_defaults(fid))}}
 
     def api_fetchers():
@@ -880,7 +912,7 @@ def register(host):
         d = request.get_json(force=True, silent=True) or {}
         f = registry.get((d.get("fetcher") or "").strip())
         if f is None:
-            return jsonify({"success": False, "error": "unknown fetcher"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown_fetcher")}), 400
         allv = dict(host.config.get("fetch_defaults") or {})
         fid = _attr(f, "id")
         if d.get("reset"):

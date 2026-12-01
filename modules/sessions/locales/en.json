@@ -5,5 +5,57 @@
   },
   "tabs": {
     "sessions": "Sessions & devices"
+  },
+  "ui": {
+    "just_now": "just now",
+    "min_ago": "{n} min ago",
+    "h_ago": "{n} h ago",
+    "d_ago": "{n} d ago",
+    "intro": "Every browser and app signed in to your account. Log one out if you do not recognise it, or log out everywhere else after using a shared computer.",
+    "load_failed": "Could not load sessions.",
+    "none": "No sessions.",
+    "devices": {
+      "one": "{n} signed-in device",
+      "other": "{n} signed-in devices"
+    },
+    "revoke_others": "Log out everywhere else",
+    "revoke_others_title": "End every other session of your account",
+    "none_now": " (none right now)",
+    "this_device": "this device",
+    "row_times": "signed in {signed_in} | last seen {last_seen} | expires {expires}",
+    "rename_title": "Give this device a name",
+    "logout_here": "Log out here",
+    "logout": "Log out",
+    "logout_here_title": "End this session (you will be signed out)",
+    "logout_title": "End this session",
+    "all_accounts": "All accounts (admin)",
+    "every_account": "every account",
+    "revoke_user": "Log out this user",
+    "revoke_user_title": "End every session of the chosen account",
+    "confirm_this": "Log out this device? You will be signed out now.",
+    "logout_failed": "Could not log out.",
+    "logged_out": "Device logged out.",
+    "confirm_others": "Log out every other device signed in to your account?",
+    "logged_out_n": {
+      "one": "Logged out {n} device.",
+      "other": "Logged out {n} devices."
+    },
+    "rename_prompt": "Name for this device (empty to clear):",
+    "rename_failed": "Could not rename.",
+    "confirm_user": "Log \"{name}\" out of every device?",
+    "logged_user_out": {
+      "one": "Logged {name} out of {n} device.",
+      "other": "Logged {name} out of {n} devices."
+    }
+  },
+  "msg": {
+    "auth_off_long": "Authentication is off: nobody is signed in, so there are no sessions.",
+    "auth_off": "Authentication is off.",
+    "api_key_request": "This request used an API key, which is not a session.",
+    "api_keys_note": "API keys are not sessions; manage them in the API keys tab.",
+    "no_session": "no such session",
+    "this_device": "that is this device; pass current=true to log it out",
+    "admin_required": "admin required",
+    "user_id_required": "user_id required"
   }
 }

@@ -2,5 +2,17 @@
   "module": {
     "name": "CLAP audio embeddings",
     "description": "CLAP audio embeddings (LAION, Microsoft) for text and similar-track search over music."
+  },
+  "models": {
+    "embed_audio": {
+      "laion_clap": {
+        "label": "LAION CLAP",
+        "note": "Text ↔ music in one space. 'music' is the pick for a song library; 'general' for sound effects / field recordings."
+      },
+      "msclap": {
+        "label": "Microsoft CLAP",
+        "note": "Stronger on general sounds, slightly weaker on music than LAION's music checkpoint. The package loads whole files itself."
+      }
+    }
   }
 }

@@ -71,6 +71,10 @@ def _num(v):
 
 def register(host):
     """! @brief The setting, the arrange worker on core events, and the routes."""
+    def tr(key, **params):
+        """! @brief This module's text `key` ("public_library.<key>" in locales/) in the request's language."""
+        return host.core.t("public_library." + key, None, **params)
+
     log = host.logger
     core = host.core
     media_dir = host.media_dir
@@ -258,16 +262,16 @@ def register(host):
     def api_publish():
         names = [str(x) for x in (request.json or {}).get("filenames") or [] if x]
         if not names:
-            return jsonify({"success": False, "error": "nothing selected"}), 400
+            return jsonify({"success": False, "error": host.core.t("errors.nothing_selected", None)}), 400
         res = run_moves(names, publish=True)
         return jsonify({"success": True, **res})
 
     def api_arrange():
         only = (request.json or {}).get("section") or None
         if only and only not in SECTIONS:
-            return jsonify({"success": False, "error": "unknown section"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown_section")}), 400
         if state["running"]:
-            return jsonify({"success": False, "error": "already running"}), 409
+            return jsonify({"success": False, "error": tr("msg.already_running")}), 409
         threading.Thread(target=arrange_all, args=(only,), daemon=True).start()
         return jsonify({"success": True, "started": True})
 

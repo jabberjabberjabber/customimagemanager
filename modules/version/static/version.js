@@ -5,6 +5,7 @@
   const esc = (s) => (window._esc ? _esc(String(s == null ? '' : s)) :
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const T = (k, p) => _t('version.ui.' + k, p);
 
   /** @brief The panel's mount, created right after #info_sections; null when the Info pane is absent. */
   function mount() {
@@ -26,18 +27,18 @@
     if (v.update_available) {
       const what = (v.latest && (v.latest.version || (v.latest.sha || '').slice(0, 7))) || '';
       const link = v.latest && v.latest.url
-        ? ' <a href="' + esc(v.latest.url) + '" target="_blank" rel="noopener" class="underline">release notes</a>' : '';
+        ? ' <a href="' + esc(v.latest.url) + '" target="_blank" rel="noopener" class="underline">' + esc(T('release_notes')) + '</a>' : '';
       return '<div class="px-3 py-2 rounded border border-amber-600 bg-amber-900/40 text-amber-200 text-xs">' +
-        'Update available: ' + esc(what) + ' (installed ' + esc(v.version) + ').' + link +
-        ' Run <code>update.sh</code> to update.</div>';
+        esc(T('update_available_long', { what, version: v.version })) + link +
+        ' ' + T('run_update') + '</div>';
     }
     if (v.error) {
       return '<div class="px-3 py-2 rounded border border-red-700 bg-red-900/30 text-red-300 text-xs">' +
-        'Update check failed: ' + esc(v.error) + '</div>';
+        esc(T('check_failed', { error: v.error })) + '</div>';
     }
     if (v.checked_at) {
       return '<div class="px-3 py-2 rounded border border-green-700 bg-green-900/30 text-green-300 text-xs">' +
-        'Up to date (' + esc(v.version) + ').</div>';
+        esc(T('up_to_date_v', { version: v.version })) + '</div>';
     }
     return '';
   }
@@ -53,23 +54,23 @@
     return '<details class="version-release border-b border-gray-800 py-1"' + open + '>' +
       '<summary class="cursor-pointer text-gray-200 text-xs">' + esc(rel.version) +
       (rel.date ? ' <span class="text-gray-500">' + esc(rel.date) + '</span>' : '') + '</summary>' +
-      (secs || '<p class="text-[11px] text-gray-500">No entries.</p>') + '</details>';
+      (secs || '<p class="text-[11px] text-gray-500">' + esc(T('no_entries')) + '</p>') + '</details>';
   }
 
   /** @brief Fill the panel: banner, admin check button and the changelog. */
   function render(el, v, log) {
     const btn = window.cimButton
-      ? cimButton({ label: 'Check for updates', onclick: 'versionCheckNow()', variant: 'secondary',
+      ? cimButton({ label: T('check'), onclick: 'versionCheckNow()', variant: 'secondary',
                     feature: 'version', id: 'version_check_btn' })
-      : '<button id="version_check_btn" onclick="versionCheckNow()" data-feature="version">Check for updates</button>';
+      : '<button id="version_check_btn" onclick="versionCheckNow()" data-feature="version">' + esc(T('check')) + '</button>';
     const releases = (log && log.releases) || [];
     el.innerHTML =
       '<div id="version_banner">' + banner(v) + '</div>' +
       '<section class="info-section" data-info-section="changelog">' +
-      '<div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-bold text-gray-200">Changelog</h3>' +
+      '<div class="flex items-center gap-2 mb-1"><h3 class="text-sm font-bold text-gray-200">' + esc(T('changelog')) + '</h3>' +
       '<span class="ml-auto" data-admin-only="version">' + btn + '</span></div>' +
       (releases.length ? releases.map(renderRelease).join('')
-        : '<p class="text-[11px] text-gray-500">No CHANGELOG.md found.</p>') +
+        : '<p class="text-[11px] text-gray-500">' + esc(T('no_changelog')) + '</p>') +
       '</section>';
     // the check route is admin-only; with auth off (no user) everyone is the admin
     const u = window.CIMAuth && window.CIMAuth.user;
@@ -112,10 +113,10 @@
     }
     if (btn) btn.disabled = false;
     if (!v || v.success === false) {
-      if (window.showToast) showToast('Update check failed: ' + ((v && v.error) || 'error'));
+      if (window.showToast) showToast(T('check_failed', { error: (v && v.error) || T('error') }));
       return;
     }
-    if (window.showToast) showToast(v.update_available ? 'Update available' : (v.error ? 'Update check failed' : 'Up to date'));
+    if (window.showToast) showToast(v.update_available ? T('update_available') : (v.error ? T('check_failed_short') : T('up_to_date')));
     if (window.loadInfoTab) window.loadInfoTab();
   }
   window.versionCheckNow = versionCheckNow;
