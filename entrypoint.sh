@@ -9,4 +9,5 @@ if [ -f /app/static/app/cim-family.apk ]; then
 else
     echo "Android app not built into this image (build with --build-arg BUILD_ANDROID=1)"
 fi
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
 exec python manager.py

@@ -12,6 +12,7 @@ for a in "$@"; do case "$a" in
 esac; done
 "$PY" native_build.py --check
 export PYTHON_JIT="${PYTHON_JIT:-1}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
 if [ -z "${CIM_NO_AUTO_INSTALL:-}" ]; then
     echo "==> checking module deps"
     "$PY" module_deps.py || echo "warn: module dep check failed; starting anyway" >&2

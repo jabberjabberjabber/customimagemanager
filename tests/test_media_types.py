@@ -267,13 +267,13 @@ def test_sweep_claims_read_on_from_a_cursor_and_wrap():
                                      provider_for=lambda c, r: types.SimpleNamespace(key="m")),
         thread_manager=tm, db=lambda: None, logger=None,
         _sweep_inflight=0, _sweep_rr=0, _sweep_idle={}, _sweep_skip=set(), _sweep_done={},
-        _sweep_cursor={},
+        _sweep_cursor={}, _sweep_cpu={},
         background_sweeps={"cap": {"pending": pending, "run": None, "batch": 4,
                                    "takes_skip": False, "takes_after": True}})
     claim = types.MethodType(Host._sweep_claim, fake)
 
-    j1 = claim(); held.clear(); fake._sweep_inflight = 0
-    j2 = claim(); held.clear(); fake._sweep_inflight = 0
+    j1 = claim(); held.clear(); fake._sweep_inflight = 0; fake._sweep_cpu.clear()
+    j2 = claim(); held.clear(); fake._sweep_inflight = 0; fake._sweep_cpu.clear()
     assert j1["rel_paths"] == todo[:4] and j2["rel_paths"] == todo[4:8]
     assert calls[:2] == ["", "f03"]
     todo.remove("f01")                      # done meanwhile; f02 failed and is still to do
@@ -282,6 +282,45 @@ def test_sweep_claims_read_on_from_a_cursor_and_wrap():
     # f08, f09 past the cursor, then the wrap picks up the rest from the start
     assert j3["rel_paths"] == ["f08", "f09", "f00", "f02"] and calls == ["f07", ""]
     assert fake._sweep_cursor["cap"] == "f02"
+
+
+def _sweep_fake(n_todo=100, pressure=0.0):
+    import types
+    from modules.host import Host
+    todo = [f"f{i:03d}" for i in range(n_todo)]
+    held = set()
+    tm = types.SimpleNamespace(max_slots=lambda: 64, try_acquire_model=lambda k: "",
+                               release_model=lambda t: None,
+                               under_memory_pressure=lambda t: pressure >= t,
+                               try_acquire_key=lambda k: (k not in held) and not held.add(k))
+    fake = types.SimpleNamespace(
+        broker=types.SimpleNamespace(background_capabilities=lambda: ["cap"],
+                                     provider_for=lambda c, r: types.SimpleNamespace(key="m")),
+        thread_manager=tm, db=lambda: None, logger=None,
+        _sweep_inflight=0, _sweep_rr=0, _sweep_idle={}, _sweep_skip=set(), _sweep_done={},
+        _sweep_cursor={}, _sweep_cpu={},
+        background_sweeps={"cap": {"pending": lambda db, n, after="": [r for r in todo if r > after][:n],
+                                   "run": None, "batch": 4, "takes_skip": False, "takes_after": True}})
+    return fake, types.MethodType(Host._sweep_claim, fake)
+
+
+def test_sweep_on_a_cpu_model_runs_few_batches_at_once():
+    """An ungated (CPU) model's sweep is capped per capability, not at max_slots // 2:
+    a 64-core host ran 32 batches, each with its decoded images and activations."""
+    from modules.host import SWEEP_CPU_JOBS
+    fake, claim = _sweep_fake()
+    jobs = [claim() for _ in range(SWEEP_CPU_JOBS)]
+    assert all(j and j["cpu"] for j in jobs)
+    assert claim() is None                         # at the cap
+    fake._sweep_cpu["cap"] -= 1                    # one finished (what _sweep_handle does)
+    assert claim() is not None
+
+
+def test_sweep_claims_nothing_under_memory_pressure():
+    fake, claim = _sweep_fake(pressure=0.95)
+    assert claim() is None
+    fake2, claim2 = _sweep_fake(pressure=0.5)
+    assert claim2() is not None
 
 
 def test_svg_is_served_as_the_vector(app, client):

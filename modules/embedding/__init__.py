@@ -100,12 +100,14 @@ def register(host):
                 INSERT OR IGNORE INTO image_embeddings(rel_path, dim, vec, model, mtime, updated)
                     SELECT rel_path, dim, vec, COALESCE(model, ''), mtime, updated FROM image_embeddings_v1;
                 DROP TABLE image_embeddings_v1;
-                CREATE INDEX IF NOT EXISTS idx_emb_model ON image_embeddings(model, dim);
             """)
-            db.commit()
-        else:
-            db.execute("CREATE INDEX IF NOT EXISTS idx_emb_model ON image_embeddings(model, dim)")
-            db.commit()
+        # (model, dim, rel_path): the library scans (_iter_embeddings_ordered) walk one
+        # space in rel_path order straight off this index. The old (model, dim) index
+        # made every page sort the whole space - vector blobs included - in a temp
+        # b-tree (temp_store=MEMORY), and it is a prefix of this one.
+        db.execute("CREATE INDEX IF NOT EXISTS idx_emb_model_path ON image_embeddings(model, dim, rel_path)")
+        db.execute("DROP INDEX IF EXISTS idx_emb_model")
+        db.commit()
     host.add_table("""
         CREATE TABLE IF NOT EXISTS image_embeddings(
             rel_path TEXT NOT NULL,
@@ -375,16 +377,20 @@ def register(host):
         """! @brief Rows of one model (the picked one by default) and of the requested
         dimension only: the library keeps every model's vectors side by side,
         and unpacking a 512-float blob as 768 floats raises."""
-        offset = 0
+        # Keyset paging (rel_path > last) on idx_emb_model_path, not LIMIT/OFFSET: with
+        # OFFSET every page re-sorted the space and held OFFSET+LIMIT rows (blobs and
+        # all) in an in-memory sorter, so one scan of a 300k library was quadratic in
+        # time and peaked near the size of every vector in it - per thread scanning.
+        after = ""
         need = int(dim) * 4
         model = _embed_tag() if model is None else model
         while True:
             rows = db.execute(
-                "SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? "
-                "ORDER BY rel_path LIMIT ? OFFSET ?", (model, dim, batch, offset)).fetchall()
+                "SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? AND rel_path>? "
+                "ORDER BY rel_path LIMIT ?", (model, dim, after, batch)).fetchall()
             if not rows:
                 break
-            offset += len(rows)
+            after = rows[-1]["rel_path"]
             good = [r for r in rows if r["vec"] is not None and len(r["vec"]) == need]
             if len(good) != len(rows):
                 host.logger.warning(f"embedding: skipping {len(rows) - len(good)} malformed vector blob(s)")

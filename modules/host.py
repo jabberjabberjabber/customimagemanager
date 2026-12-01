@@ -15,6 +15,10 @@ from flask import Response, g, has_request_context, jsonify, request
 ## @brief The kinds a table can be (see add_table): rebuildable, an index of the
 # files, or data that exists only in the DB.
 TABLE_KINDS = ("cache", "mirrored", "state")
+# Background sweeps: batches at once per capability on a CPU (ungated) model, and the
+# RSS/budget ratio at which no sweep claims new work. Env overrides for big hosts.
+SWEEP_CPU_JOBS = max(1, int(os.environ.get("CIM_SWEEP_CPU_JOBS") or 2))
+SWEEP_MEM_PRESSURE = float(os.environ.get("CIM_SWEEP_MEM_PRESSURE") or 0.85)
 _SQL_COMMENT = re.compile(r"--[^\n]*")
 _CREATE_TABLE = re.compile(
     r"CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?([A-Za-z_][A-Za-z0-9_]*)",
@@ -73,6 +77,7 @@ class Host:
         self._sweep_rr, self._sweep_idle, self._sweep_skip, self._sweep_done = 0, {}, set(), {}
         self._sweep_cursor = {}  # cap -> the last rel_path claimed (pending fns taking `after`)
         self._sweep_inflight = 0
+        self._sweep_cpu = {}  # cap -> running batches on an ungated (CPU) model
         # fn(db, rel_paths) -> {rel_path: {field: value}}, merged into listing rows
         self.file_enrichers = []
         # settings-UI field descriptors (see add_settings_field)
@@ -628,6 +633,13 @@ class Host:
             cap = 1
         if self._sweep_inflight >= cap:
             return None
+        # No new batch while RSS is near the budget: the sources carry no cost_of, so
+        # nothing else holds a sweep back from claiming until the process is OOM-killed.
+        try:
+            if self.thread_manager.under_memory_pressure(SWEEP_MEM_PRESSURE):
+                return None
+        except Exception:
+            pass
         now = time.time()
         for _ in range(len(caps)):
             self._sweep_rr = (self._sweep_rr + 1) % len(caps)
@@ -637,6 +649,12 @@ class Host:
             prov = self.broker.provider_for(cap, "bg")
             slot = self.thread_manager.try_acquire_model(prov.key) if prov is not None else ""
             if slot is None:
+                continue
+            # "" = ungated: a CPU model (or no GPU at all). Only GPU jobs are counted by
+            # the thread manager, so a CPU sweep ran max_slots//2 batches at once - 32
+            # on a 64-thread host, each holding its decoded batch and a forward pass's
+            # activations, each torch op already using every core. Cap it per capability.
+            if slot == "" and self._sweep_cpu.get(cap, 0) >= SWEEP_CPU_JOBS:
                 continue
             want = self.background_sweeps[cap]["batch"]
             n = max(16, want)
@@ -676,8 +694,11 @@ class Host:
                     self._sweep_cursor[cap] = rels[-1] if rels else (rows[-1] if rows else "")
                 if rels:
                     self._sweep_inflight += 1
+                    cpu = slot == ""
+                    if cpu:
+                        self._sweep_cpu[cap] = self._sweep_cpu.get(cap, 0) + 1
                     return {"cap": cap, "rel_path": rels[0], "rel_paths": rels,
-                            "key": keys[0], "keys": keys, "slot": slot}
+                            "key": keys[0], "keys": keys, "slot": slot, "cpu": cpu}
                 if len(rows) < n or n >= 512:
                     break
                 n *= 4
@@ -721,6 +742,8 @@ class Host:
                               f"{' +%d' % (len(bad) - 1) if len(bad) > 1 else ''}: {e}")
         finally:
             self._sweep_inflight = max(0, self._sweep_inflight - 1)
+            if job.get("cpu"):
+                self._sweep_cpu[cap] = max(0, self._sweep_cpu.get(cap, 0) - 1)
             for k in job.get("keys") or [job["key"]]:
                 self.thread_manager.release_key(k)
             if job.get("slot"):

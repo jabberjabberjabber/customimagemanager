@@ -325,3 +325,14 @@ def test_sweep_batch_embeds_in_one_call_and_skips_only_failures(app, monkeypatch
         db.commit()
         import shutil
         shutil.rmtree(folder, ignore_errors=True)
+
+def test_library_scan_pages_by_key_without_a_sort(app):
+    """! @brief The library scan (search, about:, clustering) pages (model, dim, rel_path)
+    straight off an index. With OFFSET paging and only a (model, dim) index every page
+    sorted the whole space, vector blobs included, in an in-memory temp b-tree:
+    quadratic over the library and peaking near the size of all its vectors."""
+    db = app._db()
+    plan = " ".join(r[3] for r in db.execute(
+        "EXPLAIN QUERY PLAN SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? "
+        "AND rel_path>? ORDER BY rel_path LIMIT ?", ("m", 8, "", 4)))
+    assert "idx_emb_model_path" in plan and "TEMP B-TREE" not in plan, plan
