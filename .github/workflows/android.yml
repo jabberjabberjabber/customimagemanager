@@ -12,7 +12,7 @@
 # phones that installed the server-built one, give CI that same keystore as repo
 # secrets (Settings -> Secrets and variables -> Actions -> New repository secret):
 #
-#   ANDROID_KEYSTORE_B64       base64 -w0 android/keystore/release.jks   (macOS: base64 -i ... | tr -d '\n')
+#   ANDROID_KEYSTORE_B64       base64 -w0 android/keystore/release.jks 
 #   ANDROID_KEYSTORE_PASSWORD  storePassword= from android/keystore/keystore.properties
 #   ANDROID_KEY_ALIAS          keyAlias=      from the same file (build.sh uses "cim")
 #   ANDROID_KEY_PASSWORD       keyPassword=   from the same file (build.sh: same as storePassword)

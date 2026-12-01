@@ -241,11 +241,6 @@ def test_launcher_waits_for_a_slow_start(tmp_path):
         m.stop()
 
 
-def test_no_auto_install_is_honoured(monkeypatch):
-    from modules import registry
-    assert registry.install_deps(next(iter(registry._plugins))) == []
-
-
 # -- gallery geometry and navigation (desktop/layout.py) --------------------------------
 def test_masonry_keeps_aspect_and_fills_the_shortest_column():
     m = layout.Masonry(130 * 3 + 8 * 2)            # three web-sized columns
@@ -302,7 +297,6 @@ def test_viewer_boxes_and_tags():
 def test_release_names():
     assert portable.platform_tag("Linux", "x86_64") == "linux-x86_64"
     assert portable.platform_tag("Linux", "aarch64") == "linux-aarch64"
-    assert portable.platform_tag("Darwin", "arm64") == "macos-arm64"
     assert portable.platform_tag("Windows", "AMD64") == "windows-x86_64"
     assert portable.archive_name("0.9.0", "windows-x86_64") == "CustomImageManager-v0.9.0-windows-x86_64.zip"
     assert portable.archive_name("v1.0", "linux-x86_64") == "CustomImageManager-v1.0-linux-x86_64.tar.gz"

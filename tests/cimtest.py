@@ -374,7 +374,7 @@ TIMEOUT = 600
 def _model_test_timeout(request):
     """! @brief SIGALRM watchdog around each model test (provider suite + test_real_*):
     a model that never returns fails with a timeout instead of freezing the
-    whole run. Linux/macOS main thread only; elsewhere it's a no-op."""
+    whole run. Linux main thread only; elsewhere it's a no-op."""
     import signal
     is_model = "P" in getattr(request, "fixturenames", ()) or request.node.name.startswith("test_real_")
     if not is_model or TIMEOUT <= 0 or not hasattr(signal, "SIGALRM"):

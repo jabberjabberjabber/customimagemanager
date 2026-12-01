@@ -62,12 +62,8 @@ _CLIENTS = (
 
 ## @brief (regex, label) pairs for the operating system; first match wins.
 _SYSTEMS = (
-    (re.compile(r"\biPhone\b", re.I), "iPhone"),
-    (re.compile(r"\biPad\b", re.I), "iPad"),
     (re.compile(r"\bAndroid\b", re.I), "Android"),
     (re.compile(r"\bWindows\b", re.I), "Windows"),
-    (re.compile(r"\bCrOS\b", re.I), "ChromeOS"),
-    (re.compile(r"\bMac OS X\b|\bMacintosh\b", re.I), "macOS"),
     (re.compile(r"\bLinux\b|\bX11\b", re.I), "Linux"),
 )
 

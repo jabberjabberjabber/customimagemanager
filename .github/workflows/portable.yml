@@ -13,7 +13,6 @@
 #   linux-aarch64  built in Debian 12 (cjxl from its libjxl-tools; libjxl has no arm64
 #                  release) -> glibc 2.36+ (Debian 12+, Ubuntu 22.10+, Raspberry Pi OS bookworm)
 #   windows-x86_64 Windows 10+
-#   macos-arm64    macOS 14+ (pyexiv2); not notarized: xattr -dr com.apple.quarantine <folder>
 name: portable
 on:
   push:
@@ -38,7 +37,6 @@ jobs:
           - { tag: linux-x86_64,   os: ubuntu-22.04 }
           - { tag: linux-aarch64,  os: ubuntu-24.04-arm, container: "python:3.12-bookworm" }
           - { tag: windows-x86_64, os: windows-latest }
-          - { tag: macos-arm64,    os: macos-latest }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
@@ -63,9 +61,6 @@ jobs:
           pkgs="libx11-6 libgl1 libglib2.0-0"
           [ "${{ matrix.tag }}" = linux-aarch64 ] && pkgs="$pkgs libjxl-tools"
           $SUDO apt-get update -qq && $SUDO apt-get install -y --no-install-recommends $pkgs
-      - name: Homebrew tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install jpeg-xl ffmpeg dylibbundler
       - uses: actions/cache@v6
         with:
           path: build/downloads

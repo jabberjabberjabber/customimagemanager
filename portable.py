@@ -37,14 +37,13 @@ KEEP = ("media", "data", "models", "logs", "imports", "venv", "app_config.json",
 
 
 def platform_tag(system=None, machine=None):
-    """! @brief "linux-x86_64", "linux-aarch64", "windows-x86_64", "macos-arm64", ..."""
+    """! @brief "linux-x86_64", "linux-aarch64", "windows-x86_64", ..."""
     system = (system or platform.system()).lower()
-    system = {"darwin": "macos"}.get(system, system)
     machine = (machine or platform.machine()).lower()
     if machine in ("amd64", "x64"):
         machine = "x86_64"
     elif machine in ("arm64", "aarch64"):
-        machine = "arm64" if system == "macos" else "aarch64"
+        machine = "aarch64"
     return "{}-{}".format(system, machine)
 
 

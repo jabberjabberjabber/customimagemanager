@@ -151,7 +151,6 @@ get https://cdn.tailwindcss.com/3.4.17 static/tailwindcss.js
 # at startup instead of JIT-compiling it in the browser on every page load.
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)  TW=tailwindcss-linux-x64 ;;   Linux-aarch64) TW=tailwindcss-linux-arm64 ;;
-    Darwin-x86_64) TW=tailwindcss-macos-x64 ;;   Darwin-arm64)  TW=tailwindcss-macos-arm64 ;;
     *) TW= ;;
 esac
 [ -n "$TW" ] && { get "https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/$TW" tools/tailwindcss; chmod +x tools/tailwindcss 2>/dev/null; }

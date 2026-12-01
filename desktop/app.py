@@ -73,8 +73,6 @@ def open_with_system(path):
     """! @brief Hand a local file to the OS's default application."""
     if os.name == "nt":
         os.startfile(path)  # noqa: S606 - the user asked to open their own file
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", path])
     else:
         subprocess.Popen(["xdg-open", path])
 

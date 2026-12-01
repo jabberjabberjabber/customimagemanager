@@ -20,8 +20,7 @@ Tools per platform (--tools auto):
     linux aarch64  cjxl from the system (apt libjxl-tools) with its libraries,
                    rpath set to tools/lib, + BtbN's shared ffmpeg build
     windows        libjxl's static release + BtbN's shared ffmpeg build
-    macos          cjxl / ffmpeg from Homebrew with their dylibs (dylibbundler)
---tools system bundles whatever cjxl / ffmpeg are on PATH (Linux, macOS).
+--tools system bundles whatever cjxl / ffmpeg are on PATH (Linux).
 
 The portable workflow then runs the test suite with the bundle's own Python, so a
 release is only published when the suite passes on what users unpack.
@@ -187,8 +186,7 @@ def tailwind(app):
     """! @brief The Tailwind CLI into tools/ (what install.sh fetches: manager.py compiles the
     stylesheet at start with it) and the in-browser fallback static/tailwindcss.js."""
     name = {"linux-x86_64": "tailwindcss-linux-x64", "linux-aarch64": "tailwindcss-linux-arm64",
-            "windows-x86_64": "tailwindcss-windows-x64.exe", "macos-arm64": "tailwindcss-macos-arm64",
-            "macos-x86_64": "tailwindcss-macos-x64"}.get(platform_tag())
+            "windows-x86_64": "tailwindcss-windows-x64.exe"}.get(platform_tag())
     if not name:
         raise SystemExit("no Tailwind CLI for " + platform_tag())
     cli = download("https://github.com/tailwindlabs/tailwindcss/releases/download/{}/{}".format(TAILWIND, name))
@@ -205,8 +203,7 @@ def tailwind(app):
 def bundle_python(app):
     """! @brief python/: python-build-standalone's CPython with the core and desktop deps."""
     triple = {"linux-x86_64": "x86_64-unknown-linux-gnu", "linux-aarch64": "aarch64-unknown-linux-gnu",
-              "windows-x86_64": "x86_64-pc-windows-msvc", "macos-arm64": "aarch64-apple-darwin",
-              "macos-x86_64": "x86_64-apple-darwin"}[platform_tag()]
+              "windows-x86_64": "x86_64-pc-windows-msvc"}[platform_tag()]
     name = "cpython-{}+{}-{}-install_only.tar.gz".format(CPYTHON, PBS, triple)
     tgz = download("https://github.com/astral-sh/python-build-standalone/releases/download/{}/{}".format(PBS, name))
     shutil.rmtree(os.path.join(app, "python"), ignore_errors=True)
@@ -291,20 +288,16 @@ def _ldd(path):
 
 def bundle_system(dest, names):
     """! @brief Copy tools from PATH into dest with the libraries they need beside them
-    (Linux: tools/lib + rpath $ORIGIN/lib via patchelf; macOS: dylibbundler)."""
+    (Linux: tools/lib + rpath $ORIGIN/lib via patchelf)."""
     for n in names:
         src = shutil.which(n)
         if not src:
-            raise SystemExit("{} not found on PATH (Linux: apt install libjxl-tools ffmpeg; "
-                             "macOS: brew install jpeg-xl ffmpeg)".format(n))
+            raise SystemExit("{} not found on PATH (Linux: apt install libjxl-tools ffmpeg; ".format(n))
         out = os.path.join(dest, n)
         shutil.copy2(os.path.realpath(src), out)
         os.chmod(out, 0o755)
         libdir = os.path.join(dest, "lib")
         os.makedirs(libdir, exist_ok=True)
-        if sys.platform == "darwin":
-            run(["dylibbundler", "-cd", "-of", "-b", "-x", out, "-d", libdir, "-p", "@executable_path/lib/"])
-            continue
         todo = [os.path.realpath(src)]
         seen = set()
         while todo:
@@ -321,10 +314,6 @@ def bundle_system(dest, names):
         for lib in os.listdir(libdir):
             if not os.path.islink(os.path.join(libdir, lib)) and lib in seen:
                 run(["patchelf", "--force-rpath", "--set-rpath", "$ORIGIN", os.path.join(libdir, lib)])
-    if sys.platform == "darwin":
-        for f in glob.glob(os.path.join(dest, "*")) + glob.glob(os.path.join(dest, "lib", "*")):
-            if os.path.isfile(f):
-                run(["codesign", "--force", "-s", "-", f])     # arm64 runs only signed code
 
 
 def verify_tools(dest):
@@ -344,13 +333,6 @@ def verify_tools(dest):
             missing = [s for s, p in _ldd(exe).items() if p is None]
             if missing:
                 raise SystemExit("{} needs libraries the bundle lacks: {}".format(t, missing))
-        if sys.platform == "darwin":
-            for f in [exe] + glob.glob(os.path.join(dest, "lib", "*")):
-                out = subprocess.run(["otool", "-L", f], capture_output=True, text=True).stdout
-                bad = [l.split()[0] for l in out.splitlines()[1:]
-                       if l.strip().startswith(("/opt/", "/usr/local/"))]
-                if bad:
-                    raise SystemExit("{} still loads {} from outside the bundle".format(f, bad))
 
 
 def tools(app, how):
@@ -363,7 +345,7 @@ def tools(app, how):
         return
     tag = platform_tag()
     if how == "auto":
-        how = "system" if tag.startswith("macos") else "release"
+        how = "release"
     log("tools ({}): {}".format(how, ", ".join(TOOLS)))
     if how == "system":
         bundle_system(dest, TOOLS)
