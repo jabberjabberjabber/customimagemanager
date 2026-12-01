@@ -866,6 +866,10 @@ def _execute_move(mv, cfg, mbps=None):
     if not os.path.exists(link_path):
         return False
     src_real = os.path.realpath(link_path)
+    # A plain file is replaced by the link itself. Never compare realpath with the
+    # link path to tell: on Windows realpath expands 8.3 names (RUNNER~1), so the
+    # two differ for the same file and the new link would be deleted.
+    was_link = os.path.islink(link_path)
     dst = tmp = None
     try:
         dst = _dest_object_path(cfg["tiers"][mv["to"]]["path"], mv["rel"],
@@ -877,7 +881,7 @@ def _execute_move(mv, cfg, mbps=None):
         os.replace(tmp, dst)
         # atomic swap: build the new link beside the old one
         _relink(link_path, dst)
-        if src_real != dst and os.path.abspath(src_real) != os.path.abspath(link_path):
+        if was_link and src_real != dst:
             # other copies of the link (cp -a) follow the object before the old copy goes
             _repoint(src_real, dst, skip=link_path)
             try: os.remove(src_real)

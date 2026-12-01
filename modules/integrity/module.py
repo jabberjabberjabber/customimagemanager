@@ -529,7 +529,7 @@ def register(host):
                     st = e.stat()  # follows a tier link to its object
                 except OSError:
                     continue
-                if now - st.st_mtime < min_age:
+                if min_age and now - st.st_mtime < min_age:
                     continue  # still being written / uploaded: next cycle
                 try:
                     res = examine_file(rel, e.path, st, names, new, ws["stats"], now, auto)

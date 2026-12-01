@@ -81,7 +81,7 @@ def compile_list():
         for fn in files:
             if not fn.endswith(".py"):
                 continue
-            rel = os.path.join(*parts, fn) if parts else fn
+            rel = "/".join(parts + [fn])    # "/" on every OS: EXCLUDE and the manifest use it
             if rel in EXCLUDE or fn in EXCLUDE or _data_only(os.path.join(ROOT, rel)):
                 continue
             out.append(rel)

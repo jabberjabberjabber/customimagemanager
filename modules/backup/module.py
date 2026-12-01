@@ -159,7 +159,8 @@ def verify_copy(path):
 
 def _fsync_file(path):
     """! @brief Flush a file's bytes to disk."""
-    fd = os.open(path, os.O_RDONLY)
+    # Windows: fsync (FlushFileBuffers) on a read-only handle fails with EBADF
+    fd = os.open(path, os.O_RDWR if os.name == "nt" else os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:

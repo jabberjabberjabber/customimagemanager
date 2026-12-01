@@ -123,7 +123,7 @@ def read_labels(folder, labels_path):
     div = 100.0 if mx > 10 else 10.0 if mx > 1 else 1.0    # ponytail: scale guessed from the max
     out = []
     for name, s in rows:
-        direct = os.path.join(folder, name)             # relative path first: LIVE etc. reuse basenames per subfolder
+        direct = os.path.join(folder, os.path.normpath(name))   # relative path first: LIVE etc. reuse basenames per subfolder
         p = (direct if os.path.isfile(direct) else None) or idx.get(name) or idx.get(os.path.basename(name)) \
             or idx.get(os.path.splitext(os.path.basename(name))[0])
         if p:

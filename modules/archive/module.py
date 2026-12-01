@@ -137,7 +137,8 @@ def _compression_valid(x):
 
 def _fsync_path(path):
     """! @brief Flush a finished file to disk."""
-    fd = os.open(path, os.O_RDONLY)
+    # Windows: fsync (FlushFileBuffers) on a read-only handle fails with EBADF
+    fd = os.open(path, os.O_RDWR if os.name == "nt" else os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:
