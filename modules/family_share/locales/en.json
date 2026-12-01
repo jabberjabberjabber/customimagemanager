@@ -260,7 +260,7 @@
       "code_btn": "Code for the app",
       "rotate_title": "Invalidate the key the app holds",
       "qr_alt": "pairing QR code",
-      "qr_scan": "Scan with the app (Pair with server -> Scan QR code), or copy the code below.",
+      "qr_scan": "Point the phone's camera at it to open the app with the code, or in the app: Scan QR code. Or copy the code below.",
       "qr_unavailable": "QR code unavailable (pip install qrcode); copy the code below into the app.",
       "code_box": "Paste or scan this into the app on <b>{device}</b> (Pair with server). It names this server <b>{name}</b>, carries how to reach it and its public key (fingerprint <code>{fp}</code>) and the secret the device uses, so send it only to yourself.",
       "reach_by": "Reach this server by",
@@ -282,7 +282,8 @@
       "added": "Device added",
       "saved": "Device saved",
       "rotate_confirm": "Rotate the key this device uses? Paste the new code into the app afterwards.",
-      "remove_confirm": "Remove '{name}'? The app stops working; photos already uploaded stay."
+      "remove_confirm": "Remove '{name}'? The app stops working; photos already uploaded stay.",
+      "qr_bigger": "Show it full screen"
     }
   },
   "msg": {

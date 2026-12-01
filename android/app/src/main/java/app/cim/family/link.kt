@@ -349,6 +349,30 @@ class Dht(private val send: (ByteArray, InetSocketAddress) -> Unit,
         }
 
         fun target(pub: ByteArray, salt: ByteArray): ByteArray = MessageDigest.getInstance("SHA-1").digest(pub + salt)
+
+        /** @brief How many nodes a saved state holds (its lines after the id). */
+        fun stateNodes(s: String): Int = s.lines().count { it.isNotBlank() && !it.startsWith("n ") } - 1
+
+        /**
+         * @brief The state to keep after a session: the fresh one, topped up with the saved
+         * one's nodes when the session learnt few. A session that couldn't reach the
+         * DHT (phone offline, a captive portal) times every node out and exports an empty
+         * table; saving that over a good one made every later start cold.
+         */
+        fun mergeState(saved: String, fresh: String): String {
+            if (fresh.isBlank()) return saved
+            if (saved.isBlank() || stateNodes(fresh) >= K * 4) return fresh
+            val f = fresh.lines().filter { it.isNotBlank() }
+            val s = saved.lines().filter { it.isNotBlank() }
+            val seen = HashSet<String>()
+            val nodes = (f.drop(1) + s.drop(1)).filter { ln ->
+                // node lines are keyed by node id; near lines ("n target ...") by target + node
+                val key = if (ln.startsWith("n ")) ln.split(" ").take(4).joinToString(" ") else ln.substringBefore(' ')
+                seen.add(key)
+            }
+            return (listOf(f[0]) + nodes.take(MAX_SAVED)).joinToString("\n")
+        }
+        const val MAX_SAVED = 300
     }
 
     var id = ByteArray(20).also { LinkProto.rng.nextBytes(it) }
@@ -382,25 +406,45 @@ class Dht(private val send: (ByteArray, InetSocketAddress) -> Unit,
         }
     }
 
-    /** @brief "id\nhexid ip port\n..." of the freshest nodes, for the next session. */
-    fun exportState(): String =
-        (listOf(id.joinToString("") { "%02x".format(it) }) +
-         good.values.take(200).map { (n, a) -> n.joinToString("") { "%02x".format(it) } + " " + a.address.hostAddress + " " + a.port })
-            .joinToString("\n")
+    /**
+     * @brief The state for the next session: "id", then "n target node ip port" for the
+     * nodes nearest every target looked up (the server's record: a reconnect asks them
+     * first, no walk), then "node ip port" for up to MAX_SAVED known nodes, the ones
+     * nearest those targets first (they are the useful ones on a reconnect).
+     */
+    fun exportState(): String {
+        fun h(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        val out = arrayListOf(h(id))
+        val targets = near.keys.mapNotNull { hex(it) }
+        for ((t, v) in near) for ((n, a, _) in v.second) out.add("n $t ${h(n)} ${a.address.hostAddress} ${a.port}")
+        val nodes = good.values.sortedBy { (n, _) -> targets.minOfOrNull { dist(n, it) } ?: java.math.BigInteger.ZERO }
+        nodes.take(MAX_SAVED).forEach { (n, a) -> out.add(h(n) + " " + a.address.hostAddress + " " + a.port) }
+        return out.joinToString("\n")
+    }
 
-    /** @brief Reuse a saved id and nodes: a warm start instead of asking the routers. */
+    /** @brief Reuse a saved id, nodes and nearest-node lists: a warm start instead of
+     *  asking the routers. The nearest lists are re-checked before use (closest()). */
     fun importState(s: String) {
         val lines = s.lines().filter { it.isNotBlank() }
         if (lines.isEmpty()) return
         hex(lines[0])?.takeIf { it.size == 20 }?.let { id = it }
-        for (ln in lines.drop(1).take(300)) {
+        val nearIn = HashMap<String, MutableList<Triple<ByteArray, InetSocketAddress, ByteArray?>>>()
+        for (ln in lines.drop(1).take(MAX_SAVED + 200)) {
             val p = ln.trim().split(" ")
-            if (p.size != 3) continue
-            val nid = hex(p[0])?.takeIf { it.size == 20 } ?: continue
-            val port = p[2].toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
-            val ip = try { InetAddress.getByName(p[1]) } catch (e: Exception) { continue }
-            good.putIfAbsent(p[0], nid to InetSocketAddress(ip, port))
+            val isNear = p.size == 5 && p[0] == "n"
+            val q = if (isNear) p.drop(2) else p
+            if (q.size != 3) continue
+            val nid = hex(q[0])?.takeIf { it.size == 20 } ?: continue
+            val port = q[2].toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+            val ip = try { InetAddress.getByName(q[1]) } catch (e: Exception) { continue }
+            val a = InetSocketAddress(ip, port)
+            if (isNear) {
+                if (hex(p[1])?.size == 20) nearIn.getOrPut(p[1]) { ArrayList() }.add(Triple(nid, a, null))
+            } else good.putIfAbsent(q[0], nid to a)
         }
+        // stamped now: closest() asks them again and walks the DHT only if too few answer
+        val now = System.currentTimeMillis()
+        nearIn.forEach { (t, v) -> near.putIfAbsent(t, now to v.take(K)) }
     }
 
     private fun hex(s: String): ByteArray? = try {
@@ -670,6 +714,8 @@ class LinkConfig(
     val extraTargets: List<InetSocketAddress> = emptyList(),
     /** Saved DHT id + nodes from the last session ([Dht.exportState]): a warm start. */
     val dhtState: String = "",
+    /** Where the server answered last time ([Link.serverAddrs]): knocked on first. */
+    val lastServer: List<InetSocketAddress> = emptyList(),
 )
 
 /**
@@ -690,6 +736,14 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
 
     /** @brief The DHT id + nodes to keep for the next session ("" without the DHT). */
     fun dhtState(): String = dht?.exportState() ?: ""
+
+    /** @brief Where the server answered and the other addresses the gateways / DHT gave
+     *  for it ("ip:port" each, the working one first): tried first on the next link,
+     *  before any lookup (a server with a stable address links in a second). */
+    fun serverAddrs(): List<String> = lock.withLock {
+        (listOfNotNull(path) + targets.filter { it.value != "given" && it.value != "cached" }.keys)
+            .distinct().take(8).map { (if (it.address is Inet6Address) "[${it.address.hostAddress}]" else it.address.hostAddress) + ":" + it.port }
+    }
     @Volatile private var closed = false
     private val targets = LinkedHashMap<InetSocketAddress, String>()
     private val reflexive = ConcurrentHashMap<String, InetSocketAddress>()
@@ -838,7 +892,11 @@ class Link(private val cfg: LinkConfig, private val log: (String) -> Unit = {}) 
 
     /** @brief Find the server and complete the handshake (blocking). */
     fun connect(timeoutMs: Long = 45_000) {
-        lock.withLock { makeHello(); cfg.extraTargets.forEach { addTarget(it, "given") } }
+        lock.withLock {
+            makeHello()
+            cfg.extraTargets.forEach { addTarget(it, "given") }
+            cfg.lastServer.forEach { addTarget(it, "cached") }
+        }
         for (spec in cfg.stun) {
             val hp = LinkProto.splitHostPort(spec, 3478) ?: continue
             LinkProto.resolve(hp.first, hp.second).take(2).forEach { a ->

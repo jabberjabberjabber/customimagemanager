@@ -92,21 +92,6 @@ private fun seasonLabel(se: Season): String = se.label.ifEmpty {
 
 // -- the Video tab ------------------------------------------------------------------
 @Composable
-fun VideoTab(caps: Caps, push: (Route) -> Unit) {
-    val opts = ArrayList<Pair<String, String>>()
-    if (caps.has("tv")) opts.add("tv" to stringResource(R.string.video_tv))
-    if (caps.has("movies")) opts.add("movies" to stringResource(R.string.video_movies))
-    if (opts.isEmpty()) { Text(stringResource(R.string.video_none), Modifier.padding(16.dp)); return }
-    var section by remember { mutableStateOf(opts.first().first) }
-    Column(Modifier.fillMaxSize()) {
-        ChipRow(opts, section) { section = it }
-        Box(Modifier.weight(1f)) {
-            if (section == "tv") TvSection(push) else MoviesSection(push)
-        }
-    }
-}
-
-@Composable
 private fun PosterGrid(content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit) {
     LazyVerticalGrid(GridCells.Adaptive(118.dp), Modifier.fillMaxSize().padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)

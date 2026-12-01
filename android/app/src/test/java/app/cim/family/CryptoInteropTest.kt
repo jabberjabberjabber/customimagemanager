@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -228,6 +229,13 @@ class CryptoInteropTest {
         assertEquals(p.getString("peer_name"), got.peerName)
         // surrounding whitespace (pasted from a chat) is fine
         assertEquals(p.getString("name"), Crypto.parsePairingCode("  " + p.getString("code") + "\n").name)
+        // the server's QR link, a share text around the code, a code wrapped over lines
+        val code = p.getString("code")
+        assertEquals(p.getString("name"), Crypto.parsePairingCode("cimfamily://pair?code=$code").name)
+        assertEquals(p.getString("name"), Crypto.parsePairingCode("Pair with my server: $code thanks").name)
+        assertEquals(p.getString("name"), Crypto.parsePairingCode(code.chunked(40).joinToString("\n")).name)
+        assertEquals(code, Crypto.extractPairingCode("cimfamily://pair?code=" + java.net.URLEncoder.encode(code, "UTF-8")))
+        assertNull(Crypto.extractPairingCode("https://example.com/"))
     }
 
     @Test fun badPairingCodes() {

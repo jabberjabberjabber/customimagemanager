@@ -7,6 +7,17 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,15 +76,78 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// -- settings / status -------------------------------------------------------
+// -- settings: a list of sections, each its own page ------------------------
+// The page is a plain string (rememberSaveable): "" = the list, else a section id;
+// back goes to the list (or from a sub-page to its section).
+
+/** @brief One row of the settings list: title, a one-line summary, opens its page. */
+@Composable
+private fun SectionRow(title: String, summary: String, summaryColor: Color = Color.Gray, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (summary.isNotEmpty()) Text(summary, color = summaryColor, fontSize = 12.sp, maxLines = 2)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.Gray)
+    }
+    HorizontalDivider(color = Color(0xFF26262E))
+}
+
+/** @brief A section page: back arrow + title, then its content (scrolling unless `scroll` is off). */
+@Composable
+private fun SettingsPage(title: String, onBack: () -> Unit, scroll: Boolean = true, content: @Composable () -> Unit) {
+    BackHandler { onBack() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        val m = if (scroll) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
+        Column(m.padding(16.dp, 0.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}
+
 @Composable
 fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
     val ctx = LocalContext.current
-    var wifi by remember { mutableStateOf(prefs.wifiOnly) }
-    var charging by remember { mutableStateOf(prefs.chargingOnly) }
-    var videos by remember { mutableStateOf(prefs.uploadVideos) }
-    var paused by remember { mutableStateOf(prefs.paused) }
-    var tick by remember { mutableStateOf(0) }
+    var page by rememberSaveable { mutableStateOf("") }
+    val caps by CapsStore.flow.collectAsState()
+    val v2 = caps?.v2 == true
+    val back: () -> Unit = { page = if (page == "failing" || page == "folders") "backup" else "" }
+    when (page) {
+        "server" -> SettingsPage(stringResource(R.string.settings_server), back) { ServerSettings(prefs, onUnpair) }
+        "backup" -> SettingsPage(stringResource(R.string.settings_backup), back) { BackupSettings(prefs, db) { page = it } }
+        "folders" -> SettingsPage(stringResource(R.string.folders_title), back, scroll = false) { FoldersScreen(prefs, db) }
+        "failing" -> SettingsPage(stringResource(R.string.settings_failing), back, scroll = false) { FailingItems(db) }
+        "remote" -> SettingsPage(stringResource(R.string.settings_remote_title), back) { RemoteSettings(prefs) }
+        "media" -> SettingsPage(stringResource(R.string.media_title), back) { MediaSettings(prefs) }
+        "storage" -> SettingsPage(stringResource(R.string.settings_storage), back) { StorageSettings(prefs, v2) }
+        "search" -> SettingsPage(stringResource(R.string.ondevice_title), back) { OnDeviceSearchSettings(prefs) }
+        else -> {
+            val counts = remember { db.counts() }
+            val fails = counts.second
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.tab_settings), Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                SectionRow(stringResource(R.string.settings_server), prefs.serverName.ifEmpty { prefs.serverUrl }) { page = "server" }
+                SectionRow(stringResource(R.string.settings_backup),
+                    if (prefs.paused) stringResource(R.string.settings_backup_paused)
+                    else stringResource(R.string.settings_backup_summary, counts.first, fails),
+                    if (fails > 0) Warn else Color.Gray) { page = "backup" }
+                SectionRow(stringResource(R.string.settings_remote_title),
+                    stringResource(if (prefs.remoteEnabled) R.string.settings_remote_on else R.string.settings_remote_off)) { page = "remote" }
+                if (v2) SectionRow(stringResource(R.string.media_title), stringResource(R.string.settings_media_summary)) { page = "media" }
+                SectionRow(stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { page = "storage" }
+                SectionRow(stringResource(R.string.ondevice_title),
+                    stringResource(if (prefs.onDeviceSearch) R.string.settings_search_on else R.string.settings_search_off)) { page = "search" }
+            }
+        }
+    }
+}
+
+/** @brief Server, account, what it offers, keys; test, unpair; this phone's code. */
+@Composable
+private fun ServerSettings(prefs: Prefs, onUnpair: () -> Unit) {
+    val ctx = LocalContext.current
     var pingMsg by remember { mutableStateOf("") }
     var pingBad by remember { mutableStateOf(false) }
     var account by remember { mutableStateOf(prefs.accountLabel()) }
@@ -85,100 +159,174 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
         account = prefs.accountLabel()
         if (err is AccountException) { pingMsg = ctx.getString(R.string.common_failed, err.message); pingBad = true }
     }
+    Text(stringResource(R.string.settings_server_line, prefs.serverName, prefs.serverUrl, prefs.deviceName), color = Color.LightGray)
+    if (account.isNotEmpty()) Text(account, color = Color.LightGray)
+    val c = caps
+    if (c != null) {
+        val mods = c.modules.filterValues { it }.keys.sorted().joinToString(", ")
+        val known = CapsStore.known(ctx)
+        Text(when {
+                c.v2 -> stringResource(R.string.settings_caps, c.api, mods)
+                known -> stringResource(R.string.settings_caps_old)
+                capsError.isNotEmpty() -> stringResource(R.string.settings_caps_unknown_reason, capsError)
+                else -> stringResource(R.string.settings_caps_unknown)
+            }, color = if (c.v2 || known) Color.Gray else MaterialTheme.colorScheme.error, fontSize = 12.sp)
+    }
+    Text(stringResource(R.string.settings_keys, Crypto.fingerprint(prefs.serverPub ?: ByteArray(32)), Crypto.fingerprint(prefs.publicKey)), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color.Gray)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { scope.launch { val (msg, bad) = withContext(Dispatchers.IO) { runCatching {
+            val j = Api(prefs).ping()
+            runCatching { CapsStore.refresh(ctx) }
+            val pub = j.optString("pub_key")
+            if (pub.isNotEmpty() && !Crypto.b64d(pub).contentEquals(prefs.serverPub ?: ByteArray(0)))
+                ctx.getString(R.string.settings_key_mismatch, j.optString("fingerprint")) to true
+            else ctx.getString(R.string.settings_reached, j.optString("name")) to false
+        }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
+            pingMsg = msg; pingBad = bad; account = prefs.accountLabel() } }) { Text(stringResource(R.string.settings_test_connection)) }
+        OutlinedButton(onClick = onUnpair, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.settings_unpair)) }
+    }
+    if (pingMsg.isNotEmpty()) Text(pingMsg, color = if (pingBad) MaterialTheme.colorScheme.error else Ok, fontSize = 13.sp)
+    HorizontalDivider()
+    Text(stringResource(R.string.settings_pairing_code), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text(stringResource(R.string.settings_pairing_help), color = Color.Gray, fontSize = 12.sp)
+    SelectionContainer { Text(prefs.myPairingCode(), fontFamily = FontFamily.Monospace, fontSize = 9.sp) }
+    OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, prefs.myPairingCode()), ctx.getString(R.string.settings_send_code))) }) { Text(stringResource(R.string.settings_share_code)) }
+}
+
+/** @brief Backup: status, the folders (own page), when it runs, free up space, and the
+ *  failing items as one line that opens their own page. */
+@Composable
+private fun BackupSettings(prefs: Prefs, db: Db, open: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var wifi by remember { mutableStateOf(prefs.wifiOnly) }
+    var charging by remember { mutableStateOf(prefs.chargingOnly) }
+    var videos by remember { mutableStateOf(prefs.uploadVideos) }
+    var paused by remember { mutableStateOf(prefs.paused) }
+    var tick by remember { mutableStateOf(0) }
     val counts = remember(tick) { db.counts() }
     val purgeable = remember(tick) { db.purgeCandidates() }
+    val policies = remember(tick) { db.policies() }
     var pendingPurge by remember { mutableStateOf<List<Long>>(emptyList()) }
     val purgeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) { db.markPurged(pendingPurge); tick++ }
         pendingPurge = emptyList()
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.settings_server), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.settings_server_line, prefs.serverName, prefs.serverUrl, prefs.deviceName), color = Color.LightGray)
-        if (account.isNotEmpty()) Text(account, color = Color.LightGray)
-        val c = caps
-        if (c != null) {
-            val mods = c.modules.filterValues { it }.keys.sorted().joinToString(", ")
-            val known = CapsStore.known(ctx)
-            Text(when {
-                    c.v2 -> stringResource(R.string.settings_caps, c.api, mods)
-                    known -> stringResource(R.string.settings_caps_old)
-                    capsError.isNotEmpty() -> stringResource(R.string.settings_caps_unknown_reason, capsError)
-                    else -> stringResource(R.string.settings_caps_unknown)
-                }, color = if (c.v2 || known) Color.Gray else MaterialTheme.colorScheme.error, fontSize = 12.sp)
-        }
-        Text(stringResource(R.string.settings_keys, Crypto.fingerprint(prefs.serverPub ?: ByteArray(32)), Crypto.fingerprint(prefs.publicKey)), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color.Gray)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { scope.launch { val (msg, bad) = withContext(Dispatchers.IO) { runCatching {
-                val j = Api(prefs).ping()
-                runCatching { CapsStore.refresh(ctx) }
-                val pub = j.optString("pub_key")
-                if (pub.isNotEmpty() && !Crypto.b64d(pub).contentEquals(prefs.serverPub ?: ByteArray(0)))
-                    ctx.getString(R.string.settings_key_mismatch, j.optString("fingerprint")) to true
-                else ctx.getString(R.string.settings_reached, j.optString("name")) to false
-            }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
-                pingMsg = msg; pingBad = bad; account = prefs.accountLabel() } }) { Text(stringResource(R.string.settings_test_connection)) }
-            OutlinedButton(onClick = onUnpair, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.settings_unpair)) }
-        }
-        if (pingMsg.isNotEmpty()) Text(pingMsg, color = if (pingBad) MaterialTheme.colorScheme.error else Ok, fontSize = 13.sp)
+    val reverify = remember(tick) { db.unverifiedCount() }
+    if (reverify > 0) Text(pluralRes(R.plurals.settings_reverify, reverify), color = Warn, fontSize = 12.sp)
+    Text(stringResource(R.string.settings_backup_status, counts.first, counts.second,
+        if (prefs.lastRun > 0) SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(prefs.lastRun)) else stringResource(R.string.settings_never)), color = Color.LightGray, fontSize = 13.sp)
+    if (prefs.lastError.isNotEmpty()) Text(prefs.lastError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+    Column {
+        val on = policies.values.count { it != "off" }
+        SectionRow(stringResource(R.string.folders_title), pluralRes(R.plurals.settings_folders_on, on)) { open("folders") }
+        if (counts.second > 0)
+            SectionRow(stringResource(R.string.settings_failing), pluralRes(R.plurals.settings_failing_n, counts.second), Warn) { open("failing") }
+    }
+    ToggleRow(stringResource(R.string.settings_wifi_only), wifi) { wifi = it; prefs.wifiOnly = it; UploadWorker.schedule(ctx, prefs) }
+    ToggleRow(stringResource(R.string.settings_charging_only), charging) { charging = it; prefs.chargingOnly = it; UploadWorker.schedule(ctx, prefs) }
+    ToggleRow(stringResource(R.string.settings_include_videos), videos) { videos = it; prefs.uploadVideos = it }
+    ToggleRow(stringResource(R.string.settings_pause_backup), paused) { paused = it; prefs.paused = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { UploadWorker.runNow(ctx); tick++ }) { Text(stringResource(R.string.settings_back_up_now)) }
+        Button(onClick = {
+            pendingPurge = purgeable
+            val pi = UploadWorker.purgeIntent(ctx, purgeable)
+            if (pi != null) purgeLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) else { db.markPurged(purgeable); tick++ }
+        }, enabled = purgeable.isNotEmpty()) { Text(stringResource(R.string.settings_free_up, purgeable.size)) }
+    }
+    Text(stringResource(R.string.settings_free_up_help), color = Color.Gray, fontSize = 12.sp)
+}
 
-        if (c != null && c.v2) {
-            HorizontalDivider()
-            MediaSettings(prefs)
+/** @brief The files that keep failing, grouped by what went wrong (one line per reason,
+ *  however many files it hit), and "Retry all". */
+@Composable
+private fun FailingItems(db: Db) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    val fails = remember(tick) { db.failures(5000) }
+    val groups = remember(fails) { fails.groupBy { it.third.ifBlank { "?" } }.entries.sortedByDescending { it.value.size } }
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(pluralRes(R.plurals.settings_failing_n, fails.size), Modifier.weight(1f), color = Color.LightGray)
+        Button(onClick = { db.clearFailures(); UploadWorker.runNow(ctx); tick++ }, enabled = fails.isNotEmpty()) { Text(stringResource(R.string.settings_retry_all)) }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(groups, key = { it.key }) { g ->
+            Column(Modifier.fillMaxWidth().clickable { openGroup = if (openGroup == g.key) null else g.key }.padding(vertical = 8.dp)) {
+                Text(g.key, fontSize = 13.sp, maxLines = if (openGroup == g.key) 10 else 2)
+                Text(pluralRes(R.plurals.settings_failing_n, g.value.size), color = Color.Gray, fontSize = 11.sp)
+                if (openGroup == g.key) g.value.take(200).forEach { (id, n, _) ->
+                    Text(stringResource(R.string.settings_failing_item_short, id, n), fontSize = 11.sp, color = Color.Gray)
+                }
+            }
+            HorizontalDivider(color = Color(0xFF26262E))
         }
+    }
+}
 
-        HorizontalDivider()
-        Text(stringResource(R.string.settings_backup), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        val reverify = remember(tick) { db.unverifiedCount() }
-        if (reverify > 0) Text(pluralRes(R.plurals.settings_reverify, reverify),
-            color = Warn, fontSize = 12.sp)
-        Text(stringResource(R.string.settings_backup_status, counts.first, counts.second,
-            if (prefs.lastRun > 0) SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(prefs.lastRun)) else stringResource(R.string.settings_never)), color = Color.LightGray, fontSize = 13.sp)
-        if (prefs.lastError.isNotEmpty()) Text(prefs.lastError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-        ToggleRow(stringResource(R.string.settings_wifi_only), wifi) { wifi = it; prefs.wifiOnly = it; UploadWorker.schedule(ctx, prefs) }
-        ToggleRow(stringResource(R.string.settings_charging_only), charging) { charging = it; prefs.chargingOnly = it; UploadWorker.schedule(ctx, prefs) }
-        ToggleRow(stringResource(R.string.settings_include_videos), videos) { videos = it; prefs.uploadVideos = it }
-        ToggleRow(stringResource(R.string.settings_pause_backup), paused) { paused = it; prefs.paused = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { UploadWorker.runNow(ctx); tick++ }) { Text(stringResource(R.string.settings_back_up_now)) }
-            Button(onClick = {
-                pendingPurge = purgeable
-                val pi = UploadWorker.purgeIntent(ctx, purgeable)
-                if (pi != null) purgeLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) else { db.markPurged(purgeable); tick++ }
-            }, enabled = purgeable.isNotEmpty()) { Text(stringResource(R.string.settings_free_up, purgeable.size)) }
+/** @brief Remote access: what it is, why one might leave it off, the switch and a test. */
+@Composable
+private fun RemoteSettings(prefs: Prefs) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var remote by remember { mutableStateOf(prefs.remoteEnabled) }
+    var linkMsg by remember { mutableStateOf(prefs.linkStatus) }
+    var linkBad by remember { mutableStateOf(false) }
+    Text(stringResource(R.string.settings_remote_what, prefs.serverUrl.ifEmpty { prefs.serverName }), fontSize = 14.sp)
+    Text(stringResource(R.string.settings_remote_why_off), color = Color.Gray, fontSize = 12.sp)
+    ToggleRow(stringResource(R.string.settings_remote), remote) { remote = it; prefs.remoteEnabled = it; Remote.recheck() }
+    if (linkMsg.isNotEmpty()) Text(linkMsg, color = if (linkBad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
+    OutlinedButton(onClick = { scope.launch {
+        linkMsg = ctx.getString(R.string.settings_connecting); linkBad = false
+        val (msg, bad) = withContext(Dispatchers.IO) {
+            runCatching { Remote.test(ctx, prefs) }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
+        linkMsg = msg; linkBad = bad } }, enabled = remote) { Text(stringResource(R.string.settings_test_remote)) }
+    Text(stringResource(R.string.settings_remote_backup_note), color = Color.Gray, fontSize = 12.sp)
+}
+
+/** @brief Cache size (a slider, like read-ahead), what is used, clear. */
+@Composable
+private fun StorageSettings(prefs: Prefs, v2: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableStateOf(0) }
+    var usage by remember { mutableStateOf("") }
+    LaunchedEffect(tick) {
+        usage = withContext(Dispatchers.IO) {
+            try { ctx.getString(R.string.media_usage, formatBytes(MediaCache.lruBytes(ctx)), formatBytes(MediaCache.offlineBytes(ctx))) }
+            catch (e: Exception) { "" }
         }
-        Text(stringResource(R.string.settings_free_up_help), color = Color.Gray, fontSize = 12.sp)
-        val fails = remember(tick) { db.failures() }
-        if (fails.isNotEmpty()) {
-            Text(stringResource(R.string.settings_failing), fontWeight = FontWeight.SemiBold)
-            fails.forEach { (id, n, e) -> Text(stringResource(R.string.settings_failing_item, id, n, e), fontSize = 11.sp, color = Color.Gray) }
-        }
+    }
+    if (v2) {
+        // log scale: 128 MB .. 32 GB, snapped to 64 MB below 1 GB and to 256 MB above
+        var pos by remember { mutableStateOf(CacheSize.toPos(prefs.cacheMb)) }
+        Text(stringResource(R.string.media_cache_size_value, formatBytes(CacheSize.fromPos(pos).toLong() shl 20)), fontSize = 14.sp)
+        Slider(value = pos, onValueChange = { pos = it }, valueRange = CacheSize.MIN_POS..CacheSize.MAX_POS,
+            onValueChangeFinished = { prefs.cacheMb = CacheSize.fromPos(pos) })
+        val free = remember { ctx.cacheDir.usableSpace }
+        Text(stringResource(R.string.media_cache_help, formatBytes(free)), color = Color.Gray, fontSize = 12.sp)
+        if (usage.isNotEmpty()) Text(usage, color = Color.LightGray, fontSize = 12.sp)
+        OutlinedButton(onClick = {
+            scope.launch {
+                withContext(Dispatchers.IO) { try { MediaCache.clearLru(ctx) } catch (e: Exception) { } }
+                Images.clear(ctx)
+                tick++
+            }
+        }) { Text(stringResource(R.string.media_clear_cache)) }
+    }
+    OutlinedButton(onClick = { ThumbCache.clear(ctx); Images.clear(ctx); app.cim.family.JsonCache.clear(ctx.filesDir) }) { Text(stringResource(R.string.settings_clear_cached)) }
+}
 
-        HorizontalDivider()
-        Text(stringResource(R.string.settings_away), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        var remote by remember { mutableStateOf(prefs.remoteEnabled) }
-        var linkMsg by remember { mutableStateOf(prefs.linkStatus) }
-        var linkBad by remember { mutableStateOf(false) }
-        Text(stringResource(R.string.settings_away_help, prefs.serverUrl), color = Color.Gray, fontSize = 12.sp)
-        ToggleRow(stringResource(R.string.settings_remote), remote) { remote = it; prefs.remoteEnabled = it; Remote.recheck() }
-        if (linkMsg.isNotEmpty()) Text(linkMsg, color = if (linkBad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
-        OutlinedButton(onClick = { scope.launch {
-            linkMsg = ctx.getString(R.string.settings_connecting); linkBad = false
-            val (msg, bad) = withContext(Dispatchers.IO) {
-                runCatching { Remote.test(ctx, prefs) }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
-            linkMsg = msg; linkBad = bad } }, enabled = remote) { Text(stringResource(R.string.settings_test_remote)) }
-
-        HorizontalDivider()
-        OnDeviceSearchSettings(prefs)
-
-        HorizontalDivider()
-        Text(stringResource(R.string.settings_pairing_code), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.settings_pairing_help), color = Color.Gray, fontSize = 12.sp)
-        SelectionContainer { Text(prefs.myPairingCode(), fontFamily = FontFamily.Monospace, fontSize = 9.sp) }
-        OutlinedButton(onClick = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, prefs.myPairingCode()), ctx.getString(R.string.settings_send_code))) }) { Text(stringResource(R.string.settings_share_code)) }
-        OutlinedButton(onClick = { ThumbCache.clear(ctx); Images.clear(ctx) }) { Text(stringResource(R.string.settings_clear_cached)) }
-        Spacer(Modifier.height(24.dp))
+/** @brief The cache size slider's scale: position = log2(MB). */
+object CacheSize {
+    const val MIN_POS = 7f       // 128 MB
+    const val MAX_POS = 15f      // 32 GB
+    fun toPos(mb: Int): Float = (kotlin.math.ln(maxOf(128, mb).toDouble()) / kotlin.math.ln(2.0)).toFloat().coerceIn(MIN_POS, MAX_POS)
+    fun fromPos(p: Float): Int {
+        val mb = Math.pow(2.0, p.toDouble())
+        val step = if (mb < 1024) 64.0 else 256.0
+        return (Math.round(mb / step) * step).toInt().coerceIn(128, 32768)
     }
 }
 
@@ -197,7 +345,6 @@ private fun OnDeviceSearchSettings(prefs: Prefs) {
     val installed = remember(tick) { OnDevice.installed(ctx) }
     // the first size() reads the whole index file: not on the main thread
     val indexed by produceState(0, tick) { value = if (installed) withContext(Dispatchers.IO) { LocalIndex.size(ctx) } else 0 }
-    Text(stringResource(R.string.ondevice_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
     Text(stringResource(R.string.ondevice_help), color = Color.Gray, fontSize = 12.sp)
     ToggleRow(stringResource(R.string.ondevice_toggle), on) {
         on = it; prefs.onDeviceSearch = it; EmbedWorker.schedule(ctx, prefs)
@@ -255,23 +402,12 @@ private fun OnDeviceSearchSettings(prefs: Prefs) {
 @Composable
 private fun MediaSettings(prefs: Prefs) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var audioMin by remember { mutableStateOf(prefs.audioAheadMin.toFloat()) }
     var videoMin by remember { mutableStateOf(prefs.videoAheadMin.toFloat()) }
-    var cacheMb by remember { mutableStateOf(prefs.cacheMb) }
     var cellStream by remember { mutableStateOf(prefs.cellularStreaming) }
     var cellPrefetch by remember { mutableStateOf(prefs.cellularPrefetch) }
     var dlWifi by remember { mutableStateOf(prefs.downloadsWifiOnly) }
-    var usage by remember { mutableStateOf("") }
-    var tick by remember { mutableStateOf(0) }
-    LaunchedEffect(tick) {
-        usage = withContext(Dispatchers.IO) {
-            try { ctx.getString(R.string.media_usage, formatBytes(MediaCache.lruBytes(ctx)), formatBytes(MediaCache.offlineBytes(ctx))) }
-            catch (e: Exception) { "" }
-        }
-    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.media_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.media_ahead_music, audioMin.toInt()), fontSize = 14.sp)
         Slider(value = audioMin, onValueChange = { audioMin = it }, valueRange = 0f..120f, steps = 23,
             onValueChangeFinished = { prefs.audioAheadMin = audioMin.toInt() })
@@ -279,20 +415,8 @@ private fun MediaSettings(prefs: Prefs) {
         Slider(value = videoMin, onValueChange = { videoMin = it }, valueRange = 0f..60f, steps = 11,
             onValueChangeFinished = { prefs.videoAheadMin = videoMin.toInt() })
         Text(stringResource(R.string.media_ahead_help), color = Color.Gray, fontSize = 12.sp)
-        Text(stringResource(R.string.media_cache_size), fontSize = 14.sp)
-        val gb = stringResource(R.string.unit_gb); val mb = stringResource(R.string.unit_mb)
-        ChipRow(listOf(256, 512, 1024, 2048, 4096).map { it.toString() to (if (it >= 1024) gb.format(it / 1024) else mb.format(it)) },
-            cacheMb.toString()) { v -> val n = v.toIntOrNull() ?: 1024; cacheMb = n; prefs.cacheMb = n }
         ToggleRow(stringResource(R.string.media_stream_cellular), cellStream) { cellStream = it; prefs.cellularStreaming = it }
         ToggleRow(stringResource(R.string.media_ahead_cellular), cellPrefetch) { cellPrefetch = it; prefs.cellularPrefetch = it }
         ToggleRow(stringResource(R.string.media_downloads_wifi), dlWifi) { dlWifi = it; prefs.downloadsWifiOnly = it; Downloads.start(ctx, replace = true) }
-        if (usage.isNotEmpty()) Text(usage, color = Color.LightGray, fontSize = 12.sp)
-        OutlinedButton(onClick = {
-            scope.launch {
-                withContext(Dispatchers.IO) { try { MediaCache.clearLru(ctx) } catch (e: Exception) { } }
-                Images.clear(ctx)
-                tick++
-            }
-        }) { Text(stringResource(R.string.media_clear_cache)) }
     }
 }

@@ -194,6 +194,17 @@ def extend_media_type(kind, *, exts=(), unambiguous_exts=None, uploadable_exts=N
     return kind
 
 
+def without_kinds_clause(column="rel_path", kinds=("audio", "book")):
+    """! @brief A parameter-free SQL condition false for rows whose extension belongs to one
+    of `kinds` for sure (their unambiguous extensions): e.g. a photo app's grid, which
+    shows pictures and videos, not songs or books. "" when none of the kinds is registered."""
+    exts = sorted({e.lower() for k in kinds for e in (_MEDIA_TYPES.get(k) or {}).get("unambiguous_exts", ())
+                   if e and "'" not in e})
+    if not exts:
+        return ""
+    return "NOT (" + " OR ".join(f"lower({column}) LIKE '%{e}'" for e in exts) + ")"
+
+
 def media_group(kind, group):
     """! @brief Extensions registered under `group` within `kind`."""
     return _MEDIA_TYPES.get(kind, {}).get("groups", {}).get(group, set())

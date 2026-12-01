@@ -26,6 +26,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cim.family.Images
+import app.cim.family.JsonCache
+import kotlinx.coroutines.asContextElement
 import app.cim.family.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -139,20 +143,35 @@ fun Row2(title: String, subtitle: String, onClick: () -> Unit,
 /**
  * @brief Runs `load` off the main thread (again when `key` changes or on Retry) and
  * shows a spinner, the error with a Retry button, or `content(result)`.
+ *
+ * What the screen showed last time comes first: `load` runs once answering every
+ * ApiV2.getJson from the saved answers (JsonCache), then against the server. While the
+ * server is being reached the saved copy shows with a thin progress line; if it can't be
+ * reached the saved copy stays, with a note and Retry, instead of an error page.
  */
 @Composable
 fun <T> Loader(key: Any?, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var attempt by remember(key) { mutableStateOf(0) }
     var result by remember(key) { mutableStateOf<Result<T>?>(null) }
+    var stale by remember(key) { mutableStateOf(false) }          // showing the saved copy
+    var staleError by remember(key) { mutableStateOf("") }        // ... because this failed
     LaunchedEffect(key, attempt) {
-        result = null
-        result = try {
+        staleError = ""
+        if (result == null || stale) {
+            val saved = try {
+                withContext(Dispatchers.IO + JsonCache.cacheOnly.asContextElement(true)) { load() }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (saved != null) { result = Result.success(saved); stale = true }
+        }
+        val fresh = try {
             Result.success(withContext(Dispatchers.IO) { load() })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+        if (fresh.isSuccess || !stale) { result = fresh; stale = false }
+        else staleError = fresh.exceptionOrNull()?.let { it.message ?: it.toString() } ?: ""
     }
     val r = result
     when {
@@ -162,9 +181,16 @@ fun <T> Loader(key: Any?, load: suspend () -> T, content: @Composable (T) -> Uni
             ErrorText(e?.message ?: e?.toString() ?: stringResource(R.string.common_failed_plain))
             Button(onClick = { attempt++ }) { Text(stringResource(R.string.common_retry)) }
         }
-        else -> {
-            @Suppress("UNCHECKED_CAST")
-            content(r.getOrNull() as T)
+        else -> Column(Modifier.fillMaxSize()) {
+            if (stale && staleError.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+            if (stale && staleError.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.common_saved_copy, staleError), Modifier.weight(1f), color = Color.Gray, fontSize = 12.sp)
+                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.common_retry)) }
+            }
+            Box(Modifier.weight(1f)) {
+                @Suppress("UNCHECKED_CAST")
+                content(r.getOrNull() as T)
+            }
         }
     }
 }

@@ -27,6 +27,8 @@ object Remote {
     private const val LINK_IDLE_MS = 3 * 60_000L
 
     private var link: Link? = null
+    /** The prefs the current link was made with (to save its DHT state when it closes). */
+    private var linkPrefs: Prefs? = null
     private var directAt = 0L
     private var directOk = false
     private val http = OkHttpClient.Builder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build()
@@ -37,6 +39,7 @@ object Remote {
                 try { Thread.sleep(30_000) } catch (e: InterruptedException) { break }
                 synchronized(this) {
                     val l = link
+                    if (l != null) linkPrefs?.let { keepState(it, l) }   // a warm table for whatever comes next
                     if (l != null && (!l.alive || l.idleMillis > LINK_IDLE_MS)) { l.close(); link = null }
                 }
             }
@@ -81,8 +84,21 @@ object Remote {
         return ctx.getString(R.string.remote_linked, l.pathNote, j.optString("name")) to false
     }
 
+    /** @brief Keep what this link learnt for the next one: the DHT nodes (merged with the
+     *  saved ones, so a session that reached nothing doesn't wipe a good table) and where
+     *  the server answered. */
+    private fun keepState(prefs: Prefs, l: Link) {
+        val fresh = l.dhtState()
+        if (fresh.isNotEmpty()) prefs.dhtState = Dht.mergeState(prefs.dhtState, fresh)
+        if (l.alive) l.serverAddrs().takeIf { it.isNotEmpty() }?.let { prefs.lastServerAddrs = it.joinToString("\n") }
+    }
+
+    private fun lastServer(prefs: Prefs): List<InetSocketAddress> =
+        lines(prefs.lastServerAddrs).mapNotNull { LinkProto.splitHostPort(it, 0) }
+            .filter { it.second > 0 }.mapNotNull { LinkProto.resolve(it.first, it.second).firstOrNull() }
+
     private fun ensureLink(prefs: Prefs): Link {
-        link?.let { if (it.alive) return it; it.close() }
+        link?.let { if (it.alive) return it; keepState(prefs, it); it.close() }
         link = null
         if (lines(prefs.remoteGateways).isEmpty() && !prefs.remoteDht) {
             prefs.linkStatus = prefs.str(R.string.remote_no_link, prefs.str(R.string.remote_no_gateway))
@@ -90,12 +106,12 @@ object Remote {
         }
         val cfg = LinkConfig(prefs.privateKey, prefs.serverPub ?: throw ApiException(prefs.str(R.string.error_not_paired)),
             gateways = lines(prefs.remoteGateways), stun = lines(prefs.remoteStun), dht = prefs.remoteDht,
-            dhtState = prefs.dhtState)
+            dhtState = prefs.dhtState, lastServer = lastServer(prefs))
         val l = Link(cfg)
         try {
             // DHT only (no gateway): a knock plus a lookup take ~40 s on a cold table; allow two rounds
             try { l.connect(if (lines(prefs.remoteGateways).isEmpty()) 90_000 else 45_000) }
-            finally { l.dhtState().takeIf { it.isNotEmpty() }?.let { prefs.dhtState = it } }   // warm next time
+            finally { keepState(prefs, l) }   // warm next time (merged: a failed attempt keeps the old table)
             l.serveLocal()
         } catch (e: Exception) {
             l.close()
@@ -104,6 +120,7 @@ object Remote {
         }
         prefs.linkStatus = prefs.str(R.string.remote_link, l.pathNote)
         link = l
+        linkPrefs = prefs
         return l
     }
 

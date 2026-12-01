@@ -26,6 +26,8 @@ class Prefs(ctx: Context) {
     private val appCtx: Context = ctx.applicationContext
     /** @brief A string resource in the phone's language (for code with no Context of its own). */
     fun str(id: Int, vararg args: Any?): String = appCtx.getString(id, *args)
+    /** @brief The app's files dir (the JSON answer cache lives under it). */
+    val filesDir: java.io.File get() = appCtx.filesDir
     private val p = EncryptedSharedPreferences.create(
         ctx, "cim_family_secure",
         MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
@@ -84,6 +86,8 @@ class Prefs(ctx: Context) {
     // on-device semantic search (ondevice.kt): off until the user turns it on
     /** DHT node id + nodes from the last remote link (link.kt Dht.exportState): a warm start. */
     var dhtState: String get() = p.getString("dht_state", "") ?: ""; set(v) = p.edit().putString("dht_state", v).apply()
+    /** Where the server answered over the remote link last time ("ip:port" lines, Link.serverAddrs). */
+    var lastServerAddrs: String get() = p.getString("link_last_server", "") ?: ""; set(v) = p.edit().putString("link_last_server", v).apply()
 
     var onDeviceSearch: Boolean get() = p.getBoolean("od_search", false); set(v) = p.edit().putBoolean("od_search", v).apply()
     var embedModelUrl: String get() = p.getString("od_model_url", null)?.takeIf { it.isNotBlank() } ?: OnDevice.DEFAULT_URL
@@ -216,8 +220,10 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "cim_family.db", null, 2) {
     }
     fun failures(limit: Int = 50): List<Triple<Long, Int, String>> = readableDatabase.rawQuery(
         "SELECT media_id, attempts, error FROM failures ORDER BY at DESC LIMIT $limit", null).use { c ->
-        val out = ArrayList<Triple<Long, Int, String>>(); while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getInt(1), c.getString(2))); out
+        val out = ArrayList<Triple<Long, Int, String>>(); while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getInt(1), c.getString(2) ?: "")); out
     }
+    /** @brief Forget every failure: the next run tries those files again, without backoff. */
+    fun clearFailures() { writableDatabase.delete("failures", null, null) }
 }
 
 open class ApiException(msg: String) : Exception(msg)

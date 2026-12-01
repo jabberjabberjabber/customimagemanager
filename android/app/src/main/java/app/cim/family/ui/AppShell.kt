@@ -8,21 +8,23 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,8 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -50,14 +55,31 @@ import kotlinx.coroutines.withContext
 
 private data class TabDef(val id: String, val label: Int, val icon: ImageVector)
 
+/** @brief Gallery (the server's photos and videos outside the libraries: family videos,
+ *  phone backups), Library (music, movies, TV, books: whichever the server has), Settings. */
 private fun tabsFor(caps: Caps): List<TabDef> {
     val out = ArrayList<TabDef>()
-    out.add(TabDef("photos", R.string.tab_photos, Icons.Default.PhotoLibrary))
-    if (caps.v2 && caps.has("music")) out.add(TabDef("music", R.string.tab_music, Icons.Default.LibraryMusic))
-    if (caps.v2 && (caps.has("tv") || caps.has("movies"))) out.add(TabDef("video", R.string.tab_video, Icons.Default.Theaters))
-    if (caps.v2 && caps.has("books")) out.add(TabDef("books", R.string.tab_books, Icons.Default.AutoStories))
+    out.add(TabDef("gallery", R.string.tab_gallery, Icons.Default.PhotoLibrary))
+    if (librariesFor(caps).isNotEmpty()) out.add(TabDef("library", R.string.tab_library, Icons.Default.LibraryMusic))
     out.add(TabDef("settings", R.string.tab_settings, Icons.Default.Settings))
     return out
+}
+
+/** @brief The libraries this server offers the phone's account, in the Library tab's order. */
+private fun librariesFor(caps: Caps): List<Pair<String, Int>> {
+    if (!caps.v2) return emptyList()
+    val out = ArrayList<Pair<String, Int>>()
+    if (caps.has("music")) out.add("music" to R.string.tab_music)
+    if (caps.has("movies")) out.add("movies" to R.string.video_movies)
+    if (caps.has("tv")) out.add("tv" to R.string.video_tv)
+    if (caps.has("books")) out.add("books" to R.string.tab_books)
+    return out
+}
+
+/** @brief Taps on an overlay stay there: the screen it covers is still composed (so it
+ *  keeps its scroll position) but must not get the clicks. */
+private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
 }
 
 /** @brief Pairing, then the tabbed app: one tab per server module the account may use. */
@@ -72,7 +94,17 @@ fun App(prefs: Prefs) {
     val capsState by CapsStore.flow.collectAsState()
     val caps: Caps = capsState ?: initialCaps
     val stack = remember { mutableStateListOf<Route>() }
-    var tab by remember { mutableStateOf("photos") }
+    var tab by rememberSaveable { mutableStateOf("gallery") }
+    var library by rememberSaveable { mutableStateOf("") }
+    // opened from the server's QR link while already paired: say so (pairing again
+    // needs Unpair first, in Settings -> Server)
+    val linked by app.cim.family.PendingPairing.code.collectAsState()
+    LaunchedEffect(linked) {
+        if (linked != null) {
+            android.widget.Toast.makeText(ctx, ctx.getString(R.string.pairing_already, prefs.serverName), android.widget.Toast.LENGTH_LONG).show()
+            app.cim.family.PendingPairing.code.value = null
+        }
+    }
     var askedNotify by remember { mutableStateOf(false) }
     val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -101,17 +133,14 @@ fun App(prefs: Prefs) {
     BackHandler(enabled = stack.isEmpty() && current != tabs.first().id) { tab = tabs.first().id }
 
     val top: Route? = stack.lastOrNull()
-    if (top != null && top.fullScreen) {
-        when (top) {
-            is Route.Viewer -> ViewerScreen(api, top.item) { pop() }
-            is Route.Video -> VideoPlayerScreen(top.spec) { pop() }
-            is Route.NowPlaying -> NowPlayingScreen { pop() }
-            else -> {}
-        }
-        return
-    }
+    // the pushed screen shown inside the tabs (an album, a show); a full-screen one (the
+    // photo viewer, the video player) goes over everything. Neither replaces what is
+    // under it: the tab stays composed, so closing a photo comes back to the same place
+    // in the grid instead of the top.
+    val under: Route? = stack.lastOrNull { !it.fullScreen }
     val pushFn: (Route) -> Unit = { r -> push(r) }
     val popFn: () -> Unit = { pop() }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(bottomBar = {
         Column {
             if (caps.v2) MiniPlayer { push(Route.NowPlaying) }
@@ -128,22 +157,51 @@ fun App(prefs: Prefs) {
         }
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (top != null) {
-                RouteScreen(top, pushFn, popFn)
-            } else {
-                when (current) {
-                    "photos" -> PhotosTab(prefs, db, api, caps.has("gallery") || !caps.v2) { item ->
-                        if (item.video && caps.v2) push(Route.Video(VideoSpec(item.path, item.path.substringAfterLast('/'), "", null, emptyList(), "")))
-                        else push(Route.Viewer(item))
-                    }
-                    "music" -> MusicTab(caps, pushFn)
-                    "video" -> VideoTab(caps, pushFn)
-                    "books" -> BooksTab(pushFn)
-                    else -> SettingsScreen(prefs, db) {
-                        PlayerConnection.clear()
-                        prefs.unpair(); CapsStore.clear(ctx); stack.clear(); paired = false
-                    }
+            when (current) {
+                "gallery" -> GalleryTab(prefs, api, caps.has("gallery") || !caps.v2, { tab = "settings" }) { item ->
+                    if (item.video && caps.v2) push(Route.Video(VideoSpec(item.path, item.path.substringAfterLast('/'), "", null, emptyList(), "")))
+                    else push(Route.Viewer(item))
                 }
+                "library" -> LibraryTab(caps, librariesFor(caps), library, { library = it }, pushFn)
+                else -> SettingsScreen(prefs, db) {
+                    PlayerConnection.clear()
+                    prefs.unpair(); CapsStore.clear(ctx); stack.clear(); paired = false
+                }
+            }
+            if (under != null) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
+                RouteScreen(under, pushFn, popFn)
+            }
+        }
+    }
+    if (top != null && top.fullScreen) Box(Modifier.fillMaxSize().background(Color.Black).blockTouches()) {
+        when (top) {
+            is Route.Viewer -> ViewerScreen(api, top.item) { pop() }
+            is Route.Video -> VideoPlayerScreen(top.spec) { pop() }
+            is Route.NowPlaying -> NowPlayingScreen { pop() }
+            else -> {}
+        }
+    }
+    }
+}
+
+/** @brief The Library tab: one row of the server's libraries (music, movies, TV, books),
+ *  then that library's own screens. */
+@Composable
+private fun LibraryTab(caps: Caps, libs: List<Pair<String, Int>>, selected: String, onSelect: (String) -> Unit, push: (Route) -> Unit) {
+    if (libs.isEmpty()) return
+    val cur = libs.firstOrNull { it.first == selected }?.first ?: libs.first().first
+    Column(Modifier.fillMaxSize()) {
+        if (libs.size > 1) {
+            TabRow(selectedTabIndex = libs.indexOfFirst { it.first == cur }) {
+                for ((id, label) in libs) Tab(selected = id == cur, onClick = { onSelect(id) }, text = { Text(stringResource(label)) })
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            when (cur) {
+                "music" -> MusicTab(caps, push)
+                "movies" -> MoviesSection(push)
+                "tv" -> TvSection(push)
+                else -> BooksTab(push)
             }
         }
     }

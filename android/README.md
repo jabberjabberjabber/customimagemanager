@@ -6,27 +6,30 @@ Same wire format as `modules/family_share/crypto.py`: X25519 + HKDF + AES-256-GC
 so the server, your family's instances and this app all speak one protocol.
 
 What it does
-- **Backup folders** (Backup tab): every MediaStore bucket (Camera, Screenshots,
+- **Backup folders** (Settings -> Backup -> Backup folders): every MediaStore bucket (Camera, Screenshots,
   WhatsApp Images, ...) gets a policy - *Off*, *Keep* (upload, leave the copy on
   the phone) or *Upload & purge* (upload; later free it from the phone).
 - Uploads run in the background (WorkManager): on a new-photo trigger, every 15
   minutes, and on "Back up now". Wi-Fi-only / charging-only / videos are toggles.
   Hashes are checked against the server in one batch so a first sync of a big
   library doesn't need one round trip per photo.
-- **Free up space** (Settings): removes photos that are already on the server
+- **Free up space** (Settings -> Backup): removes photos that are already on the server
   from *Upload & purge* folders. Android requires you to confirm the batch - the
   app cannot silently delete media it didn't create.
-- **Photos** tab -> *Library*: the server's whole library as a day-grouped grid,
-  thumbnails and full images fetched sealed to this phone's key; videos play in
+- **Gallery** tab: the server's photos and videos outside the libraries (family
+  videos, phone backups; no songs or books) as a day-grouped grid. The copy saved
+  last time shows at once while the server is reached; closing a photo returns to
+  the same place in the grid. Thumbnails and full images are fetched sealed to this phone's key; videos play in
   the in-app player (streamed, decrypted on the fly) on a v2 server, or open in
   the system player after decrypting to the app's private cache on an older one.
 - Keys live in hardware-backed EncryptedSharedPreferences and are excluded from
   device backups.
 
 Music, video and books (servers with the v2 phone API)
-- The tabs follow the server: on start the app asks `inbound/caps`
-  (`modules/family_share/PHONE_API.md`) and shows Music / Video / Books only for
-  modules that are loaded there and that the phone's account may use. A server
+- **Library** tab: Music, Movies, TV and Books, each shown only when the server
+  has that module and the phone's account may use it: on start the app asks
+  `inbound/caps` (`modules/family_share/PHONE_API.md`). Every list shows the answer
+  saved last time at once, then the server's. A server
   without `caps` is treated as photos-only. The answer is remembered, so the app
   opens on the right tabs offline.
 - **Music**: Radio, Offline, Playlists, Albums, Artists, Songs (search, incl.
@@ -90,7 +93,7 @@ re-enabled); if the account is deleted its phones are removed and must be paired
 again from another account. Phones paired before accounts existed were given to
 the server's first admin and keep working unchanged.
 
-Away from home
+Remote access (away from home)
 - When the paired server URL doesn't answer (you're not on the home network and
   the server has no public address), the app finds the server through the
   server's **Remote access** module: rendezvous gateways and the BitTorrent DHT
@@ -100,7 +103,7 @@ Away from home
   carries photos. `Remote.kt` picks direct or link per request; `Api` doesn't
   know the difference.
 - The app learns the server's gateway list whenever it reaches the server
-  directly. Settings -> *Away from home* turns it off and tests the link.
+  directly. Settings -> *Remote access* explains it, turns it off and tests the link. The DHT nodes it learns and the address where the server answered are kept between links (a link that reached nothing never replaces a good saved table), so a reconnect starts warm.
 - When both ends sit behind strict (symmetric) NATs no link forms; backup waits
   until the phone is home again. IPv6 on both ends avoids NAT entirely.
 

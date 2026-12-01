@@ -55,6 +55,22 @@
         <button class="fs-btn fs-btn-sm fs-btn-danger fd-del">${esc(_t("common.remove"))}</button></td></tr>`;
   }
 
+  /** @brief The QR alone on a white screen, as large as fits at a whole number of
+   *  screen pixels per module: easy for a phone a step away. Any click / key closes it. */
+  function qrFullScreen(src, modules) {
+    const ov = document.createElement("div");
+    ov.style.cssText = "position:fixed;inset:0;z-index:1000;background:#fff;display:flex;align-items:center;justify-content:center;cursor:zoom-out";
+    const dpr = window.devicePixelRatio || 1;
+    const fit = Math.min(window.innerWidth, window.innerHeight) * 0.92 * dpr;
+    const per = modules ? Math.max(1, Math.floor(fit / modules)) : 0;
+    const px = per ? (per * modules) / dpr : Math.min(window.innerWidth, window.innerHeight) * 0.92;
+    ov.innerHTML = `<img src="${src}" alt="" style="width:${px}px;height:${px}px;image-rendering:pixelated">`;
+    const close = () => { ov.remove(); document.removeEventListener("keydown", close); };
+    ov.addEventListener("click", close);
+    document.addEventListener("keydown", close);
+    document.body.appendChild(ov);
+  }
+
   /** @brief Show the server's pairing code for a device under the table. The code
    *  says how the app reaches this server: remote access (default: the public URL when
    *  set, else / and when it doesn't answer the gateways / DHT) or the local address only. */
@@ -63,10 +79,16 @@
     after.after(box);
     async function fill(mode) {
       const d = await post("/key", { id, mode });
+      // drawn at a whole number of screen pixels per module (never scaled down to an
+      // uneven size: that is what made the phone need to touch the screen)
+      const side = (d.qr_modules || 0) * (d.qr_box || 5);
+      const css = side ? `width:${side / (window.devicePixelRatio || 1) * Math.max(1, Math.round(window.devicePixelRatio || 1))}px;` : "";
       const qr = d.qr_png
-        ? `<div class="fd-qr"><img src="${d.qr_png}" alt="${esc(T("qr_alt"))}"
-             style="width:240px;height:240px;image-rendering:pixelated;background:#fff;padding:4px;border-radius:4px">
-             <div class="fs-why">${esc(T("qr_scan"))}</div></div>`
+        ? `<div class="fd-qr"><img class="fd-qr-img" src="${d.qr_png}" alt="${esc(T("qr_alt"))}"
+             style="${css}max-width:100%;image-rendering:pixelated;background:#fff;padding:8px;border-radius:4px;cursor:zoom-in"
+             title="${esc(T("qr_bigger"))}">
+             <div class="fs-why">${esc(T("qr_scan"))}</div>
+             <button class="fs-btn fs-btn-sm fs-btn-ghost fd-qr-big">${esc(T("qr_bigger"))}</button></div>`
         : `<div class="fs-why">${esc(T("qr_unavailable"))}</div>`;
       box.innerHTML = `${qr}<div>${T("code_box", { device: esc(name), name: esc(d.name), fp: esc(d.fingerprint) })}</div>
         <div><label>${esc(T("reach_by"))}
@@ -84,6 +106,9 @@
         try { await navigator.clipboard.writeText(d.pairing_code); toast(_t("family_share.ui.copied")); } catch (_) { input.select(); }
       });
       box.querySelector(".fd-close").addEventListener("click", () => box.remove());
+      const big = () => qrFullScreen(d.qr_png, d.qr_modules || 0);
+      box.querySelector(".fd-qr-big")?.addEventListener("click", big);
+      box.querySelector(".fd-qr-img")?.addEventListener("click", big);
       box.querySelector(".fd-mode").addEventListener("change", (e) => fill(e.target.value).catch((er) => toast(er.message)));
     }
     try { await fill("remote"); } catch (e) { box.remove(); throw e; }

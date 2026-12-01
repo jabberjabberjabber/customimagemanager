@@ -222,9 +222,22 @@ object Crypto {
         return "fs1." + b64e(body.toString().toByteArray())
     }
 
+    private val CODE_RE = Regex("fs1\\.[A-Za-z0-9_=-]+")
+
+    /** @brief The pairing code inside whatever was scanned or pasted: the bare code, the
+     *  server's QR link (cimfamily://pair?code=fs1...), a share text around it, a code
+     *  wrapped over several lines. null when there is none. */
+    fun extractPairingCode(text: String): String? {
+        val t = if (text.contains("%")) (try { java.net.URLDecoder.decode(text, "UTF-8") } catch (e: Exception) { text }) else text
+        // just a code, maybe wrapped over lines: join it
+        val flat = t.replace(WS, "")
+        if (CODE_RE.matchEntire(flat) != null) return flat
+        // a code inside other text or a link: up to the first space / & / quote
+        return CODE_RE.find(t)?.value
+    }
+
     fun parsePairingCode(code: String): Pairing {
-        val c = code.trim()
-        if (!c.startsWith("fs1.")) throw IllegalArgumentException("not a family_share pairing code")
+        val c = extractPairingCode(code) ?: throw IllegalArgumentException("not a family_share pairing code")
         val d = try { JSONObject(String(b64d(c.substring(4)))) } catch (e: Exception) { throw IllegalArgumentException("pairing code is corrupt") }
         val name = d.optString("name"); val pub = d.optString("pub"); val key = d.optString("key")
         if (name.isEmpty() || pub.isEmpty() || key.isEmpty()) throw IllegalArgumentException("pairing code is missing fields")

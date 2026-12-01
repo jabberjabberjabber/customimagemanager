@@ -36,8 +36,12 @@ class ApiV2(private val prefs: Prefs) {
     /** @brief GET inbound/api/<path>?<query> -> the view's JSON. A `{"success": false}`
      *  answer throws its error. */
     fun getJson(path: String, query: Map<String, String> = emptyMap()): JSONObject {
-        v1.http.newCall(v1.req("/api/" + path + queryString(query)).get().build()).execute().use { r ->
-            return checkSuccess(openJson(r))
+        val key = path + queryString(query)
+        if (JsonCache.cacheOnly.get() == true) return JsonCache.read(prefs.filesDir, key) ?: throw JsonCache.Miss()
+        v1.http.newCall(v1.req("/api/" + key).get().build()).execute().use { r ->
+            val j = checkSuccess(openJson(r))
+            JsonCache.write(prefs.filesDir, key, j)
+            return j
         }
     }
 

@@ -83,21 +83,32 @@ MANIFEST = {
 FEATURE = "family_share"
 
 
+## @brief What a device's QR holds: the pairing code as a link the app opens, so a phone
+## camera's own QR reader hands it straight to the app (the app reads the bare code too).
+APP_PAIR_LINK = "cimfamily://pair?code="
+
+## @brief Pixels per QR module in the PNG; the page shows it at that size (or a whole
+## multiple), so every module is the same number of screen pixels: a scaled-down code
+## of ~85 modules in 240 px (under 3 px each, uneven) needs the phone almost touching it.
+QR_BOX = 5
+
+
 def _qr_data_url(text):
-    """! @brief A data: URL of a QR PNG for text, or None without the qrcode package."""
+    """! @brief (data: URL of a QR PNG for text, its modules across) or (None, 0) without
+    the qrcode package. Error correction M: a photo of a screen has glare and moire."""
     if not HAVE_QRCODE:
-        return None
+        return None, 0
     try:
         import base64
         import io
         buf = io.BytesIO()
-        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=6, border=4)
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=QR_BOX, border=4)
         q.add_data(text)
         q.make(fit=True)
         q.make_image().save(buf, format="PNG")
-        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), q.modules_count + 8
     except Exception:
-        return None
+        return None, 0
 DEVICES_TAB = "family_devices"
 DEVICES_FEATURE = "settings." + DEVICES_TAB      # Settings -> My devices: pair your own phones
 SCOPES = ("personal", "all")                     # what a phone sees of its owner's library
@@ -1433,7 +1444,12 @@ def register(host):
         db = host.db()
         # what the owner may see (personal tree, partners, shared albums; scope)
         clauses, params = host.files_clause("rel_path")
+        # the phone's gallery: pictures and videos outside the libraries (music, books,
+        # movies, tv have their own tabs); songs and books elsewhere are not photos
         filters = list(host.gallery_filters) + clauses
+        no_media = host.media.without_kinds_clause("rel_path", ("audio", "book"))
+        if no_media:
+            filters.append(no_media)
         where = "WHERE sha256 IS NOT NULL AND sha256<>''" + (" AND " + " AND ".join(filters) if filters else "")
         if since:
             where += " AND mtime>?"; params.append(since)
@@ -2072,7 +2088,8 @@ def register(host):
             return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         out = _pairing_code(p, mode=d.get("mode"))
         if isinstance(out, dict) and out.get("pairing_code"):
-            out["qr_png"] = _qr_data_url(out["pairing_code"])
+            out["qr_png"], out["qr_modules"] = _qr_data_url(APP_PAIR_LINK + out["pairing_code"])
+            out["qr_box"] = QR_BOX
         return jsonify(out)
     host.add_route("/api/family_share/devices/key", api_device_key, methods=["POST"],
                    feature=DEVICES_FEATURE, level="write")

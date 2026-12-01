@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -124,7 +125,10 @@ object ThumbCache {
 // -- setup: paste the server's pairing code, hand over ours ------------------
 @Composable
 fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
-    var code by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf(app.cim.family.PendingPairing.code.value ?: "") }
+    // opened from the server's QR link (cimfamily://pair?code=...): the code fills in
+    val linked by app.cim.family.PendingPairing.code.collectAsState()
+    LaunchedEffect(linked) { linked?.let { code = it; app.cim.family.PendingPairing.code.value = null } }
     var name by remember { mutableStateOf(prefs.deviceName) }
     var err by remember { mutableStateOf("") }
     var mine by remember { mutableStateOf<String?>(null) }
@@ -145,7 +149,7 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
                 val txt = withContext(Dispatchers.IO) { runCatching { QrScan.decode(ctx, uri) }.getOrNull() }
                 scanning = false
                 if (shot.exists()) shot.delete()
-                if (txt != null) { code = txt.trim(); err = "" }
+                if (txt != null) { code = Crypto.extractPairingCode(txt) ?: txt.trim(); err = "" }
                 else err = ctx.getString(R.string.setup_no_qr)
             }
         }
@@ -182,10 +186,10 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
     }
 }
 
-/** @brief The Photos tab: the server's library (when the account may browse it) and backup folders. */
+/** @brief The Gallery tab: the server's photos and videos outside the libraries (family
+ *  videos, phone backups), newest first. Backup folders are in Settings -> Backup. */
 @Composable
-fun PhotosTab(prefs: Prefs, db: Db, api: Api, galleryOn: Boolean, onOpen: (Api.Item) -> Unit) {
-    var sub by remember { mutableStateOf(if (galleryOn) "library" else "backup") }
+fun GalleryTab(prefs: Prefs, api: Api, galleryOn: Boolean, openSettings: () -> Unit, onOpen: (Api.Item) -> Unit) {
     val ctx = LocalContext.current
     // a phone item opens in the system viewer; library items in ours
     val open: (Api.Item) -> Unit = { item ->
@@ -193,16 +197,18 @@ fun PhotosTab(prefs: Prefs, db: Db, api: Api, galleryOn: Boolean, onOpen: (Api.I
             runCatching { ctx.startActivity(UploadWorker.viewIntent(OfflinePhotos.localUri(item), if (item.video) "video/*" else "image/*")) }
         } else onOpen(item)
     }
-    Column(Modifier.fillMaxSize()) {
-        val lib = "library" to stringResource(R.string.photos_library)
-        val bak = "backup" to stringResource(R.string.settings_backup)
-        val opts = if (galleryOn) listOf(lib, bak) else listOf(bak)
-        ChipRow(opts, sub) { sub = it }
-        Box(Modifier.weight(1f)) {
-            if (sub == "library" && galleryOn) TimelineScreen(api, open, prefs) else FoldersScreen(prefs, db)
-        }
+    if (galleryOn) { TimelineScreen(api, open, prefs); return }
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.gallery_not_allowed), color = Color.LightGray)
+        OutlinedButton(onClick = openSettings) { Text(stringResource(R.string.gallery_open_backup)) }
     }
 }
+
+/** @brief Not a photo or a video: songs and books the gallery leaves to the Library tab
+ *  (an older server, or a saved copy from before the server filtered them, still lists them). */
+private val LIBRARY_EXTS = setOf("mp3", "flac", "m4a", "ogg", "oga", "opus", "wav", "aac", "wma", "aiff", "aif",
+    "epub", "mobi", "azw", "azw3", "fb2", "cbz", "cbr", "cb7", "lrc", "cue")
+fun isGalleryItem(item: Api.Item): Boolean = item.path.substringAfterLast('.', "").lowercase() !in LIBRARY_EXTS
 
 // -- timeline: the server's library, newest first, grouped by day ------------
 @Composable
@@ -213,8 +219,19 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
     var results by remember { mutableStateOf<List<Api.Item>?>(null) }
     var searchNote by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    var items by remember { mutableStateOf<List<Api.Item>>(emptyList()) }
+    // what the server sent this session, and the saved copy from last time: the saved copy
+    // shows at once (no spinner while the server is reached), and fresh pages replace it
+    // as they come; its older part stays below them until the fresh pages get there
+    var fresh by remember { mutableStateOf<List<Api.Item>>(emptyList()) }
+    var saved by remember { mutableStateOf<List<Api.Item>>(emptyList()) }
     var total by remember { mutableStateOf(0) }
+    val items = remember(fresh, saved) {
+        if (saved.isEmpty()) fresh else {
+            val seen = fresh.mapTo(HashSet()) { it.path }
+            val lastT = fresh.lastOrNull()?.t ?: Double.MAX_VALUE
+            fresh + saved.filter { it.path !in seen && it.t <= lastT }
+        }
+    }
     var err by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     // offline: the server didn't answer; show cached thumbnails + the phone's own media
@@ -224,23 +241,31 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
     fun goOffline(why: String) {
         offline = true; err = why
         scope.launch {
-            items = withContext(Dispatchers.IO) { OfflinePhotos.offlineItems(ctx, hasMediaPermission(ctx)) }
-            total = items.size
+            saved = withContext(Dispatchers.IO) { OfflinePhotos.offlineItems(ctx, hasMediaPermission(ctx)).filter(::isGalleryItem) }
+            fresh = emptyList(); total = saved.size
         }
     }
     fun loadMore() {
-        if (offline || loading || (items.isNotEmpty() && items.size >= total)) return
+        if (offline || loading || (fresh.isNotEmpty() && fresh.size >= total)) return
         loading = true
         scope.launch {
             try {
-                val (page, n) = withContext(Dispatchers.IO) { api.timeline(items.size, 300) }
-                items = items + page; total = n; err = ""
+                val (page, n) = withContext(Dispatchers.IO) { api.timeline(fresh.size, 300) }
+                fresh = fresh + page.filter(::isGalleryItem); total = n; err = ""
+                if (fresh.size >= n || page.isEmpty()) saved = emptyList()     // the server's list is all here
                 val snap = items
                 withContext(Dispatchers.IO) { OfflinePhotos.save(ctx, snap, n) }
             } catch (e: Exception) {
                 val msg = e.message ?: e.toString()
-                if (items.isEmpty()) goOffline(msg) else err = msg
+                if (fresh.isEmpty()) goOffline(msg) else err = msg
             } finally { loading = false }
+        }
+    }
+    // the saved copy first, then the server
+    LaunchedEffect(Unit) {
+        if (fresh.isEmpty() && saved.isEmpty()) {
+            val c = withContext(Dispatchers.IO) { OfflinePhotos.cached(ctx).filter(::isGalleryItem) }
+            if (fresh.isEmpty() && !offline) saved = c
         }
     }
     LaunchedEffect(attempt) { loadMore() }
@@ -286,9 +311,14 @@ fun TimelineScreen(api: Api, onOpen: (Api.Item) -> Unit, prefs: Prefs? = null) {
                     Text(stringResource(R.string.photos_offline), fontWeight = FontWeight.SemiBold)
                     Text(stringResource(R.string.photos_offline_detail, err), color = Color.Gray, fontSize = 12.sp)
                 }
-                OutlinedButton(onClick = { offline = false; err = ""; items = emptyList(); total = 0; attempt++ }) { Text(stringResource(R.string.common_retry)) }
+                OutlinedButton(onClick = { offline = false; err = ""; fresh = emptyList(); saved = emptyList(); total = 0; attempt++ }) { Text(stringResource(R.string.common_retry)) }
             }
         } else if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+        else if (fresh.isEmpty() && saved.isNotEmpty() && loading)
+            Row(Modifier.fillMaxWidth().padding(8.dp, 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.photos_saved_copy), Modifier.padding(start = 8.dp), color = Color.Gray, fontSize = 12.sp)
+            }
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             groups.forEach { (day, its) ->
                 item(span = { GridItemSpan(maxLineSpan) }) { Text(day, Modifier.padding(10.dp, 12.dp, 10.dp, 4.dp), fontWeight = FontWeight.SemiBold) }
