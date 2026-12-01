@@ -60,6 +60,20 @@
       <span id="mt_saved" class="text-[10px] text-gray-500"></span>
     </div>
 
+    <!-- lyrics (music_lyrics.js): the .lrc beside the song or the file's own -->
+    <div class="border-t border-gray-800 pt-2 flex flex-col gap-1">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.lyrics.title') }}</span>
+        <span id="mt_lyrics_src" class="text-[10px] text-gray-500"></span>
+        <button onclick="musicLyricsFind(false)" title="{{ t('music.ui.lyrics.find_title') }}"
+          class="ml-auto text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('music.ui.lyrics.find') }}</button>
+        <button onclick="musicLyricsFind(true)" title="{{ t('music.ui.lyrics.refind_title') }}"
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('music.ui.lyrics.refind') }}</button>
+      </div>
+      <span id="mt_lyrics_state" class="text-[10px] text-gray-500"></span>
+      <pre id="mt_lyrics" class="text-xs text-gray-300 whitespace-pre-wrap font-sans max-h-64 overflow-y-auto"></pre>
+    </div>
+
     <div class="border-t border-gray-800 pt-2 text-[10px] text-gray-500 flex flex-col gap-1">
       <button onclick="musicFilterBy('artist', musicEditField('albumartist') || musicEditField('artist'))"
         class="text-left text-blue-400 hover:underline">{{ t('music.ui.all_by_artist') }}</button>

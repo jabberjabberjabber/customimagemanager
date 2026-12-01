@@ -43,6 +43,7 @@ from flask import g, request, jsonify, send_file, has_request_context, redirect
 
 from modules.model_broker import NoProviderError
 from . import music_lib as ml
+from . import music_import
 
 MANIFEST = {
     "id":          "music",
@@ -54,7 +55,7 @@ MANIFEST = {
     "requires":    [],
     "pip":         ["mutagen", "librosa"],
     "pip_optional": ["scikit-learn:sklearn"],
-    "assets":      ["music.js"],
+    "assets":      ["music.js", "music_lyrics.js"],
 }
 
 # .mp4 overlaps with video and stays video so a real video is never misfiled as
@@ -66,7 +67,7 @@ _MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".aac": "audio/aac",
          ".aif": "audio/aiff", ".m4a": "audio/mp4", ".m4p": "audio/mp4"}
 ## @brief Non-media files a ripped / downloaded album carries: cue sheets, rip logs,
 # AccurateRip / checksum reports, playlists. Stored as sent beside the tracks.
-MUSIC_SIDECARS = {".cue", ".log", ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".nfo",
+MUSIC_SIDECARS = {".cue", ".lrc", ".log", ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".nfo",
                   ".accurip", ".ffp", ".toc", ".md5", ".sfv", ".st5", ".crc", ".sha1", ".sha256"}
 
 
@@ -81,7 +82,7 @@ def register(host):
     host.register_media_type("audio", exts=AUDIO_EXTS, mime_map=_MIME)
     # the folders that hold music: tracks, their art and descriptions
     host.register_library_section("music", label="Music", kinds={"audio", "video", "image", "book"},
-                                  sidecars=MUSIC_SIDECARS)
+                                  sidecars=MUSIC_SIDECARS, gallery="module", gallery_default=True)
     def _migrate(conn):
         # has_cover: 1 / 0 once known, NULL until the track is (re)indexed
         try:
@@ -93,6 +94,7 @@ def register(host):
     host.register_feature("tab.music", "Music tab (read=listen, write=edit tags)",
                           section="gallery_tabs", section_label="Gallery tabs", default="read")
     host.add_asset("music.js")
+    host.add_asset("music_lyrics.js")
     host.register_left_pane("music_pane.html", tab_id="music", label="Music", feature="tab.music")
     # Same layout as books / comics: the browser on the left, the player in the
     # centre (swapped in by the media-mode registry), the tag editor as a
@@ -455,6 +457,37 @@ def register(host):
         finally:
             state["embedding"] = False
 
+    # -- Settings > Models > Audio embedding > "Run in the background" -------------
+    # The same work as embed_all, one track at a time on the host's background worker,
+    # with its progress bar: tracks whose vector is missing or from another model.
+    def _sweep_sig():
+        return _quick_audio()[0]
+
+    def _sweep_pending(_db, n, after=""):
+        sig = _sweep_sig()
+        if not sig:
+            return []
+        return [r[0] for r in db().execute(
+            "SELECT rel_path FROM music WHERE (emb IS NULL OR emb_sig IS NULL OR emb_sig!=?) "
+            "AND rel_path > ? ORDER BY rel_path LIMIT ?", (sig, after or "", n)).fetchall()]
+
+    def _sweep_run(rel_path, abs_path, _handle):
+        embed, sig, _ = _audio_handle()
+        vec = embed(abs_path)
+        if vec is None:
+            raise RuntimeError("no embedding for this track")
+        host.update_file(rel_path, table="music", dont_write=True,
+                         set={"emb": ml._pack_emb(vec), "emb_sig": sig})
+
+    def _sweep_progress(_db):
+        sig = _sweep_sig()
+        total = db().execute("SELECT COUNT(*) FROM music").fetchone()[0]
+        done = db().execute("SELECT COUNT(*) FROM music WHERE emb IS NOT NULL AND emb_sig=?",
+                            (sig,)).fetchone()[0] if sig else 0
+        return {"done": done, "total": total}
+
+    host.add_background_sweep("embed.audio", _sweep_pending, _sweep_run, progress=_sweep_progress)
+
     def where(clauses=(), params=(), column="rel_path"):
         """! @brief " WHERE ..." of the clauses plus the access policies' (another account's
         users/<name>/ tree is hidden from a signed-in user; admins and workers see all)."""
@@ -536,8 +569,31 @@ def register(host):
             log.error(f"music index {rel_path}: {e}")
         return True                      # handled: core skips the image path
     host.on("file.index", _file_index)
-    host.on("upload.stored", lambda rel_path, filename:
-            threading.Thread(target=index_all, daemon=True).start() if _is_music(rel_path) else None)
+    def _embed_one(rel_path, abs_path):
+        """! @brief One track's audio embedding (the import pipeline's last step)."""
+        embed, sig, _ = _audio_handle()
+        vec = embed(abs_path)
+        if vec is not None:
+            host.update_file(rel_path, table="music", dont_write=True,
+                             set={"emb": ml._pack_emb(vec), "emb_sig": sig})
+
+    music_import.register(host, file_index=_file_index, embed_one=_embed_one, is_video=_is_video, tr=tr)
+
+    def _upload_stored(rel_path, filename):
+        """! @brief A song arrived: the import pipeline (tags, lyrics, organize, index,
+        embedding), or just the index when the pipeline is off. Audio outside the music
+        library only goes through it when it may be organized into it."""
+        if not _is_track_file(rel_path):
+            return None
+        hint = music_import.upload_hint()
+        organize = hint if hint is not None else bool(host.config.get("music_organize_on_upload", False))
+        if host.config.get("music_import_on_upload", True) and (_is_music(rel_path) or
+                                                                (organize and _is_audio(rel_path))):
+            music_import.enqueue(rel_path, organize=hint)
+        elif _is_music(rel_path):
+            threading.Thread(target=index_all, daemon=True).start()
+        return None
+    host.on("upload.stored", _upload_stored)
 
     def _file_renamed(old_rel, new_rel):
         """! @brief A track keeps its row inside the sections; moved out it stops being

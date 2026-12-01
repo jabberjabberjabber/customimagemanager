@@ -198,3 +198,53 @@ def test_scope_and_nothing_to_undo(client, host, upload, templates):
     assert r.status_code == 404
     t = client.get("/api/reorganize/tokens").get_json()
     assert t["success"] and "year" in t["tokens"] and t["templates"]["image"] == "{year}"
+
+
+def test_per_library_templates_and_scope(app, client, host, upload, templates):
+    """Each library has its own template inside its own folder, an empty one leaves the
+    library alone, and a run scoped to one library touches nothing else."""
+    host.register_library_section("reolib", label="Reo", kinds={"image"})
+    saved = host.config.get("reorganize_library_templates")
+    try:
+        templates(template_image="{year}")
+        inside = upload("in.png", seed=81, folder="reolib/loose")
+        outside = upload("out.png", seed=82, folder=FOLDER + "/lib")
+        _set_date(host, inside, "2019-05-01"); _set_date(host, outside, "2018-02-01")
+        t = client.get("/api/reorganize/tokens").get_json()
+        assert {"reolib", "photos"} <= {lib["id"] for lib in t["libraries"]}
+        assert t["library_templates"]["reolib"] == ""                  # no default: left alone
+        j = _post(client, "/api/reorganize/preview", {"library": "reolib"})
+        assert [i["from"] for i in j["items"]] == [inside]
+        assert not j["items"][0]["changed"] and j["items"][0]["reason"] == "library not organized"
+        # an unsaved edit previews inside the library's folder
+        j = _post(client, "/api/reorganize/preview", {"library": "reolib",
+                                                      "templates": {"libraries": {"reolib": "{year}"}}})
+        moved_to = "reolib/2019/" + os.path.basename(inside)
+        assert j["items"][0]["to"] == moved_to
+        host.set_config("reorganize_library_templates", {"reolib": "{year}"}, save=False)
+        # the photos scope never sees the library's files
+        j = _post(client, "/api/reorganize/preview", {"library": "photos", "folder": FOLDER})
+        assert outside in [i["from"] for i in j["items"]] and inside not in [i["from"] for i in j["items"]]
+        j = _post(client, "/api/reorganize/run", {"library": "reolib", "sync": True, "dry_run": False})
+        assert j["status"]["moved"] == 1
+        assert os.path.exists(_media(moved_to)) and os.path.exists(_media(outside))
+        _cleanup(client, [moved_to, outside])
+    finally:
+        host.set_config("reorganize_library_templates", saved, save=False)
+        app.mt.unregister_library_section("reolib")
+        host._refresh_section_filter()
+
+
+def test_a_photos_template_never_moves_files_into_a_library(client, host, upload, templates):
+    """Music/ is the music library in any case; a per-kind template pointing there leaves
+    the file where it is (songs are organized by the music library's own template)."""
+    templates(template_image="Music/{year}")
+    fn = upload("intolib.png", seed=91, folder=FOLDER + "/x")
+    j = _post(client, "/api/reorganize/preview", {"filenames": [fn]})
+    assert not j["items"][0]["changed"] and "music library" in j["items"][0]["reason"]
+    _cleanup(client, [fn])
+
+
+def test_audio_default_is_not_the_music_library():
+    from modules.reorganize import module as rm
+    assert not rm._DEFAULT_TEMPLATES["audio"].lower().startswith("music")

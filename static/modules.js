@@ -167,6 +167,31 @@
       }
       input.setAttribute("list", dl.id);
       wrap.appendChild(dl);
+    } else if (f.kind === "checks") {
+      // a set of checkboxes; the value is the list of checked option values (or an
+      // {value: bool} map, where a missing value falls back to the option's default)
+      const on = (o) => Array.isArray(f.value) ? f.value.includes(o.value)
+        : (f.value && Object.prototype.hasOwnProperty.call(f.value, o.value)) ? !!f.value[o.value] : !!o.default;
+      const box = document.createElement("div");
+      box.className = "flex flex-wrap gap-x-4 gap-y-1";
+      box.dataset.checks = f.key;
+      for (const o of f.options || []) {
+        const l = document.createElement("label");
+        l.className = "inline-flex items-center gap-1";
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.value = o.value; cb.checked = on(o);
+        cb.addEventListener("change", () => save(f.key,
+          [...box.querySelectorAll("input[type=checkbox]")].filter((x) => x.checked).map((x) => x.value)));
+        l.appendChild(cb); l.appendChild(document.createTextNode(o.label));
+        box.appendChild(l);
+      }
+      wrap.appendChild(box);
+      if (f.help && !compact) {
+        const h = document.createElement("div");
+        h.className = "text-[10px] text-gray-500 mt-1"; h.textContent = f.help;
+        wrap.appendChild(h);
+      }
+      return wrap;
     } else if (f.kind === "toggle") {
       input = document.createElement("input");
       input.type = "checkbox"; input.checked = !!f.value;

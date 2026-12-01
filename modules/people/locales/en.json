@@ -283,7 +283,18 @@
       "rescan_confirm": "Run the face scan now as the current task (no reset)?",
       "queueing": "Queueing scan...",
       "scan_start_failed": "Scan failed to start.",
-      "scanning_n": "Scanning {n} image(s)..."
+      "scanning_n": "Scanning {n} image(s)...",
+      "regroup": "Split...",
+      "regroup_title": "Split this person into look-alike groups (two people merged by mistake)",
+      "regroup_working": "Grouping faces...",
+      "regroup_auto": "groups found",
+      "regroup_n": "{n} groups",
+      "regroup_head": "Split {name} ({n} faces) by look",
+      "regroup_one": "These faces look like one person. Pick a number of groups to split anyway.",
+      "regroup_keep": "stays {name}",
+      "regroup_name_ph": "new person's name (optional)",
+      "regroup_go": "Split into {n}",
+      "regroup_done": "Split off {n} new person(s)"
     }
   },
   "msg": {
@@ -301,7 +312,8 @@
     "no_such_cluster": "no such cluster",
     "no_such_person": "no such person",
     "src_dst": "src and dst required",
-    "bad_cluster": "bad cluster_id"
+    "bad_cluster": "bad cluster_id",
+    "regroup_two_groups": "need at least two groups of face ids"
   },
   "left_tabs": {
     "faces": "People"

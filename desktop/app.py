@@ -930,6 +930,16 @@ class Desktop:
                                               sink.__setitem__(key, schema.option_value(spec, a))))
                 elif kind == "rows":
                     self.rows_editor(spec, dpg.add_group(), sink)
+                elif kind == "checks":
+                    picked = set(value or [])
+
+                    def toggled(s, a, u):
+                        picked.add(u) if a else picked.discard(u)
+                        sink[key] = [v for v, _ in spec["options"] if v in picked]
+                    with dpg.group(horizontal=True):
+                        for v, lab in spec["options"]:
+                            dpg.add_checkbox(label=lab, default_value=v in picked, enabled=enabled,
+                                             user_data=v, callback=toggled)
                 else:
                     dpg.add_input_text(default_value=schema.display_value(value), multiline=True, readonly=True,
                                        width=-20, height=80)

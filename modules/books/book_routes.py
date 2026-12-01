@@ -900,6 +900,29 @@ def _embed_background(force=False):
     finally:
         book_state["embedding"] = False
 
+# -- the background sweep (Settings -> Models -> Text embedding -> "Run in background") --
+def sweep_pending(db, n, after=""):
+    """! @brief Up to n shelved books whose passages have no embedding yet, after `after`."""
+    return [r["rel_path"] for r in _db().execute(
+        "SELECT rel_path FROM books WHERE text_status='ok' AND "
+        "(emb_status!='ok' OR emb_status IS NULL) AND rel_path > ? ORDER BY rel_path LIMIT ?",
+        (after or "", n)).fetchall()]
+
+
+def sweep_run(rel_path, abs_path, handle):
+    """! @brief Embed one book's passages (the picked text model, as the Embed button does)."""
+    if not CTX["embed_enabled"]():
+        raise RuntimeError("no text embedding model picked")
+    _embed_one(rel_path, bi.emb_sig(CTX["embed_tag"]()))
+
+
+def sweep_progress(db):
+    """! @brief Books with embedded passages of the books that have text."""
+    r = _db().execute("SELECT COUNT(*) AS total, SUM(CASE WHEN emb_status='ok' THEN 1 ELSE 0 END) AS done "
+                      "FROM books WHERE text_status='ok'").fetchone()
+    return {"done": int(r["done"] or 0), "total": int(r["total"] or 0)}
+
+
 def _embed_one(rel_path, sig):
     db = _db()
     secs = db.execute(

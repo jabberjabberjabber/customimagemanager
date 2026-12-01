@@ -44,7 +44,8 @@
       "shared_with": {
         "one": "shared with {n}",
         "other": "shared with {n}"
-      }
+      },
+      "unowned": "public, no owner yet"
     },
     "level": {
       "can_view": "can view",
@@ -93,7 +94,7 @@
     "reset_pw_done_plain": "Password set.",
     "reset_pw_network": "Network error setting the password.",
     "acl": {
-      "open_file": "Open a file to see its owner and permissions.",
+      "open_file": "Open a file, or pick a folder, to see its owner and permissions.",
       "preset": {
         "full": "Full control",
         "modify": "Modify",
@@ -307,8 +308,14 @@
           "file": "Synchronize",
           "dir": "Synchronize"
         }
-      }
-    }
+      },
+      "folder_pick_ph": "Other folder: type or pick a path",
+      "folder_pick_go": "Open folder",
+      "folder_pick_tip": "Show the owner and permissions of this folder",
+      "folder_permissions": "Folder permissions",
+      "folder_permissions_tip": "Owner and permissions of the folder shown in the gallery (Owner tab)"
+    },
+    "share_album_claim": "Share album (sharing it makes you its owner)"
   },
   "msg": {
     "path_outside": "path must be inside the library",

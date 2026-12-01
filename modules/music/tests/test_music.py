@@ -81,3 +81,12 @@ def test_track_in_gallery(client, mp3):
     # an image-only token leaves tracks out
     files = client.get("/api/list?q=is:tagged&folder=&page=0").get_json().get("files", [])
     assert not [f for f in files if f.get("kind") == "audio"]
+
+def test_audio_embedding_is_a_background_sweep(app, host):
+    """Settings > Models > Audio embedding: the "Run in the background" switch has work
+    behind it (tracks without a vector from the picked model) and a progress bar."""
+    sw = host.background_sweeps["embed.audio"]
+    assert sw["progress"] is not None
+    rows = {r["cap"]: r for r in host.sweep_progress(max_age=0)}
+    r = rows["embed.audio"]
+    assert r["total"] is not None and 0 <= r["done"] <= r["total"]

@@ -13,6 +13,9 @@
  *     a link when the shared_links module is on), the object's audit log;
  *   - "On disk": with LDAP on, whether the file's NTFS / NFSv4 ACL matches, and
  *     buttons to write the app's permissions to disk or read the disk's into the app.
+ * With no file open the tab edits a folder: the gallery's current one, or any other
+ * picked by path ("Open folder"); CIMAcl.openFolder(path) opens the tab on a folder
+ * (the gallery's "Folder permissions" button).
  * The tab is behind the feature acl.manage; without write on it everything is read-only.
  * Server: modules/ownership/acl_api.py.
  */
@@ -35,6 +38,7 @@
   let draftProtected = false;
   let dirty = false;
   let openAdv = new Set();
+  let pendingFolder = null;   // openFolder(): the folder the next load shows
 
   const j = (url, body) => fetch(url, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -65,11 +69,36 @@
   };
 
   // -- loading ----------------------------------------------------------------------
+  /** @brief The gallery's current folder ('' = library root). */
+  function galleryFolder() {
+    const f = typeof currentFolder === 'string' ? currentFolder : '';
+    return f.replace(/^\/+|\/+$/g, '');
+  }
+  /** @brief Every folder path the gallery knows (folders with files and the ones above them). */
+  function knownFolders() {
+    const out = new Set(['']);
+    for (const f of (typeof allFolders !== 'undefined' && allFolders) || []) {
+      const p = String(f.path || f || '').replace(/^\/+|\/+$/g, '');
+      const parts = p ? p.split('/') : [];
+      for (let i = 1; i <= parts.length; i++) out.add(parts.slice(0, i).join('/'));
+    }
+    return [...out].sort();
+  }
+  /** @brief The tab's onShow: the open file, or with none open the gallery's folder. */
   async function load(fn) {
     const pane = document.getElementById('acl_pane');
-    if (!pane || !fn) return;
-    target = { path: fn, kind: 'file' };
+    if (!pane) return;
+    if (pendingFolder !== null) { target = { path: pendingFolder, kind: 'dir' }; pendingFolder = null; }
+    else if (fn) target = { path: fn, kind: 'file' };
+    else target = { path: galleryFolder(), kind: 'dir' };
     await refresh();
+  }
+  /** @brief Open the Owner tab on a folder (default: the gallery's current one). */
+  function openFolder(path) {
+    if (dirty && !confirm(T('discard_confirm'))) return;
+    pendingFolder = String(path == null ? galleryFolder() : path).replace(/^\/+|\/+$/g, '');
+    if (window.setControlsTab) window.setControlsTab('owner');
+    if (pendingFolder !== null) load(null);        // the tab was already loaded: no onShow
   }
   async function refresh() {
     const pane = document.getElementById('acl_pane');
@@ -94,7 +123,9 @@
     const opts = [];
     if (window.currentFile && !(d.is_dir && target.path === window.currentFile))
       opts.push(`<option value="file:${esc(window.currentFile)}" ${target.kind === 'file' ? 'selected' : ''}>${esc(T('this_file'))}</option>`);
-    const anc = window.currentFile ? ancestorsOf(window.currentFile) : d.ancestors.map(a => a.path);
+    // the open file's folders, then the folder being edited and the ones above it
+    const anc = [...new Set([...(window.currentFile ? ancestorsOf(window.currentFile) : []),
+      ...(target.kind === 'dir' ? [target.path, ...(target.path ? ancestorsOf(target.path) : [])] : [])])];
     for (const p of anc)
       opts.push(`<option value="dir:${esc(p)}" ${target.kind === 'dir' && target.path === p ? 'selected' : ''}>` +
         `${esc(T('folder_option', { path: p || T('library_root') }))}</option>`);
@@ -109,6 +140,12 @@
     pane.innerHTML = `
       <div class="flex items-center gap-2">
         <select id="acl_target" class="bg-gray-700 rounded px-1 py-1 flex-1 min-w-0">${opts.join('')}</select>
+      </div>
+      <div class="flex items-center gap-1">
+        <input id="acl_folder_pick" list="acl_folder_list" placeholder="${esc(T('folder_pick_ph'))}"
+          class="bg-gray-700 rounded px-1 py-0.5 flex-1 min-w-0">
+        <datalist id="acl_folder_list">${knownFolders().filter(Boolean).map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+        <button id="acl_folder_go" class="acl-btn" title="${esc(T('folder_pick_tip'))}">${esc(T('folder_pick_go'))}</button>
       </div>
       <div class="acl-box">
         <div class="flex items-center gap-2 flex-wrap"><b>${esc(T('owner'))}</b> ${ownerHtml}</div>
@@ -157,6 +194,14 @@
       const v = e.target.value, i = v.indexOf(':');
       target = { kind: v.slice(0, i), path: v.slice(i + 1) }; refresh();
     };
+    const pick = () => {
+      const v = $('acl_folder_pick').value.trim().replace(/^\/+|\/+$/g, '');
+      if (!v && !$('acl_folder_pick').value) return;
+      if (dirty && !confirm(T('discard_confirm'))) return;
+      target = { kind: 'dir', path: v }; refresh();
+    };
+    $('acl_folder_go').onclick = pick;
+    $('acl_folder_pick').onkeydown = e => { if (e.key === 'Enter') pick(); };
     if ($('acl_take')) $('acl_take').onclick = () => setOwner(me.id);
     if ($('acl_give')) $('acl_give').onclick = giveDialog;
     if ($('acl_inherit')) $('acl_inherit').onchange = e => toggleInherit(!e.target.checked);
@@ -474,8 +519,12 @@
   document.addEventListener('module-settings-tab', ev => { if (ev.detail === 'permissions') renderAdmin(); });
   function reg() {
     if (!window.registerControlsTab) { setTimeout(reg, 100); return; }
-    registerControlsTab({ id: 'owner', onShow: load });
+    registerControlsTab({ id: 'owner', onShow: load, noFile: true });
+    // gallery "More" popover: this folder's owner and permissions
+    if (window.registerControlButton)
+      registerControlButton('gallery_tools', { label: T('folder_permissions'), onclick: 'CIMAcl.openFolder()',
+                                               variant: 'secondary', feature: 'acl.manage', title: T('folder_permissions_tip') });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', reg); else reg();
-  window.CIMAcl = { load, refresh };
+  window.CIMAcl = { load, refresh, openFolder };
 })();

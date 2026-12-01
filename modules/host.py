@@ -98,6 +98,8 @@ class Host:
         # the one gallery filter hiding every registered library section's rows
         # (register_library_section rebuilds it; sections never register their own)
         self._section_filter = None
+        # fn() -> the section ids the request's user shows in the gallery (set by the core)
+        self.gallery_sections_shown = None
         # see register_access_policy
         self.access_policies = []
         # left-column pane partials
@@ -914,7 +916,8 @@ class Host:
         """! @brief Hide matching rows from the flat gallery (a SQL condition on files)."""
         self.gallery_filters.append(clause)
 
-    def register_library_section(self, section_id, *, label, kinds, per_user=True, sidecars=()):
+    def register_library_section(self, section_id, *, label, kinds, per_user=True, sidecars=(),
+                                 gallery="files", gallery_default=False):
         """! @brief Declare a library section this module owns: a top-level folder with a
         fixed meaning, `<media>/<section_id>` and, with per_user, every account's
         `<media>/users/<name>/<section_id>`. Its files stay out of the plain gallery
@@ -928,12 +931,18 @@ class Host:
         @param kinds       media kinds the module indexes as its items, e.g. {"audio", "video"}.
         @param sidecars    non-media extensions beside the items (".nfo", ".srt", ".cue").
         @param per_user    also under each user's personal folder.
+        @param gallery     "files": a user who shows the section in the gallery sees its
+                           files; "module": they see the module's search-provider tiles
+                           (tracks, books) and the files stay out either way.
+        @param gallery_default  shown in the gallery unless the admin's default or the
+                           user's own "Libraries in the gallery" setting says otherwise.
         @return the section record {"id", "label", "kinds", "per_user", "sidecars"}.
         Read it back with host.core.library_section(rel) -> (id, username, inner_rel),
         host.core.section_folders(id) and host.core.section_clause(id, column).
         """
         rec = self.media.register_library_section(section_id, label=label, kinds=kinds,
-                                                  per_user=per_user, sidecars=sidecars)
+                                                  per_user=per_user, sidecars=sidecars,
+                                                  gallery=gallery, gallery_default=gallery_default)
         rec["module_id"] = self._current_module   # its label's catalog key: <module>.library_sections.<id>
         rec = dict(rec)
         self._refresh_section_filter()
@@ -946,6 +955,22 @@ class Host:
         self._section_filter = self.media.section_hide_clause("rel_path") or None
         if self._section_filter:
             self.gallery_filters.append(self._section_filter)
+
+    def gallery_clauses(self):
+        """! @brief gallery_filters as they apply to the request's user: the sections they
+        show in the gallery with gallery="files" are let through (core: gallery_sections_shown)."""
+        shown = set()
+        if callable(self.gallery_sections_shown):
+            try:
+                shown = {s for s in (self.gallery_sections_shown() or ())
+                         if (self.media.library_sections().get(s) or {}).get("gallery") == "files"}
+            except Exception as e:
+                self.logger.warning(f"gallery sections: {e}")
+        if not shown:
+            return list(self.gallery_filters)
+        out = [f for f in self.gallery_filters if f != self._section_filter]
+        hide = self.media.section_hide_clause("rel_path", shown=shown)
+        return out + ([hide] if hide else [])
 
     def library_sections(self):
         """! @brief {id: {"id", "label", "kinds", "per_user"}} of every registered section."""

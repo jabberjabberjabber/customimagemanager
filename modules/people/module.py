@@ -254,6 +254,7 @@ def register(host):
     host.add_route("/api/faces/unmark", pc.api_face_unmark, methods=["POST"], feature="tab.faces", level="write", action='face_unmark', fields=('ids',))
     host.add_route("/api/faces/cluster_faces", pc.api_face_cluster_faces, feature="tab.faces")
     host.add_route("/api/faces/merge_candidates", pc.api_face_merge_candidates, feature="tab.faces")
+    host.add_route("/api/faces/regroup", pc.api_face_regroup, methods=["POST"], feature="tab.faces", level="write", action='face_regroup', fields=('cluster_id', 'keep'))
     host.add_route("/api/faces/merge", pc.api_face_merge, methods=["POST"], feature="tab.faces", level="write", action='face_merge', fields=('src', 'dst'))
     host.add_route("/api/bodies/split", pc.api_body_split, methods=["POST"], feature="tab.faces", level="write")
     host.add_route("/api/faces/assign", pc.api_face_assign, methods=["POST"], feature="tab.faces", level="write", action='face_assign', fields=('filename', 'face_id', 'person_id', 'cluster_id', 'name'))

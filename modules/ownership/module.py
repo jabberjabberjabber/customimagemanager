@@ -737,7 +737,11 @@ class Policy:
     def album_info(self, name):
         row = self._album_row(name)
         if row is None:
-            return {}
+            # an album from before ownership (or made by a sync / file metadata): open to
+            # all; whoever shares it first owns it (album_share), so it says so
+            level = self.album_level(name)
+            return {"owner": None, "unowned": True, "visibility": "public", "level": level,
+                    **({"shares": []} if level == "owner" else {})}
         o = self.db().execute("SELECT username FROM auth_users WHERE id=?",
                               (row["owner_id"],)).fetchone()
         info = {"owner": o["username"] if o else None, "visibility": row["visibility"],

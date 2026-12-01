@@ -232,6 +232,10 @@ function _renderFaceCluster(c) {
             class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold">
             ${_facesH('merge')}
           </button>
+          <button onclick="regroupPerson(${c.id})" title="${_facesH('regroup_title')}" data-write-gate="tab.faces"
+            class="text-xs bg-teal-700 hover:bg-teal-600 px-2 py-1 rounded font-bold">
+            ${_facesH('regroup')}
+          </button>
           <button onclick="openPerson(${c.id})"
             class="text-xs bg-blue-700 hover:bg-blue-600 px-2 py-1 rounded font-bold">
             ${_facesH('person')}
@@ -793,6 +797,84 @@ function _mergeDialog() {
   });
   document.body.appendChild(ov);
   return ov;
+}
+
+// -- split a person (undo a wrong merge) ---------------------------------------
+// The server groups the person's faces by look (/api/faces/regroup); the dialog shows a
+// sample of each group, which one keeps the person's name, and a name for the others.
+async function regroupPerson(cid) {
+  const c = _faceClusters.find(x => x.id === cid);
+  if (!c) return;
+  const ov = _mergeDialog();
+  const box = ov.firstElementChild;
+  let groups = [];
+  const load = async (k) => {
+    box.innerHTML = `<div class="p-4 text-sm text-gray-400">${_facesH('regroup_working')}</div>`;
+    let d;
+    try {
+      d = await (await fetch('/api/faces/regroup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cluster_id: cid, k })
+      })).json();
+    } catch (e) { d = null; }
+    if (!d || !d.success) {
+      box.innerHTML = `<div class="p-4 text-sm text-red-400">${escapeHtml((d && d.error) || _t('errors.failed'))}</div>`;
+      return;
+    }
+    groups = d.groups || [];
+    render(k);
+  };
+  const render = (k) => {
+    const opts = [0, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === k ? 'selected' : ''}>${
+      n ? _facesH('regroup_n', { n }) : _facesH('regroup_auto')}</option>`).join('');
+    const one = groups.length < 2;
+    box.innerHTML = `
+      <div class="p-3 border-b border-gray-700 flex items-center gap-2">
+        <span class="text-sm flex-1">${_facesT('regroup_head', { name: '<b>' + _mergeLabel(c) + '</b>', n: c.count })}</span>
+        <select id="regroup_k" class="bg-gray-700 rounded px-1 py-1 text-xs">${opts}</select></div>
+      <div class="flex-1 overflow-y-auto p-3 space-y-3">${one
+        ? `<div class="text-sm text-gray-400">${_facesH('regroup_one')}</div>`
+        : groups.map((g, i) => `<div class="border border-gray-700 rounded p-2" data-group="${i}">
+          <div class="flex items-center gap-2 mb-1 text-xs">
+            <label class="flex items-center gap-1"><input type="radio" name="regroup_keep" value="${i}" ${i === 0 ? 'checked' : ''}>
+              ${_facesH('regroup_keep', { name: c.name || _facesT('unnamed') })}</label>
+            <span class="text-gray-500">${_facesH('n_faces', { n: g.count })}</span>
+            ${Object.keys(g.names || {}).length ? `<span class="text-gray-500 truncate">${escapeHtml(
+              Object.entries(g.names).map(([n, x]) => `${n} (${x})`).join(', '))}</span>` : ''}</div>
+          <div class="flex flex-wrap gap-1 mb-1">${(g.faces || []).map(f => _mergeFace(f, 48)).join('')}</div>
+          <input data-group-name="${i}" placeholder="${_facesH('regroup_name_ph')}"
+            class="w-full p-1 bg-gray-700 rounded border border-gray-600 text-xs"></div>`).join('')}</div>
+      <div class="p-2 border-t border-gray-700 flex justify-end gap-2">
+        <button type="button" data-rg-close class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded">${escapeHtml(_t('common.cancel'))}</button>
+        ${one ? '' : `<button type="button" data-rg-go class="text-xs bg-teal-700 hover:bg-teal-600 px-3 py-1.5 rounded font-bold">${_facesH('regroup_go', { n: groups.length })}</button>`}</div>`;
+    box.querySelector('#regroup_k').onchange = e => load(+e.target.value);
+    box.querySelector('[data-rg-close]').onclick = () => ov.remove();
+    const keepSel = () => +(box.querySelector('input[name=regroup_keep]:checked') || { value: 0 }).value;
+    const syncNames = () => box.querySelectorAll('[data-group-name]').forEach(inp => {
+      // the group that stays keeps the person's name unless one is typed
+      inp.placeholder = +inp.dataset.groupName === keepSel() ? (c.name || _facesT('regroup_name_ph')) : _facesT('regroup_name_ph');
+    });
+    box.querySelectorAll('input[name=regroup_keep]').forEach(r => r.onchange = syncNames);
+    syncNames();
+    const go = box.querySelector('[data-rg-go]');
+    if (go) go.onclick = async () => {
+      const names = {};
+      box.querySelectorAll('[data-group-name]').forEach(inp => { if (inp.value.trim()) names[inp.dataset.groupName] = inp.value.trim(); });
+      ov.remove();
+      document.getElementById('faces_status').textContent = _facesT('regroup_working');
+      let d;
+      try {
+        d = await (await fetch('/api/faces/regroup', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cluster_id: cid, groups: groups.map(g => g.ids), keep: keepSel(), names })
+        })).json();
+      } catch (e) { d = null; }
+      document.getElementById('faces_status').textContent = d && d.success
+        ? _facesT('regroup_done', { n: (d.made || []).length }) : ((d && d.error) || _t('errors.failed'));
+      keepScroll('faces_list', loadFaces);
+    };
+  };
+  load(0);
 }
 
 async function mergeInto(dst) {

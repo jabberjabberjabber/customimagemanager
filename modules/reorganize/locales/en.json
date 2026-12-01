@@ -18,6 +18,9 @@
     "reorganize_date_fallback_mtime": {
       "label": "Use the file date when nothing was taken",
       "help": "Off: {year} {month} {day} {date} stay empty without a taken date."
+    },
+    "reorganize_library_templates": {
+      "label": "Library templates"
     }
   },
   "tabs": {
@@ -52,14 +55,14 @@
     "kind": {
       "image": "image",
       "video": "video",
-      "audio": "audio",
+      "audio": "audio outside the music library",
       "book": "book"
     },
     "reset": "reset to default",
     "help": "Paths are built from tokens: {tokens}. Filters: {filters}. Unknown tokens are empty and empty segments collapse. The file keeps its name unless the last segment uses {name} or {ext}.",
     "example": "Example",
     "scope": "Scope",
-    "scope_library": "whole library",
+    "scope_library": "every library",
     "scope_folder": "current folder",
     "scope_search": "current search",
     "dry_run": "dry run",
@@ -71,6 +74,11 @@
     "reorganizing": "Reorganizing {n} file(s)...",
     "done": "Reorganize: {moved} moved, {skipped} skipped",
     "bulk": "Reorganize selected",
-    "bulk_title": "Move the selected files to their template paths"
+    "bulk_title": "Move the selected files to their template paths",
+    "library_photos": "Photos and other files",
+    "library_template": "Library: {library}",
+    "library_off": "empty: this library is left alone",
+    "libraries_help": "Each library has its own template, relative to its folder (music/ or users/<name>/music/), so its files never leave it. An empty template leaves that library alone.",
+    "scope_one_library": "library: {library}"
   }
 }

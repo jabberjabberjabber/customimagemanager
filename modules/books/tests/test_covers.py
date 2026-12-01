@@ -208,3 +208,17 @@ def test_turning_book_covers_on_backfills(client, host):
         host.set_config("books_generate_covers", saved, save=False)
         os.remove(media_path(rel))
         br.remove_book(rel)
+
+
+def test_passage_embedding_is_a_background_sweep(app, host):
+    """Text embedding gets the Models tab's "Run in background" switch and progress bar:
+    the books module embeds shelved books' passages as a background sweep."""
+    caps = {c["id"]: c for c in app._models_payload()}
+    assert caps.get("embed.text", {}).get("background") is True or "embed.text" not in caps
+    sw = host.background_sweeps["embed.text"]
+    assert sw["takes_after"] and sw["progress"] is not None
+    db = host.db()
+    prog = br.sweep_progress(db)
+    assert set(prog) == {"done", "total"} and prog["done"] <= prog["total"]
+    todo = br.sweep_pending(db, 5)
+    assert isinstance(todo, list)

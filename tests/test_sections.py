@@ -203,3 +203,45 @@ def test_section_sidecars_are_stored_verbatim_and_names_keep_plex_form(client, a
     r = client.post("/api/upload", data={"file": (io.BytesIO(b"x"), "Film (1999).nfo"), "folder": "plain", "mode": "sync"},
                     content_type="multipart/form-data")
     assert r.status_code != 200 or not r.get_json().get("success")   # outside a section: as before
+
+def test_libraries_in_the_gallery_setting(app, client, upload, host, testsec, monkeypatch):
+    """Each user picks which libraries the gallery shows (admin default, module default
+    under that): a "files" section's files come in when shown, and a hidden section's
+    search-provider tiles (tracks, books) stay out."""
+    inside = upload("shown.png", seed=73, folder="testsec/Shown")
+
+    def names():
+        return {f["filename"] for f in client.get("/api/list", query_string={"per_page": 500}).get_json()["files"]}
+    fields = {f["key"]: f for f in client.get("/api/user/settings").get_json()["fields"]}
+    opts = {o["value"]: o for o in fields["gallery_libraries"]["options"]}
+    assert "testsec" in opts and opts["testsec"]["default"] is False
+    if "music" in opts:
+        assert opts["music"]["default"] is True          # tracks show by default, as before
+    try:
+        assert inside not in names()
+        r = client.post("/api/user/settings", json={"gallery_libraries": ["testsec"]})
+        assert r.status_code == 200, r.get_json()
+        assert inside in names()
+        assert "testsec/Shown" in {f["path"] for f in client.get("/api/folders").get_json()["folders"]}
+        # a provider's tiles inside a hidden section are dropped
+        monkeypatch.setattr(host, "search_providers", [lambda t, f, s=None: [
+            {"kind": "audio", "filename": "testsec/Shown/x.mp3", "rel_path": "testsec/Shown/x.mp3"}]])
+        assert "testsec/Shown/x.mp3" in names()
+        client.post("/api/user/settings", json={"gallery_libraries": []})
+        got = names()
+        assert inside not in got and "testsec/Shown/x.mp3" not in got
+    finally:
+        client.post("/api/user/settings", json={"gallery_libraries": None})
+
+
+def test_a_section_is_one_folder_whatever_its_case(app, tmp_path, testsec):
+    """"Music" and "music" are the same library (as on Windows): paths match in any case,
+    and a file going into the library goes to the folder as it exists on disk."""
+    mt = app.mt
+    assert mt.library_section("TestSec/a.jpg")[0] == "testsec"
+    assert mt.section_root("testsec", str(tmp_path)) == "testsec"          # none yet: its id
+    (tmp_path / "TestSec").mkdir()
+    (tmp_path / "users" / "ann" / "TESTSEC").mkdir(parents=True)
+    assert mt.section_root("testsec", str(tmp_path)) == "TestSec"
+    assert mt.section_root("testsec", str(tmp_path), "ann") == "users/ann/TESTSEC"
+    assert mt.section_folders("testsec", str(tmp_path)) == ["TestSec", "users/ann/TESTSEC"]

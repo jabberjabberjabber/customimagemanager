@@ -78,7 +78,7 @@ def register(host):
     # Front-end: assets + templates. The reader + triage are top-level modals;
     # the shelf pane and book controls are their own partials (server-rendered).
     host.register_library_section("books", label="Books", kinds={"book", "image"},
-                                  sidecars={".opf", ".nfo"})
+                                  sidecars={".opf", ".nfo"}, gallery="module", gallery_default=True)
     host.add_asset("books.js")
     host.add_asset("reader.js")
     host.register_centre_pane("book_reader.html")     # swaps in for the image viewer (media mode 'book')
@@ -161,6 +161,10 @@ def register(host):
 
     # Search: book and comic tiles in the gallery (the core puts them in its order).
     host.register_search_provider(book_routes.query_books, feature="tab.books")
+    # Settings -> Models -> Text embedding -> "Run in background": book passages for
+    # passage search, as the image / audio embeddings fill their own spaces
+    host.add_background_sweep("embed.text", book_routes.sweep_pending, book_routes.sweep_run,
+                              progress=book_routes.sweep_progress)
     host.register_search_provider(book_routes.query_comics)
     # A shelved book draws its own tile (query_books). Its files row (a library sync
     # indexes every library kind, a book as a 0x0 stub) must not draw a second,

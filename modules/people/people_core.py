@@ -2181,6 +2181,142 @@ def api_face_merge():
     return jsonify({"success": True, "cluster_id": dst, "moved": moved,
                     "name": keep_name})
 
+def _kmeans_cos(X, k, iters=30):
+    """! @brief Spherical k-means on unit rows (deterministic k-means++ start).
+    @return a label per row."""
+    rng = np.random.default_rng(0)
+    cent = [X[int(rng.integers(len(X)))]]
+    for _ in range(1, k):
+        d = 1.0 - np.max(X @ np.asarray(cent).T, axis=1)
+        d = np.clip(d, 0, None) ** 2
+        cent.append(X[int(np.argmax(d))] if d.sum() <= 0 else X[int(rng.choice(len(X), p=d / d.sum()))])
+    C = np.asarray(cent, dtype=np.float32)
+    lab = np.zeros(len(X), dtype=int)
+    for it in range(iters):
+        new = np.argmax(X @ C.T, axis=1)
+        if it and np.array_equal(new, lab):
+            break
+        lab = new
+        for j in range(k):
+            m = X[lab == j]
+            if len(m):
+                c = m.sum(axis=0); C[j] = c / (np.linalg.norm(c) or 1.0)
+    return lab.tolist()
+
+
+def _split_groups(cid: int, k: int = 0):
+    """! @brief Split one face cluster into look-alike groups by its embeddings.
+    @param k  number of groups; 0 = what the clusterer finds at the library's radius
+              (two people merged by mistake come apart again), else spherical k-means.
+    @return [[face row id, ...], ...], biggest first ([] when there is nothing to split)."""
+    rows = _db().execute(
+        "SELECT id, embedding FROM face_regions WHERE cluster_id=? AND embedding IS NOT NULL "
+        "AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0", (cid,)).fetchall()
+    vecs = [(r[0], np.frombuffer(r[1], np.float32)) for r in rows]
+    if not vecs:
+        return []
+    width = max({len(v) for _i, v in vecs}, key=[len(v) for _i, v in vecs].count)
+    vecs = [(i, v) for i, v in vecs if len(v) == width]
+    ids = [i for i, _v in vecs]
+    X = np.asarray([v for _i, v in vecs], dtype=np.float32)
+    X /= np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
+    if len(ids) < 2:
+        return [ids]
+    labels = None
+    if not k:
+        fs = _faces()
+        if fs:
+            labels = fs["cluster"](list(X), eps=state.get("face_cluster_eps") or None)
+            if len({l for l in labels if l >= 0}) < 2:
+                labels = None               # one tight group: fall back to two halves
+        k = 2
+    if labels is None:
+        labels = _kmeans_cos(X, max(2, min(int(k), len(ids))))
+    groups = {}
+    for i, lab in zip(range(len(ids)), labels):
+        if lab >= 0:
+            groups.setdefault(int(lab), []).append(i)
+    # faces the clusterer left alone join the group whose centre they're nearest
+    loose = [i for i, lab in enumerate(labels) if lab < 0]
+    if loose and groups:
+        keys = list(groups)
+        C = np.asarray([X[groups[g]].sum(axis=0) for g in keys])
+        C /= np.maximum(np.linalg.norm(C, axis=1, keepdims=True), 1e-9)
+        for i, g in zip(loose, np.argmax(X[loose] @ C.T, axis=1)):
+            groups[keys[int(g)]].append(i)
+    return sorted(([ids[i] for i in g] for g in groups.values()), key=len, reverse=True)
+
+
+def api_face_regroup():
+    """! @brief Split a person who is really several (two people merged by mistake).
+    POST {cluster_id, k?: 0 = find the groups, n = that many} -> a preview:
+      {groups: [{ids: [face id], count, names: {name: n}, faces: [sample]}]}
+    POST {cluster_id, groups: [[face id]], keep: i, names?: {i: name}} applies it: group
+    `keep` stays the person; every other group becomes a person of its own, unnamed
+    (its faces lose the person's name, in the files too) or named from `names`."""
+    d = request.json or {}
+    try:
+        cid = int(d.get("cluster_id", -1))
+    except (TypeError, ValueError):
+        cid = -1
+    if cid < 0:
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
+    db = _db()
+    if "groups" not in d:
+        try:
+            k = max(0, min(12, int(d.get("k") or 0)))
+        except (TypeError, ValueError):
+            k = 0
+        out = []
+        for ids in _split_groups(cid, k):
+            ph = ",".join("?" * len(ids))
+            rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, name, confirmed FROM face_regions "
+                              f"WHERE id IN ({ph})", ids).fetchall() if ids else []
+            names = {}
+            for r in rows:
+                if r[7] and r[6]:
+                    names[r[6]] = names.get(r[6], 0) + 1
+            step = max(1, len(rows) // 12)
+            out.append({"ids": ids, "count": len(ids), "names": names,
+                        "faces": [{"id": r[0], "rel": r[1], "cx": r[2], "cy": r[3], "w": r[4], "h": r[5]}
+                                  for r in rows[::step][:12]]})
+        return jsonify({"success": True, "cluster_id": cid, "groups": out})
+    groups = d.get("groups")
+    if not isinstance(groups, list) or len(groups) < 2:
+        return jsonify({"success": False, "error": tr("msg.regroup_two_groups")})
+    try:
+        groups = [[int(i) for i in g] for g in groups]
+        keep = int(d.get("keep", 0))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": tr("msg.regroup_two_groups")})
+    names = {int(k): str(v).strip() for k, v in (d.get("names") or {}).items() if str(v).strip()}
+    member = {r[0] for r in db.execute("SELECT id FROM face_regions WHERE cluster_id=?", (cid,))}
+    top = db.execute("SELECT COALESCE(MAX(cluster_id), -1) FROM face_regions").fetchone()[0]
+    made, files = [], 0
+    for gi, ids in enumerate(groups):
+        ids = [i for i in ids if i in member]       # only this person's faces
+        if not ids:
+            continue
+        name = names.get(gi)
+        ph = ",".join("?" * len(ids))
+        if gi == keep:
+            if name:
+                _rows("face_regions", f"id IN ({ph})", ids, set={"name": name})
+            continue
+        top += 1
+        rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, name, confirmed FROM face_regions "
+                          f"WHERE id IN ({ph})", ids).fetchall()
+        # the files hold the names: a face that leaves the person loses (or changes) it there
+        for r in rows:
+            if (r[7] and r[6]) or name:
+                files += bool(_write_region_name(r[1], r[2], r[3], r[4], r[5], name or "", bool(name)))
+        _rows("face_regions", f"id IN ({ph})", ids,
+              set={"cluster_id": top, "name": name or "", "confirmed": 1 if name else 0})
+        made.append({"cluster_id": top, "count": len(ids), "name": name or ""})
+    db.commit()
+    return jsonify({"success": True, "cluster_id": cid, "made": made, "files_written": files})
+
+
 def api_body_split():
     """! @brief Kick a wrong body out of its cluster (back to unclustered), or carve a
     selection into a new cluster. Same contract as /api/faces/split."""

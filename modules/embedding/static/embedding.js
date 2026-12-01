@@ -82,45 +82,11 @@
   // Export for use by review.js
   window.EmbeddingUI = { refreshEmbedStatus };
 
-  // -- Library progress (side panel) ---------------------------------------------
-  // A bar in the AI tools area: how many images have an embedding. Hidden once
-  // the library is complete and the background sweep is off.
-  async function refreshEmbedProgress() {
-    if (document.hidden) return;
-    let d;
-    try { d = await fetch('/api/embedding/progress').then(r => r.ok ? r.json() : null); } catch (e) { return; }
-    if (!d || !d.success) return;
-    const fmt = n => Number(n || 0).toLocaleString();
-    const pct = Math.floor(d.pct || 0);
-    const state = !d.left ? `<span class="text-emerald-400">${esc(T('complete'))}</span>`
-      : d.background ? `<span class="text-sky-400">${esc(T('running'))}</span>`
-      : `<span class="text-gray-500">${esc(T('background_off'))}</span>`;
-    document.querySelectorAll('.embedding-progress').forEach(el => {
-      el.classList.toggle('hidden', !d.left && !d.background);
-      el.title = T('space', { space: d.space }) +
-        (d.background ? '' : '\n' + T('fill_rest'));
-      el.innerHTML = `
-        <div class="flex items-center justify-between gap-2 text-[11px]">
-          <span class="text-gray-300 truncate">${esc(T('progress', { done: fmt(d.done), total: fmt(d.total), pct }))}</span>
-          <span class="whitespace-nowrap">${state}</span>
-        </div>
-        <div class="h-1.5 bg-gray-700 rounded overflow-hidden">
-          <div class="h-full ${d.left ? 'bg-sky-500' : 'bg-emerald-500'}" style="width:${pct}%"></div>
-        </div>
-        ${d.left || d.failed ? `<div class="text-[10px] text-gray-500">${d.left ? esc(T('left', { n: fmt(d.left) })) : ''}${d.left && d.failed ? ' | ' : ''}${d.failed ? `<span class="text-red-400" title="${esc(T('failed_title'))}">${esc(T('failed', { n: fmt(d.failed) }))}</span>` : ''}</div>` : ''}`;
-    });
-  }
-  window.EmbeddingUI.refreshEmbedProgress = refreshEmbedProgress;
-
   /** @brief Inject buttons into the general extension areas. */
   function buildButtons() {
     if (!window.registerControlButton) return;
-    registerControlButton("ai_tools", '<div class="embedding-progress hidden space-y-0.5" data-feature="tab.review"></div>');
-    refreshEmbedProgress();
-    setInterval(refreshEmbedProgress, 10000);
-    // Per-image embed button in the AI tools area (optional, for future use)
-    // registerControlButton("ai_tools", ...);
-
+    // (library progress shows in Settings -> Models -> Image embedding, as every
+    // capability's background sweep does; no bar of its own in the controls tab)
     // Gallery bulk actions: "Embed selected" button
     registerControlButton("gallery_bulk", {label: T('embed_selected'), onclick: "bulkEmbed()", feature: "ai.embedding",
       variant: "secondary", cls: "embedding-bulk-btn",

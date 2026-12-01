@@ -11,7 +11,7 @@ only has to know a handful of widget kinds.
 import json
 
 ## @brief Widget kinds a renderer must draw; anything else the server sends is shown read-only.
-KINDS = ("text", "textarea", "number", "int", "toggle", "select", "combo", "rows", "readonly")
+KINDS = ("text", "textarea", "number", "int", "toggle", "select", "combo", "rows", "checks", "readonly")
 
 ## @brief Status tones (module_ui.js TONE) as RGB.
 TONES = {"ok": (74, 222, 128), "warn": (252, 211, 77), "danger": (248, 113, 113),
@@ -58,10 +58,22 @@ def field_spec(f):
         kind = "readonly"
     if kind == "rows" and not isinstance(value, list):
         value = []
+    if kind == "checks":
+        value = checked_values(f.get("options"), value)
     return {"key": f["key"], "label": f.get("label") or f["key"], "kind": kind, "value": value,
             "options": _options(f.get("options")), "help": f.get("help") or "",
             "columns": [dict(c) for c in (f.get("columns") or [])],
             "editable": f.get("editable", True), "module_id": f.get("module_id")}
+
+
+def checked_values(options, value):
+    """! @brief A "checks" field's value -> the list of checked option values: a list as
+    it is, an {value: bool} map with each missing option at its own "default"."""
+    if isinstance(value, list):
+        return list(value)
+    value = value if isinstance(value, dict) else {}
+    return [o.get("value") for o in options or [] if isinstance(o, dict)
+            and (bool(value[o.get("value")]) if o.get("value") in value else bool(o.get("default")))]
 
 
 def coerce(spec, raw):
@@ -87,6 +99,8 @@ def coerce(spec, raw):
         return rows
     if kind == "select":
         return raw
+    if kind == "checks":
+        return [v for v in (raw or [])]
     return "" if raw is None else str(raw)
 
 

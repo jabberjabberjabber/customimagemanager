@@ -258,3 +258,30 @@ def test_bulk_query_tag_untag_and_dims(client, upload):
     assert j["success"] and j["updated"] == 2
     assert _read(client, a)["tags"] == ["cat"] and _read(client, b)["tags"] == []
     assert _lst(client, q="tag:dog", folder="bulkq")["total"] == 0
+
+def test_next_page_reuses_the_module_results_of_the_first(app, client, monkeypatch):
+    """Paging doesn't ask every search provider (music, books) for its whole result set
+    again: page 0 asks, the next pages of that search reuse it; a library change or a
+    new first page asks again."""
+    calls = []
+
+    def prov(text, folder, structured=None):
+        calls.append(text)
+        return [{"kind": "audio", "filename": f"zz_prov/{i:04d}.mp3", "rel_path": f"zz_prov/{i:04d}.mp3",
+                 "width": 1, "height": 1} for i in range(450)]
+    host = app.module_host
+    monkeypatch.setattr(host, "search_providers", [prov])
+    monkeypatch.setattr(host, "search_provider_features", {})
+    app._provider_results_stale()
+    q = "?q=&folder=zz_prov_none"
+    a = client.get("/api/list" + q + "&page=0").get_json()
+    b = client.get("/api/list" + q + "&page=1").get_json()
+    assert len(calls) == 1, calls                     # page 1 reused page 0's results
+    names = [f["filename"] for f in a["files"] + b["files"]]
+    assert len(names) == len(set(names)) and a["total"] == b["total"] >= 450
+    client.get("/api/list" + q + "&page=0")
+    assert len(calls) == 2                            # a first page always asks
+    client.get("/api/list" + q + "&page=1")
+    host.emit("file.deleted", rel_path="zz_prov/0000.mp3")
+    client.get("/api/list" + q + "&page=2")
+    assert len(calls) == 3                            # a library change drops the cache

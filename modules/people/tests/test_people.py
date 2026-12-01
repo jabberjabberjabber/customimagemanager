@@ -364,3 +364,36 @@ def test_covers_posters_and_listed_folders_stay_out_of_people(client, upload, ap
         app.state.update(saved)
         app._db().execute("DELETE FROM face_regions WHERE rel_path LIKE 'skiptest/%'")
         app._db().commit()
+
+def test_regroup_splits_a_wrongly_merged_person(client, upload, app, ungated):
+    """Two people merged into one (and named as one) come apart by look: the preview
+    finds the two groups, and applying it gives the second group a person of its own,
+    named or unnamed, with the wrong name gone from its faces."""
+    a, b = upload("regroup_a.png", seed=141), upload("regroup_b.png", seed=142)
+    db = app._db()
+    db.execute("DELETE FROM face_regions WHERE cluster_id IN (9401, 9402)")
+    _fake_face_rows(db, a, 9401, 6, 0.0, seed=31)
+    _fake_face_rows(db, b, 9402, 4, 0.0, seed=32)
+    other = {r[0] for r in db.execute("SELECT id FROM face_regions WHERE cluster_id=9402")}
+    try:
+        assert client.post("/api/faces/merge", json={"src": 9402, "dst": 9401, "confirm": True}).get_json()["success"]
+        db.execute("UPDATE face_regions SET name='Ann', confirmed=1 WHERE cluster_id=9401"); db.commit()
+        j = client.post("/api/faces/regroup", json={"cluster_id": 9401}).get_json()
+        assert j["success"] and [g["count"] for g in j["groups"]] == [6, 4]
+        assert set(j["groups"][1]["ids"]) == other and j["groups"][1]["names"] == {"Ann": 4}
+        assert j["groups"][0]["faces"] and {"id", "rel", "cx"} <= set(j["groups"][0]["faces"][0])
+        # forced into three groups with k
+        j3 = client.post("/api/faces/regroup", json={"cluster_id": 9401, "k": 3}).get_json()
+        assert len(j3["groups"]) == 3 and sum(g["count"] for g in j3["groups"]) == 10
+        r = client.post("/api/faces/regroup", json={"cluster_id": 9401, "groups": [g["ids"] for g in j["groups"]],
+                                                    "keep": 0, "names": {"1": "Bob"}}).get_json()
+        assert r["success"] and len(r["made"]) == 1 and r["made"][0]["name"] == "Bob"
+        new = r["made"][0]["cluster_id"]
+        rows = db.execute("SELECT id, cluster_id, name, confirmed FROM face_regions WHERE id IN (%s)"
+                          % ",".join("?" * len(other)), list(other)).fetchall()
+        assert {(x[1], x[2], x[3]) for x in rows} == {(new, "Bob", 1)}
+        assert db.execute("SELECT COUNT(*) FROM face_regions WHERE cluster_id=9401 AND name='Ann'").fetchone()[0] == 6
+        assert not client.post("/api/faces/regroup", json={"cluster_id": 9401, "groups": [[1]]}).get_json()["success"]
+    finally:
+        db.execute("DELETE FROM face_regions WHERE rel_path IN (?, ?)", (a, b))
+        db.commit()

@@ -104,9 +104,11 @@
   // -- album rows ----------------------------------------------------------
   document.addEventListener('cim:album-row', ev => {
     const { text, actions, album: a } = ev.detail;
-    if (!a.owner) return;                        // legacy album: nothing to show
+    if (!a.owner && !a.unowned) return;          // the ownership module answered nothing
     const mine = a.level === 'owner';
-    const label = a.visibility === 'public' ? '🌐 ' + esc(T('badge.public'))
+    // an album from before ownership: public, and whoever shares it first owns it
+    const label = a.unowned ? '🌐 ' + esc(T('badge.unowned'))
+      : a.visibility === 'public' ? '🌐 ' + esc(T('badge.public'))
       : mine ? ((a.shares || []).length ? '🔗 ' + esc(_tn('ownership.ui.badge.shared_with', a.shares.length)) : '🔒 ' + esc(T('badge.private')))
       : `👤 ${esc(a.owner)} | ${esc(T(a.level === 'write' ? 'level.can_edit' : 'badge.view_only'))}`;
     const title = text.querySelector('div');
@@ -114,7 +116,7 @@
     if (mine) {
       const sh = document.createElement('button');
       sh.className = 'text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded';
-      sh.textContent = '🔗'; sh.title = T('share_album');
+      sh.textContent = '🔗'; sh.title = T(a.unowned ? 'share_album_claim' : 'share_album');
       sh.onclick = e => { e.stopPropagation(); shareAlbumDialog(a); };
       actions.prepend(sh);
     } else {

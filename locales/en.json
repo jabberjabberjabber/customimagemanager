@@ -202,6 +202,10 @@
         "label": "Label",
         "query": "Query"
       }
+    },
+    "gallery_libraries": {
+      "label": "Libraries in the gallery (default)",
+      "help": "Unchecked libraries stay in their own tab and out of the gallery."
     }
   },
   "user_fields": {
@@ -214,6 +218,10 @@
         "label": "Label",
         "query": "Query"
       }
+    },
+    "gallery_libraries": {
+      "label": "Libraries in the gallery",
+      "help": "Unchecked libraries stay in their own tab and out of the gallery."
     }
   },
   "user_settings": {

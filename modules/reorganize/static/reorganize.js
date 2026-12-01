@@ -1,8 +1,10 @@
 /* Reorganize module front-end.
  *
- * Fills the Settings -> Reorganize pane: one template field per media kind with
- * a live example (the first files of the library rendered through /preview),
- * a scope picker (whole library / current folder / current search), Preview
+ * Fills the Settings -> Reorganize pane: one template per library (music, books,
+ * movies, tv: relative to the library's folder, empty = leave it alone), the
+ * per-kind templates of "Photos and other files", a live example (the first files
+ * of the chosen scope rendered through /preview), a scope picker (one library,
+ * every library, current folder, current search), Preview
  * (from -> to table), Run (confirm, dry-run toggle) with progress polled from
  * /status, Cancel and Undo last run. Also a "Reorganize selected" button in the
  * gallery bulk bar. */
@@ -13,6 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const T = (k, p) => _t("reorganize.ui." + k, p);
   let templates = {}, defaults = {}, tokens = [], filters = [];
+  let libraries = [], libTemplates = {}, libDefaults = {};
   let pollTimer = null, debounce = null;
 
   /** @brief JSON POST with the core's CSRF handling (fetch is wrapped by the auth script). */
@@ -28,9 +31,10 @@
   function scopeBody() {
     const sel = $("reorg_scope");
     const q = (window.galleryQuery ? galleryQuery() : {}) || {};
-    const v = sel ? sel.value : "library";
+    const v = sel ? sel.value : "all";
     if (v === "folder") return { folder: q.folder || "" };
     if (v === "search") return { q: q.q || "", folder: q.folder || "" };
+    if (v.startsWith("lib:")) return { library: v.slice(4) };
     return {};
   }
 
@@ -40,6 +44,12 @@
     for (const k of KINDS) {
       const inp = $("reorg_tpl_" + k);
       out[k] = inp ? inp.value : (templates[k] || "");
+    }
+    out.libraries = {};
+    for (const l of libraries) {
+      if (l.id === "photos") continue;
+      const inp = $("reorg_lib_" + l.id);
+      out.libraries[l.id] = inp ? inp.value : (libTemplates[l.id] || "");
     }
     return out;
   }
@@ -53,7 +63,7 @@
   async function renderExamples() {
     const box = $("reorg_examples");
     if (!box) return;
-    const j = await post("/api/reorganize/preview", { limit: 3, templates: typedTemplates() });
+    const j = await post("/api/reorganize/preview", Object.assign({ limit: 3, templates: typedTemplates() }, scopeBody()));
     if (!j.success) { box.textContent = j.error || T("preview_failed"); return; }
     if (!j.items.length) { box.textContent = T("no_files"); return; }
     box.innerHTML = j.items.map((it) =>
@@ -132,11 +142,20 @@
     const info = await fetch("/api/reorganize/tokens").then((r) => r.json()).catch(() => null);
     if (!info || !info.success) return;
     templates = info.templates; defaults = info.defaults; tokens = info.tokens; filters = info.filters;
+    libraries = info.libraries || []; libTemplates = info.library_templates || {}; libDefaults = info.library_defaults || {};
     let box = $("reorg_pane");
     if (!box) {
       box = document.createElement("div"); box.id = "reorg_pane"; box.className = "space-y-3 text-xs text-gray-300";
       pane.insertBefore(box, pane.firstChild);
     }
+    const tplInput = (id, val, reset, label, ph) =>
+      `<label class="block"><div class="font-bold mb-1">${esc(label)}` +
+      `<button type="button" class="text-[10px] text-sky-400 hover:text-sky-300 ml-2" data-reset="${reset}">${esc(T("reset"))}</button></div>` +
+      `<input id="${id}" type="text" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 font-mono" ` +
+      `placeholder="${esc(ph || "")}" value="${esc(val || "")}"></label>`;
+    const libFields = libraries.filter((l) => l.id !== "photos").map((l) =>
+      tplInput("reorg_lib_" + l.id, libTemplates[l.id], "lib:" + l.id, T("library_template", { library: l.label }), T("library_off"))).join("");
+    const photos = libraries.find((l) => l.id === "photos");
     const fields = KINDS.map((k) =>
       `<label class="block"><div class="font-bold mb-1">${esc(T("template", { kind: _t("reorganize.ui.kind." + k, null, k) }))}` +
       `<button type="button" class="text-[10px] text-sky-400 hover:text-sky-300 ml-2" data-reset="${k}">${esc(T("reset"))}</button></div>` +
@@ -144,11 +163,14 @@
     box.innerHTML =
       `<p class="text-[11px] text-gray-500">${T("help", { tokens: tokens.map((t) => `<code>{${esc(t)}}</code>`).join(" "),
         filters: filters.map((f) => `<code>|${esc(f)}</code>`).join(" "), name: "<code>{name}</code>", ext: "<code>{ext}</code>" })}</p>` +
+      (libFields ? `<div class="space-y-2"><div class="text-[11px] text-gray-500">${esc(T("libraries_help"))}</div>${libFields}</div>` : "") +
+      (photos ? `<div class="font-bold text-gray-200 pt-1">${esc(photos.label)}</div>` : "") +
       fields +
       `<div><div class="font-bold mb-1">${esc(T("example"))}</div><div id="reorg_examples" class="space-y-0.5"></div></div>` +
       `<div class="flex flex-wrap items-center gap-2">` +
       `<label>${esc(T("scope"))} <select id="reorg_scope" class="bg-gray-900 border border-gray-700 rounded px-2 py-1 ml-1">` +
-      `<option value="library">${esc(T("scope_library"))}</option><option value="folder">${esc(T("scope_folder"))}</option><option value="search">${esc(T("scope_search"))}</option></select></label>` +
+      libraries.map((l) => `<option value="lib:${esc(l.id)}">${esc(T("scope_one_library", { library: l.label }))}</option>`).join("") +
+      `<option value="all">${esc(T("scope_library"))}</option><option value="folder">${esc(T("scope_folder"))}</option><option value="search">${esc(T("scope_search"))}</option></select></label>` +
       `<label><input id="reorg_dry" type="checkbox"> ${esc(T("dry_run"))}</label>` +
       cimButton({ label: T("preview"), id: "reorg_preview_btn", variant: "secondary" }) +
       cimButton({ label: T("run"), id: "reorg_run_btn", variant: "primary" }) +
@@ -162,9 +184,17 @@
       const inp = $("reorg_tpl_" + k);
       inp.addEventListener("input", () => { if (window.queueSetting) queueSetting("reorganize_template_" + k, inp.value); scheduleExamples(); });
     }
+    const saveLibs = () => { if (window.queueSetting) queueSetting("reorganize_library_templates", typedTemplates().libraries); };
+    for (const l of libraries) {
+      const inp = $("reorg_lib_" + l.id);
+      if (inp) inp.addEventListener("input", () => { saveLibs(); scheduleExamples(); });
+    }
+    $("reorg_scope").addEventListener("change", scheduleExamples);
     box.querySelectorAll("[data-reset]").forEach((b) => b.addEventListener("click", () => {
-      const k = b.dataset.reset, inp = $("reorg_tpl_" + k);
-      inp.value = defaults[k] || ""; inp.dispatchEvent(new Event("input"));
+      const k = b.dataset.reset;
+      const inp = k.startsWith("lib:") ? $("reorg_lib_" + k.slice(4)) : $("reorg_tpl_" + k);
+      inp.value = (k.startsWith("lib:") ? libDefaults[k.slice(4)] : defaults[k]) || "";
+      inp.dispatchEvent(new Event("input"));
     }));
     $("reorg_preview_btn").addEventListener("click", preview);
     $("reorg_run_btn").addEventListener("click", run);

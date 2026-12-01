@@ -1254,8 +1254,9 @@ def _files_where(search: str, folder: str = '', album: str = '', recursive: bool
         recursive = _recursive_arg()
     text, where, params, structured = _parse_search(search)
     clauses, p = list(where), list(params)
-    # modules hide container members (a comic's pages) from the flat gallery
-    clauses.extend(module_host.gallery_filters)
+    # modules hide container members (a comic's pages) from the flat gallery; library
+    # sections stay out unless the user shows them ("Libraries in the gallery")
+    clauses.extend(module_host.gallery_clauses())
     vclauses, vp = module_host.files_clause("rel_path")  # access policies
     clauses += vclauses
     p += vp
@@ -1408,6 +1409,109 @@ def _entry_key(spec, e):
     return tuple(sv.get(k) for k, *_ in spec), path
 
 
+## @brief Module search results (music, books, comics) of recent queries, sorted: the
+# next page of the same search reuses them instead of asking every provider for its
+# whole result set again. Dropped on any library change and after _PROV_TTL seconds.
+_PROV_CACHE: "OrderedDict[tuple, tuple]" = OrderedDict()
+_PROV_TTL = 30.0
+_prov_gen = [0]
+
+
+def _gallery_sections_shown() -> set:
+    """! @brief The library sections the request's user shows in the gallery: their own
+    "Libraries in the gallery" setting, else the admin's default, else each section's
+    module default. Outside a request, the admin's default."""
+    base = _gallery_sections_shown_default()
+    v = None
+    if has_request_context() and "gallery_libraries" in getattr(module_host, "user_settings", {}):
+        v = _user_setting("gallery_libraries")
+    v = v if isinstance(v, dict) else {}
+    return {sid for sid in mt.library_sections() if v.get(sid, sid in base)}
+
+
+def _gallery_sections_shown_default() -> set:
+    """! @brief The admin's "Libraries in the gallery" default, each section its module's
+    default where the admin said nothing."""
+    v = state.get("gallery_libraries")
+    v = v if isinstance(v, dict) else {}
+    return {sid for sid, spec in mt.library_sections().items()
+            if v.get(sid, spec.get("gallery_default", False))}
+
+
+def _gallery_sections_hidden() -> set:
+    """! @brief The registered sections the request's user keeps out of the gallery."""
+    return set(mt.library_sections()) - _gallery_sections_shown()
+
+
+def _clean_gallery_libraries(v):
+    """! @brief "Libraries in the gallery": a list of the shown section ids (what the
+    checkboxes send) or {id: bool} -> {id: bool} over the registered sections; a
+    section registered later keeps its module's default until someone saves."""
+    secs = mt.library_sections()
+    if isinstance(v, (list, tuple)):
+        on = {str(x) for x in v}
+        return {sid: sid in on for sid in secs}
+    if isinstance(v, dict):
+        return {str(k): bool(x) for k, x in v.items() if str(k) in secs}
+    raise ValueError("expected a list of library ids")
+
+
+def _gallery_library_options() -> list:
+    """! @brief The registered sections as checkbox options, labelled in the request's language."""
+    secs = mt.library_sections()
+    return [{"value": s["id"], "label": s["label"],
+             "default": bool((secs.get(s["id"]) or {}).get("gallery_default"))} for s in _sections_reply()]
+
+
+def _provider_results_stale(**_kw):
+    """! @brief A file was added, changed, moved or removed: cached results may be wrong."""
+    _prov_gen[0] += 1
+    _PROV_CACHE.clear()
+
+
+def _provider_results(search, text, folder, filters, spec, fresh=True) -> list:
+    """! @brief [(sort key, entry)] of every search provider's results for this query, in
+    the query's order.
+    @param fresh  ask the providers (the first page of a search); False reuses what the
+                  first page found (cached per user and query, see _PROV_CACHE)."""
+    user = ""
+    recursive = ""
+    if has_request_context():
+        user = str((getattr(g, "user", None) or {}).get("id") or "")
+        recursive = request.args.get("recursive", "")
+    hidden = _gallery_sections_hidden()
+    key = (user, search, folder, recursive, frozenset(hidden))
+    hit = None if fresh else _PROV_CACHE.get(key)
+    if hit is not None and hit[1] == _prov_gen[0] and time.time() - hit[0] < _PROV_TTL:
+        _PROV_CACHE.move_to_end(key)
+        return hit[2]
+    gen = _prov_gen[0]
+    extra = []
+    if 'module_host' in globals():
+        feats = getattr(module_host, "search_provider_features", {})
+        for prov in getattr(module_host, "search_providers", []):
+            need = feats.get(id(prov))
+            if need and not _may_read(need):
+                continue
+            try:
+                got = prov(text, folder, filters) or []
+            except Exception as e:
+                access_logger.error(f"search provider failed: {e}")
+                continue
+            # a provider's results obey the access policies like the files do, whether
+            # or not the provider filtered them itself
+            extra += [e for e in got if _entry_visible(e)
+                      and mt.library_section(e.get("rel_path") or e.get("filename")
+                                             or e.get("folder") or "")[0] not in hidden]
+    keyed = sorted(((_entry_key(spec, e), e) for e in extra),
+                   key=functools.cmp_to_key(lambda a, b: _sort_cmp(spec, a[0], b[0])))
+    if gen == _prov_gen[0]:              # nothing changed while it ran
+        _PROV_CACHE[key] = (time.time(), gen, keyed)
+        while len(_PROV_CACHE) > 64:
+            _PROV_CACHE.popitem(last=False)
+    return keyed
+
+
 def _query_files(search: str, offset: int, limit: int,
                  folder: str = '', album: str = '') -> tuple[list, int]:
     """! @brief One gallery page: images and module results (books, comics: one tile
@@ -1427,28 +1531,12 @@ def _query_files(search: str, offset: int, limit: int,
         # an open album uses its own sort unless the search names one
         order, order_p = _album_order(album)
     order_sql = f"{order}, rel_path" if order else "rel_path"
-    extra = []
-    if not album and 'module_host' in globals():
-        feats = getattr(module_host, "search_provider_features", {})
-        for prov in getattr(module_host, "search_providers", []):
-            need = feats.get(id(prov))
-            if need and not _may_read(need):
-                continue
-            try:
-                got = prov(text, folder, filters) or []
-            except Exception as e:
-                access_logger.error(f"search provider failed: {e}")
-                continue
-            # a provider's results obey the access policies like the files do, whether
-            # or not the provider filtered them itself
-            extra += [e for e in got if _entry_visible(e)]
-    nc = len(extra)
+    spec = _sort_spec(structured) if not album else []
+    # the first page asks the providers; the next pages of the same search reuse that
+    keyed = _provider_results(search, text, folder, filters, spec, fresh=offset == 0) if not album else []
+    nc = len(keyed)
     total_files = _files_count(where_sql, p)
     total = nc + total_files
-
-    spec = _sort_spec(structured) if not album else []
-    keyed = sorted(((_entry_key(spec, e), e) for e in extra),
-                   key=functools.cmp_to_key(lambda a, b: _sort_cmp(spec, a[0], b[0])))
     # results before the page: the first i whose place (i + files before it) is at or
     # past the offset; a place only grows with i, so a binary search finds it
     lo, hi = 0, (nc if offset > 0 else 0)
@@ -4979,7 +5067,7 @@ def api_sections():
 @_auth.require_feature("tab.gallery")
 def api_folders():
     clauses, p = module_host.files_clause("rel_path")
-    clauses = list(module_host.gallery_filters) + clauses
+    clauses = list(module_host.gallery_clauses()) + clauses
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     rows = _db().execute(f"SELECT rel_path FROM files{where}", p).fetchall()
     counts = {}
@@ -5981,9 +6069,9 @@ def _run_upload():
                                                    "to": in_ext}
                 return jsonify(resp), 200
 
-            # audio: indexed by the music module on upload.stored
+            # audio: indexed by the music module on upload.stored (emitted above; a
+            # second emit here queued every song twice)
             if mt.is_audio(fname):
-                module_host.emit("upload.stored", rel_path=rel_path, filename=fname)
                 resp = {"success": True, "filename": rel_path}
                 if corrected_from is not None:
                     resp["corrected_extension"] = {"from": corrected_from,
@@ -8836,6 +8924,10 @@ module_host = modules.host.Host(
     core=_core_api,
     media=mt,
 )
+# cached gallery provider results (_provider_results) are dropped on any library change
+for _evt in ("file.index", "file.indexed", "file.deleted", "file.renamed", "file.metadata_changed",
+             "folder.renamed", "upload.stored", "library.sync", "library.reconcile", "file.trash"):
+    module_host.on(_evt, _provider_results_stale)
 
 ## @brief Serve modules' static assets at /modules/<id>/static/<file>.
 @app.route("/modules/<module_id>/static/<path:filename>")
@@ -8980,6 +9072,19 @@ module_host.add_user_setting(
     default=lambda _u: catalog.best_match(request.accept_languages.values()) if has_request_context()
     else i18n.DEFAULT)
 module_registry.register_all(module_host)
+# Libraries in the gallery: which library sections (music, books, movies, ...) the gallery
+# shows. The admin sets the default (Settings -> General, defaults), each user their own.
+modules.config.declare("gallery_libraries", default={}, validate=_clean_gallery_libraries, owner="core")
+module_host.add_settings_field(
+    key="gallery_libraries", label="Libraries in the gallery (default)", kind="checks",
+    options=_gallery_library_options, section="defaults",
+    help="Unchecked libraries stay in their own tab and out of the gallery.")
+module_host.add_user_setting(
+    "gallery_libraries", label="Libraries in the gallery", kind="checks",
+    options=_gallery_library_options, validate=_clean_gallery_libraries, order=60,
+    default=lambda _u: {s: s in _gallery_sections_shown_default() for s in mt.library_sections()},
+    help="Unchecked libraries stay in their own tab and out of the gallery.")
+module_host.gallery_sections_shown = _gallery_sections_shown
 
 @app.after_request
 def _asset_cache_headers(resp):

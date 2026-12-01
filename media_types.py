@@ -211,7 +211,8 @@ SECTION_USER_ROOT = "users"
 _SECTION_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-def register_library_section(section_id, *, label, kinds, per_user=True, sidecars=()):
+def register_library_section(section_id, *, label, kinds, per_user=True, sidecars=(),
+                             gallery="files", gallery_default=False):
     """! @brief Register a library section (called through host.register_library_section).
     @param section_id  the folder name, lower-case letters / digits / underscore.
     @param kinds       media kinds the section's module indexes as its items (input_kind
@@ -221,6 +222,11 @@ def register_library_section(section_id, *, label, kinds, per_user=True, sidecar
     @param sidecars    non-media extensions stored as sent beside the items (".nfo",
                        ".srt", ".cue"...); any unknown file type inside a section is
                        stored as sent too, so an export of another app imports whole.
+    @param gallery     how the section shows in the gallery when a user shows it there:
+                       "files" (its files, like any folder) or "module" (the module's own
+                       tiles from its search provider, e.g. one tile per track; the files
+                       themselves stay out).
+    @param gallery_default  shown in the gallery unless the admin / user says otherwise.
     @return the section's record.
     """
     sid = str(section_id or "").strip().lower()
@@ -228,7 +234,9 @@ def register_library_section(section_id, *, label, kinds, per_user=True, sidecar
         raise ValueError(f"bad section id {section_id!r}")
     _LIBRARY_SECTIONS[sid] = {"id": sid, "label": str(label or sid), "kinds": set(kinds or ()),
                               "per_user": bool(per_user),
-                              "sidecars": {str(e).lower() for e in sidecars or ()}}
+                              "sidecars": {str(e).lower() for e in sidecars or ()},
+                              "gallery": "module" if gallery == "module" else "files",
+                              "gallery_default": bool(gallery_default)}
     return _LIBRARY_SECTIONS[sid]
 
 
@@ -263,16 +271,42 @@ def library_section(rel_path):
     return None, None, None
 
 
+def _dir_named(parent, name):
+    """! @brief The folder in `parent` whose name is `name` in any case ("Music" for
+    "music"), or None. A section is one folder whatever its case, as on Windows."""
+    if os.path.isdir(os.path.join(parent, name)):
+        return name
+    try:
+        for n in os.listdir(parent):
+            if n.lower() == name.lower() and os.path.isdir(os.path.join(parent, n)):
+                return n
+    except OSError:
+        pass
+    return None
+
+
+def section_root(section_id, media_dir, user=None):
+    """! @brief The section's folder, relative to media_dir, as it is on disk ("Music" when
+    that is how it was made), else its id: where a file going into it goes.
+    @param user  the account of a personal section (users/<user>/<section>)."""
+    sid = str(section_id or "").lower()
+    if user:
+        base = os.path.join(media_dir, SECTION_USER_ROOT, user)
+        return f"{SECTION_USER_ROOT}/{user}/{_dir_named(base, sid) or sid}"
+    return _dir_named(media_dir, sid) or sid
+
+
 def section_folders(section_id, media_dir):
     """! @brief The section's folders that exist on disk, relative to media_dir:
-    ["music", "users/ann/music", ...] (the public one first)."""
+    ["music", "users/ann/music", ...] (the public one first), in their on-disk case."""
     sid = str(section_id or "").lower()
     spec = _LIBRARY_SECTIONS.get(sid)
     if spec is None:
         return []
     out = []
-    if os.path.isdir(os.path.join(media_dir, sid)):
-        out.append(sid)
+    pub = _dir_named(media_dir, sid)
+    if pub:
+        out.append(pub)
     if spec["per_user"]:
         root = os.path.join(media_dir, SECTION_USER_ROOT)
         try:
@@ -282,8 +316,9 @@ def section_folders(section_id, media_dir):
         for name in names:
             if name.startswith("."):
                 continue
-            if os.path.isdir(os.path.join(root, name, sid)):
-                out.append(f"{SECTION_USER_ROOT}/{name}/{sid}")
+            sub = _dir_named(os.path.join(root, name), sid)
+            if sub:
+                out.append(f"{SECTION_USER_ROOT}/{name}/{sub}")
     return out
 
 
@@ -329,13 +364,15 @@ def section_clause(section_id, column="rel_path"):
     return _section_sql(sid, column, spec["per_user"], literal=False)
 
 
-def section_hide_clause(column="rel_path"):
+def section_hide_clause(column="rel_path", shown=()):
     """! @brief A parameter-free SQL condition true for rows outside every registered
-    section (the core's gallery filter); "" when no section is registered."""
-    if not _LIBRARY_SECTIONS:
-        return ""
+    section (the core's gallery filter); "" when no section is hidden.
+    @param shown  section ids whose rows are let through (a user showing them)."""
+    shown = set(shown or ())
     parts = [_section_sql(sid, column, spec["per_user"], literal=True)[0]
-             for sid, spec in _LIBRARY_SECTIONS.items()]
+             for sid, spec in _LIBRARY_SECTIONS.items() if sid not in shown]
+    if not parts:
+        return ""
     return "NOT (" + " OR ".join(parts) + ")"
 
 

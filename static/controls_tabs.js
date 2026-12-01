@@ -34,6 +34,9 @@
       feature: spec.feature || cur.feature,
       onShow: typeof spec.onShow === "function" ? spec.onShow : cur.onShow,
       modeTab: spec.modeTab != null ? !!spec.modeTab : cur.modeTab,   // hidden unless a left tab claims it
+      // noFile: onShow(null) runs when the tab opens with no file open (the Owner tab
+      // then edits a folder's permissions); otherwise it waits for a file
+      noFile: spec.noFile != null ? !!spec.noFile : !!cur.noFile,
     };
     // The pane (#controls_pane_<id>) is contributed server-side by the module
     // (host.register_controls_pane), so it's already in the DOM - we only wire
@@ -72,9 +75,15 @@
 
   function loadEditor(tab, force) {
     const fn = currentFilename();
-    if (!fn) return;
-    if (!force && loaded[tab] === fn) return;
     const t = REGISTERED[tab];
+    if (!fn) {
+      if (t && t.noFile && t.onShow) {
+        loaded[tab] = null;
+        try { t.onShow(null); } catch (e) { console.error(tab + " onShow failed", e); }
+      }
+      return;
+    }
+    if (!force && loaded[tab] === fn) return;
     if (t && t.onShow) {
       loaded[tab] = fn;
       try { t.onShow(fn); } catch (e) { console.error(tab + " onShow failed", e); }

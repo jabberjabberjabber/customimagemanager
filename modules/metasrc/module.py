@@ -218,6 +218,42 @@ class Registry:
         except Exception:
             return False
 
+    def with_detail(self, source, cand_id, fields):
+        """! @brief A candidate's fields plus its source's detail(id) (lists unioned)."""
+        fields = dict(fields or {})
+        if source and callable(source.get("detail")) and cand_id is not None:
+            for k, v in (source["detail"](cand_id) or {}).items():
+                if v in (None, "", [], {}):
+                    continue
+                fields[k] = fields[k] + [x for x in v if x not in fields[k]] \
+                    if isinstance(v, list) and isinstance(fields.get(k), list) else v
+        return fields
+
+    def best(self, kind, query, accept=None, per_source=5, log=None):
+        """! @brief The first candidate `accept(query, fields)` takes, asking the sources of
+        a kind in priority order (no request needed: an import pipeline's lookup).
+        @return (source id, fields with detail) or (None, {})."""
+        for s in self.for_kind(kind):
+            if not self.available(s):
+                continue
+            try:
+                cands = s["search"](dict(query)) or []
+            except Exception as e:
+                if log:
+                    log(f"metasrc {s['id']}: {e}")
+                continue
+            for c in cands[:per_source]:
+                fields = dict(c.get("fields") or {})
+                if accept is not None and not accept(query, fields):
+                    continue
+                try:
+                    fields = self.with_detail(s, c.get("id"), fields)
+                except Exception as e:
+                    if log:
+                        log(f"metasrc detail {s['id']}: {e}")
+                return s["id"], fields
+        return None, {}
+
     def listing(self):
         return {k: [{"id": s["id"], "label": s["label"], "available": self.available(s)}
                     for s in self.for_kind(k)] for k in KINDS}
@@ -361,15 +397,10 @@ def register(host):
             return jsonify({"success": False, "error": "kind and rel_path required"}), 400
         fields = dict(d.get("fields") or {})
         src = reg.get(d.get("source") or "")
-        if src and callable(src.get("detail")) and d.get("id") is not None:
-            try:
-                for k, v in (src["detail"](d["id"]) or {}).items():
-                    if v in (None, "", [], {}):
-                        continue
-                    fields[k] = fields[k] + [x for x in v if x not in fields[k]] \
-                        if isinstance(v, list) and isinstance(fields.get(k), list) else v
-            except Exception as e:
-                log.warning(f"metasrc detail {src['id']}: {e}")
+        try:
+            fields = reg.with_detail(src, d.get("id"), fields)
+        except Exception as e:
+            log.warning(f"metasrc detail {src['id']}: {e}")
         to_write = merge_fields(kind, _current(kind, rel), fields, bool(d.get("overwrite")))
         if not to_write:
             return jsonify({"success": True, "written": {}, "note": "nothing to fill"})

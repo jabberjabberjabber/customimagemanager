@@ -393,3 +393,12 @@ def test_window_browses_navigates_and_saves(window, upload):
     assert dpg.is_item_shown("bulk_bar") and dpg.get_value("bulk_count") == "2 selected"
     d.on_key(dpg.mvKey_Escape)
     assert not d.selected
+
+def test_checks_field():
+    opts = [{"value": "music", "label": "Music", "default": True}, {"value": "movies", "label": "Movies"}]
+    spec = schema.field_spec({"key": "k", "kind": "checks", "value": {}, "options": opts})
+    assert spec["kind"] == "checks" and spec["value"] == ["music"]          # each option's default
+    spec = schema.field_spec({"key": "k", "kind": "checks", "value": {"music": False, "movies": True},
+                              "options": opts})
+    assert spec["value"] == ["movies"]
+    assert schema.coerce(spec, ["movies", "music"]) == ["movies", "music"]

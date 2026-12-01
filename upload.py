@@ -771,6 +771,12 @@ def _use_chunked(session, size, chunked):
         size > int(session.config.get("chunked_over") or CHUNKED_OVER)
 
 
+## @brief Server-side hints sent with every file in the upload's metadata (keys starting
+## with "_": how to store, not what to write), e.g. {"_organize_music": True} from
+## --organize-music. Set once by main(); the workers only read it.
+UPLOAD_HINTS = {}
+
+
 def upload_file(filepath, source_dir, classes_map, endpoint, max_attempts,
                 initial_backoff, session, dest="", mode="auto", chunked="auto",
                 validate=False, resume=None, plan=None):
@@ -792,6 +798,8 @@ def upload_file(filepath, source_dir, classes_map, endpoint, max_attempts,
         metadata = {}
         if regions or description or tags:
             metadata = {"tags": tags, "description": description, "regions": regions}
+    if UPLOAD_HINTS:
+        metadata = {**(metadata or {}), **UPLOAD_HINTS}
 
     last_error  = ""
     last_code   = ""
@@ -2028,6 +2036,14 @@ def main():
              "request on a server without them).")
     chunk_group.add_argument("--no-chunked", dest="chunked", action="store_const", const="off",
         help="Never use chunked sessions.")
+    org_group = parser.add_mutually_exclusive_group()
+    org_group.add_argument("--organize-music", dest="organize_music", action="store_const", const=True,
+                           default=None,
+                           help="Move each uploaded song into music/<artist>/<album>/ from its tags "
+                                "(the server's music library template), after filling missing tags. "
+                                "Default: the server's setting.")
+    org_group.add_argument("--no-organize-music", dest="organize_music", action="store_const", const=False,
+                           help="Keep songs where they are uploaded, whatever the server's setting.")
     parser.add_argument("--validate", action="store_true",
         help="Send each file's sha256; the server refuses damaged bytes and the file "
              "is sent again (on automatically when the server asks for it).")
@@ -2099,6 +2115,8 @@ def main():
             print("\nAborted.")
             sys.exit(2)
 
+    if args.organize_music is not None:
+        UPLOAD_HINTS["_organize_music"] = args.organize_music
     server_url, tunnel, err = open_route(args.url, args.link, args.gateway, args.dht,
                                          not args.no_verify_tls, args.link_config)
     if err:

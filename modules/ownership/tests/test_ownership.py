@@ -294,3 +294,27 @@ def test_profile_pictures(app, client, accounts, host):
                 os.remove(os.path.join(pic_dir, f"{u['id']}.jpg"))
             except OSError:
                 pass
+
+def test_an_ownerless_album_says_so_and_sharing_claims_it(app, client, accounts):
+    """An album from before ownership (or made by a sync) had no badge and no share
+    button, while owned ones did, with nothing saying why. It now reports itself as
+    unowned (public, shareable by anyone who can edit it) and sharing it claims it."""
+    db = app._db()
+    db.execute("DELETE FROM album_owners WHERE album='own_legacy'")
+    db.execute("INSERT OR REPLACE INTO albums(name, description, cover, created) VALUES ('own_legacy','','',0)")
+    db.commit()
+    try:
+        alice = accounts["own_alice"]
+        with as_(app, alice):
+            a = _albums(client)["own_legacy"]
+            assert a.get("unowned") is True and a["level"] == "owner" and a["shares"] == []
+            r = client.post("/api/albums/share", json={"album": "own_legacy", "visibility": "private"})
+            assert r.status_code == 200, r.get_json()
+            a = _albums(client)["own_legacy"]
+            assert not a.get("unowned") and a["owner"] == "own_alice" and a["visibility"] == "private"
+        with as_(app, accounts["own_bob"]):
+            assert "own_legacy" not in _albums(client)        # now alice's private album
+    finally:
+        db.execute("DELETE FROM album_owners WHERE album='own_legacy'")
+        db.execute("DELETE FROM albums WHERE name='own_legacy'")
+        db.commit()
