@@ -59,6 +59,7 @@ class GalleryPane:
             with dpg.group(horizontal=True):
                 dpg.add_text("CIM", tag="brand_name", color=(147, 197, 253))
                 dpg.add_spacer(width=10)
+                dpg.add_group(tag="header_tools", horizontal=True)   # module buttons (area header_tools)
                 dpg.add_button(label="Settings", small=True, callback=a.open_settings)
                 dpg.add_text("-", tag="file_count", color=MUTED)
             with dpg.tab_bar(tag="left_tabs", callback=lambda s, v: self.on_tab(v)):
@@ -136,6 +137,9 @@ class GalleryPane:
         for f in self.app.state.get("search_quick_filters") or []:
             dpg.add_button(label=schema.plain(f.get("label", "?")), parent="quick_filters_list", width=-1,
                            callback=lambda s, a, u=f.get("query", ""): self.apply_quick(u))
+        dpg.delete_item("header_tools", children_only=True)
+        for b in schema.buttons_for(self.app.module_ui, ("header_tools",)):
+            self.app.declared_button(b, "header_tools")
         dpg.delete_item("gallery_bulk", children_only=True)
         for b in schema.buttons_for(self.app.module_ui, ("gallery_bulk", "gallery_tools"), needs="selection"):
             with dpg.group(horizontal=True, parent="gallery_bulk"):
@@ -198,6 +202,20 @@ class GalleryPane:
             self.loading = False
             a.fail(e)
         a.bg(lambda: a.client.get("/api/list", **params), done, failed)
+
+    def show_files(self, files):
+        """! @brief A button's result list (on_done "show_files") in place of the listing,
+        until the next search, folder or album."""
+        self.gen += 1                     # a listing still on its way is dropped
+        self.loading = False
+        self.entries, self.masonry = [], layout.Masonry(self.width or 400)
+        for e in files or []:
+            self.entries.append(e)
+            self.masonry.add(*((2, 3) if e.get("kind") == "book" else (e.get("width") or 0, e.get("height") or 0)))
+        self.total, self.next_page = len(self.entries), 1
+        self.dirty = True
+        dpg.set_y_scroll("gallery_scroll", 0)
+        self.update_info()
 
     def more_to_load(self):
         return len(self.entries) < self.total and self.next_page * self.page_size < self.total

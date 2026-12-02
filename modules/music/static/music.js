@@ -1358,14 +1358,21 @@ async function playNextSimilar() {
   playFromQueue(musicQueueIdx + 1);
 }
 
-/** @brief Show the tracks nearest to `rel` as the list (embedding.js calls this for
- *  the editor's Similar on an audio file). */
+/** @brief Show the tracks nearest to `rel` as the list. */
 function musicShowSimilar(rel, songs) {
   musicSimilarSeed = rel;
   _showSpecial(songs, _musT('similar_to', { name: rel.split('/').pop() }));
   showToastM(_musT('n_similar', { n: songs.length }));
 }
 window.musicShowSimilar = musicShowSimilar;
+// the editor's Similar on an audio file (a declared button, on_done "show_files"):
+// the tracks go to the music list rather than the gallery
+document.addEventListener('cim:show-files', ev => {
+  const { body, reply } = ev.detail || {};
+  if (!reply || reply.kind !== 'audio' || !body || !body.filename) return;
+  ev.preventDefault();
+  musicShowSimilar(body.filename, reply.files || []);
+});
 
 async function musicSimilarTo(rel) {
   if (!rel) return;

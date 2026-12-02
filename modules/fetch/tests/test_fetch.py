@@ -67,7 +67,11 @@ def test_the_fetch_dialog_is_the_fetch_modules(app, client):
     if app.module_host.get_service("fetch") is None:
         pytest.skip("fetch module off")
     html = client.get("/").get_data(as_text=True)
-    assert 'id="gdl_modal"' in html and 'id="btn_gdl"' in html
+    assert 'id="gdl_modal"' in html
+    # the header button is declared (host.add_button), so every front end draws it
+    ui = client.get("/api/module_ui").get_json()
+    assert any(b["module_id"] == "fetch" and b["area"] == "header_tools" and b["web_call"] == "gdlOpen()"
+               for b in ui["buttons"])
     assert html.count('data-fetcher-only="gallerydl"') >= 4
     assert not any(m["module_id"] == "gallerydl" for m in app.module_host.app_modals)
 

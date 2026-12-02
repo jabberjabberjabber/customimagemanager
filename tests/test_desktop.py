@@ -41,6 +41,15 @@ def test_every_declared_field_has_a_widget(client):
     assert [p["id"] for p in pages if p["group"] == "general"][:1] == ["general"]
 
 
+def test_declared_buttons_are_runnable_by_any_front_end(client):
+    """Every host.add_button() posts to a route or opens a module's web dialog (web_call),
+    and finishes in a way desktop/app.py run_button knows."""
+    buttons = client.get("/api/module_ui").get_json()["buttons"]
+    for b in buttons:
+        assert b.get("url") or b.get("web_call"), b
+        assert b.get("on_done") in (None, "apply", "refile", "reload", "show_files"), b
+
+
 def test_user_settings_fields_have_widgets(client):
     fields = client.get("/api/user/settings").get_json()["fields"]
     assert fields

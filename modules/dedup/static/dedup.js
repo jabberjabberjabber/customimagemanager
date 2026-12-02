@@ -2,10 +2,25 @@
 /** @brief This module's UI text (modules/dedup/locales, under "dedup.ui."); _ddH escapes it for HTML. */
 const _ddT = (k, p) => _t("dedup.ui." + k, p);
 const _ddH = (k, p) => _escHtml(_ddT(k, p));
+// the header's Dupes button (declared in module.py: host.add_button("header_tools", "dupes"))
+const _dedupBtn=()=>document.getElementById('ui_btn_dedup_dupes');
+/** @brief The cached-scan badge beside the Dupes button (made on first use). */
+function _dedupBadge(){
+  let badge=document.getElementById('dedup_cache_badge');
+  const btn=_dedupBtn();
+  if(!badge&&btn){
+    badge=document.createElement('span');
+    badge.id='dedup_cache_badge';
+    badge.className='hidden text-[10px] text-gray-500 italic';
+    btn.after(badge);
+  }
+  return badge;
+}
 async function fetchDedupStatus(){
   try{
     const d=await fetch('/api/dedup_status').then(r=>r.json());
-    const badge=document.getElementById('dedup_cache_badge');
+    const badge=_dedupBadge();
+    if(!badge) return;
     if(d.has_cache&&d.group_count>0){
       const age=Math.round((Date.now()/1000-d.created)/60);
       const ageStr=age<60?_ddT('age_m',{n:age}):_ddT('age_h',{n:Math.round(age/60)});
@@ -18,7 +33,7 @@ async function fetchDedupStatus(){
 let dedupTotalGroups=0, dedupPage=0, dedupSort='resolution';
 const DEDUP_PAGE_SIZE=30;
 
-let dedupRunning=false, _dedupPoll=null, _dedupSeenGroups=0, _dedupBtnLabel=null;
+let dedupRunning=false, _dedupPoll=null, _dedupSeenGroups=0, _dedupBtnLabel=null, _dedupBtnTitle=null;
 
 function _fmtDur(s){
   if(s==null) return '';
@@ -29,7 +44,7 @@ function _fmtDur(s){
 function renderDedupProgress(p){
   const box=document.getElementById('dedup_progress');
   const pct=p.total?Math.min(100,100*p.done/p.total):null;
-  const btn=document.getElementById('btn_dedup');
+  const btn=_dedupBtn();
   if(btn&&p.running) btn.innerHTML=`⏳ ${p.stage||0}/${p.stages||7}`+(pct!=null?` | ${Math.floor(pct)}%`:'');
   if(!box) return;
   box.classList.toggle('hidden',!p.running);
@@ -50,18 +65,19 @@ function renderDedupProgress(p){
 function startDedupPoll(){
   if(_dedupPoll) return;
   dedupRunning=true;
-  const btn=document.getElementById('btn_dedup');
-  if(_dedupBtnLabel===null) _dedupBtnLabel=btn.innerHTML;
-  btn.title=_ddT('running_tip');
+  const btn=_dedupBtn();
+  if(btn){
+    if(_dedupBtnLabel===null){ _dedupBtnLabel=btn.innerHTML; _dedupBtnTitle=btn.title; }
+    btn.title=_ddT('running_tip');
+  }
   _dedupPoll=setInterval(pollDedup,1000);
   pollDedup();
 }
 
 function stopDedupPoll(){
   clearInterval(_dedupPoll); _dedupPoll=null; dedupRunning=false;
-  const btn=document.getElementById('btn_dedup');
-  if(_dedupBtnLabel!==null) btn.innerHTML=_dedupBtnLabel;
-  btn.title='';
+  const btn=_dedupBtn();
+  if(btn&&_dedupBtnLabel!==null){ btn.innerHTML=_dedupBtnLabel; btn.title=_dedupBtnTitle||''; }
   document.getElementById('dedup_progress')?.classList.add('hidden');
 }
 

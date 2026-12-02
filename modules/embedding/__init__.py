@@ -1220,9 +1220,14 @@ def register(host):
             return jsonify({"success": False, "error": str(e)})
 
         total = _embedding_count(db)
+        text_search = _text_search_quick()
+        msg = tr("msg.embedded", backend=backend, n=n, total=total,
+                 ts=tr("msg.ts_enabled") if text_search else "")
+        note = _why_no_text()
         return jsonify({"success": True, "embedded_now": n,
                         "total_embeddings": total, "backend": backend,
-                        "text_search": _text_search_quick(), "note": _why_no_text()})
+                        "text_search": text_search, "note": note,
+                        "message": msg + (" " + note if note else "")})
 
     @host.route("/api/embedding/cluster", methods=["POST"], feature="tab.review", level="write")
     def embedding_cluster():
@@ -1382,7 +1387,20 @@ def register(host):
             return jsonify({"success": False, "error": err, "kind": kind})
         return jsonify({"success": True, "kind": kind,
                         "results": [{"filename": n, "score": round(s, 4)} for n, s in hits],
-                        "files": entries})
+                        "files": entries,
+                        "message": tr("msg.similar_n", n=len(entries)) if entries
+                        else tr("msg.similar_none")})
+
+    # the buttons, declared so every front end draws them (texts: buttons.<id> in locales/)
+    host.add_button("gallery_bulk", "embed", "Embed selected", url="/api/embedding/bulk",
+                    needs="selection", feature="ai.embedding", on_done="reload",
+                    busy="Embedding...",
+                    title="Generate/regenerate embeddings for every selected image "
+                          "(OAI endpoint if configured, else local)")
+    # images rank the image space, other kinds go to the module that owns them
+    host.add_button("editor_actions", "similar", "Similar", url="/api/embedding/similar",
+                    needs="file", on_done="show_files",
+                    title="Find similar images (needs embeddings)")
 
     def _file_deleted(rel_path):
         for tbl in ("image_embeddings", "image_clusters"):

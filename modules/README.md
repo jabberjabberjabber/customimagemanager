@@ -173,7 +173,7 @@ touching `media_types.py`.
 | `host.on_setting_change(key, fn)` | side effect when a setting changes |
 | `host.add_settings_field(key=, label=, kind=, pane=, section=, options=, columns=, help=)` | a settings-UI widget bound to a key |
 | `host.add_settings_tab(id, label, icon, admin_only, group=)` | your own Settings tab (fields with `pane=<id>` render in it; gets the permission `settings.<id>`) |
-| `host.add_button(area, id, label, url=, needs=, feature=, options=, on_done=)` | a button the core draws that POSTs to one of your routes (see "Declared UI") |
+| `host.add_button(area, id, label, url=, needs=, feature=, options=, on_done=, web_call=)` | a button every front end draws (the web page and the desktop app) that POSTs to one of your routes (see "Declared UI") |
 | `host.add_settings_section(pane, id, status_url=, actions=, text=, mount=)` | a status + action block in a settings pane, drawn by the core from your routes |
 | `host.add_tile_badge(field, text, tone=)` | a badge on gallery tiles from a file enricher's field |
 | `host.add_user_setting(key, label=, kind=, default=, validate=, options=, feature=)` / `host.user_setting(key)` | a per-user setting in Settings -> User settings / its value for the current user |
@@ -189,7 +189,7 @@ touching `media_types.py`.
 | `host.register_library_section(id, label=, kinds=, per_user=True)` | own a top-level library folder with a fixed meaning (music, movies, tv); see "Library sections" |
 | `host.extend_media_type(kind, exts=, mime_map=)` | add extensions to a kind another module owns (comics -> book) |
 | `host.add_worker_source(name, claim, handle, ...)` | a background worker source |
-| `host.register_controls_pane(tab_id, template, feature=, label=, mode_tab=, loader=)` / `register_left_pane(template, tab_id=, label=, feature=, controls_tab=)` / `register_centre_pane` / `register_app_modal` / `register_header_tool(template)` | server-rendered UI partials (`register_header_tool`: buttons in the page header, left of Settings) from your `templates/`; with a label / tab_id the tab that shows the pane is declared too |
+| `host.register_controls_pane(tab_id, template, feature=, label=, mode_tab=, loader=)` / `register_left_pane(template, tab_id=, label=, feature=, controls_tab=)` / `register_centre_pane` / `register_app_modal` | server-rendered UI partials from your `templates/`; with a label / tab_id the tab that shows the pane is declared too |
 | `host.provide_service(name, obj, priority=0)` / `get_service(name)` | publish / consume module-to-module APIs |
 | `host.register_login_check(fn)` | a step between a correct password and the session: `fn(user_row, login_data)` -> None, or `(json, status)` to answer the login instead (2FA) |
 | `host.on(event, fn)` / `host.emit(event, **kw)` | subscribe to / raise core events |
@@ -558,6 +558,14 @@ host.add_button("ai_tools", "ocr", "OCR", url="/api/ocr", feature="ai.ocr", on_d
 host.add_button("gallery_bulk", "export", "Export", url="/api/export", needs="selection",
                 options=[{"value": "jpg", "label": "jpg"}, {"value": "png", "label": "png"}])
 #   run=fn(body) instead of url= makes the route for you (/api/ui/<module>/button/<id>/run)
+# on_done="show_files": the reply's "files" (gallery entries) replace the gallery listing;
+# a module that shows some kinds its own way cancels the page's cim:show-files event.
+host.add_button("editor_actions", "similar", "Similar", url="/api/embedding/similar",
+                on_done="show_files")
+# web_call= opens the module's own web dialog instead of posting; the desktop app, which
+# has no such dialog, offers the web app. Prefer url= / run=: only those work everywhere.
+host.add_button("header_tools", "fetch", "Fetch", web_call="gdlOpen()", needs=None)
+# Texts come from your locales under buttons.<id>.label / title / busy / confirm.
 
 # A block in a settings pane (your tab's id, or a core pane such as "storage", optionally
 # inside one of its elements with mount=): a status view read from a GET route of the
@@ -663,9 +671,10 @@ Assets are served at `/modules/<id>/static/<file>` and injected on page load.
   image search live there),
   `description_tools`, `comic_tools`, `ai_tooling_links`, `controls_tabs`,
   `editor_actions` (beside the editor's title: embedding's Similar) and
-  `header_tools` (the page header, for buttons added from JS; dedup's Dupes and
-  fetch's Fetch are server-side partials via `host.register_header_tool`). The core page
+  `header_tools` (the page header: dedup's Dupes, fetch's Fetch). The core page
   draws no module's button itself, so a module that is off leaves no dead control.
+  A plain button belongs in Python (`host.add_button`), not here: the desktop app
+  and any other front end draw those, while `registerControlButton` is web-only.
 - **A module's own hooks**: a module whose pane other modules may extend
   publishes its own registration function and needs no core change. The books
   module does: `registerBookTool(slot, {id, label, url, title, variant, feature,

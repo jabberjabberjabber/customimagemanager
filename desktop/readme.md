@@ -71,7 +71,7 @@ Anything a module declares in Python is drawn with no code of its own:
 | `host.add_settings_field` / `add_settings_tab` | Settings, on the tab's page (pane `"module"`: a page per module) |
 | `host.add_user_setting` | Settings > User settings |
 | `host.add_settings_section` | Settings, on its pane's page (status view, actions, polling) |
-| `host.add_button` | its area: `editor_actions`, `description_tools`, `ai_tools`, `viewer_toggles`, `gallery_bulk`, `album_tools` |
+| `host.add_button` | its area: `header_tools`, `editor_actions`, `description_tools`, `ai_tools`, `viewer_toggles`, `gallery_bulk`, `album_tools`; `on_done="show_files"` fills the gallery, a `web_call` button (a module's own web dialog) opens the web app |
 | `host.add_tile_badge` | a badge on the gallery tile |
 | `register_controls_pane` (tab) | a controls tab |
 

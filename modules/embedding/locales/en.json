@@ -31,18 +31,6 @@
     "badge_embedded": " | {n}/{total} embedded",
     "badge_background": " | background on",
     "badge_title": "Library embedding runs in the background: Settings → Models → Embeddings → Run in background.",
-    "embedding": "Embedding...",
-    "embedding_n": "Embedding {n} image(s)...",
-    "embed_failed": "Embed failed: {error}",
-    "ts_enabled": " | text search enabled",
-    "embedded": "Embeddings ({backend}) - {n} new, {total} total{ts}.",
-    "network_embedding": "Network error during embedding.",
-    "select_first": "Select a file first.",
-    "similar_failed": "Similar search failed.",
-    "similar_n": "{n} similar item(s) - best first.",
-    "similar_none": "No similar items.",
-    "embed_selected": "Embed selected",
-    "embed_selected_title": "Generate/regenerate embeddings for every selected image (OAI endpoint if configured, else local)",
     "is": {
       "matches": "{n} matching picture(s) - best first.",
       "no_matches": "No matching pictures.",
@@ -60,9 +48,7 @@
       "rank_title": "Ranked by similarity. Switch to a filter (about:): keeps the matches in the normal sort order; works with the timeline, select-all and other tokens",
       "filter_title": "Filtered by similarity (about:). Switch to ranking (sem:): best match first; other tokens are dropped",
       "btn_title": "Semantic search: rank / filter"
-    },
-    "similar": "Similar",
-    "similar_title": "Find similar images (needs embeddings)"
+    }
   },
   "msg": {
     "no_eligible_images_found": "No eligible images found.",
@@ -74,13 +60,28 @@
     "empty_query": "empty query",
     "failed_to_embed_query": "failed to embed query",
     "filename_or_file_required": "filename or file required",
-    "filename_required": "filename required"
+    "filename_required": "filename required",
+    "embedded": "Embeddings ({backend}) - {n} new, {total} total{ts}.",
+    "similar_n": "{n} similar item(s) - best first.",
+    "similar_none": "No similar items.",
+    "ts_enabled": " | text search enabled"
   },
   "models": {
     "embed": {
       "cnn": {
         "label": "Local CNN"
       }
+    }
+  },
+  "buttons": {
+    "embed": {
+      "label": "Embed selected",
+      "title": "Generate/regenerate embeddings for every selected image (OAI endpoint if configured, else local)",
+      "busy": "Embedding..."
+    },
+    "similar": {
+      "label": "Similar",
+      "title": "Find similar images (needs embeddings)"
     }
   }
 }

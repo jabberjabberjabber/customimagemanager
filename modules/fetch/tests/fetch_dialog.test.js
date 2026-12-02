@@ -41,7 +41,7 @@ test("opens and queues with gallery-dl off", { skip }, async () => {
   assert.deepEqual(b.errors, []);
   const $ = id => b.document.getElementById(id);
   await b.tick(10);
-  assert.ok(shown($("btn_gdl")), "the header button shows once the fetch module is loaded");
+  assert.ok(shown($("ui_btn_fetch_fetch")), "the header button (declared in module.py) shows");
   await b.run("gdlOpen()");          // the button's onclick (inline handlers don't run in jsdom)
   await b.tick(10);
   assert.ok(shown($("gdl_modal")), "dialog opens without the gallery-dl module");

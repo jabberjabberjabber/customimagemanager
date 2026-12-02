@@ -114,3 +114,50 @@ test("a section renders pre / link, fills an action's select from the view and k
   await b.tick(20);
   assert.deepEqual(b.api.last("/api/k/download", "POST").body, { option: "b" });
 });
+const UI2 = {
+  buttons: [
+    { area: "header_tools", id: "open", label: "Open", url: null, needs: null, feature: null, variant: "ok",
+      title: null, confirm: null, on_done: null, busy: null, options: [], web_call: "openThing()", module_id: "t" },
+    { area: "editor_actions", id: "sim", label: "Similar", url: "/api/t/similar", needs: "file", feature: null,
+      variant: "secondary", title: null, confirm: null, on_done: "show_files", busy: null, options: [],
+      web_call: null, module_id: "t" },
+  ],
+  sections: [], left_tabs: [], controls_tabs: [], tile_badges: [],
+};
+
+function boot2() {
+  const b = page({});
+  b.api.on("/api/module_ui", UI2);
+  return b;
+}
+
+test("a web_call button runs the module's own call and posts nothing", async () => {
+  const b = boot2();
+  await b.tick(30);
+  const btn = b.document.getElementById("ui_btn_t_open");
+  assert.ok(btn, "button injected into header_tools");
+  assert.ok(btn.closest('[data-ext-area="header_tools"]'), "in the page header");
+  assert.equal(btn.getAttribute("onclick"), "openThing()");
+});
+
+test("an on_done show_files button fills the gallery unless a module takes the reply", async () => {
+  const b = boot2();
+  await b.tick(30);
+  const btn = b.document.getElementById("ui_btn_t_sim");
+  b.window.currentFile = "x.jxl";
+  let shown = null;
+  b.window.renderGallery = files => { shown = files; };
+  b.api.on("POST /api/t/similar", { success: true, kind: "image", files: [{ filename: "y.jxl" }], message: "1 similar" });
+  b.window.cimUiRun("ui_btn_t_sim", btn);
+  await b.tick(20);
+  assert.deepEqual(b.api.last("/api/t/similar", "POST").body, { filename: "x.jxl" });
+  assert.deepEqual(shown, [{ filename: "y.jxl" }]);
+  // a module that shows this kind its own way cancels the event: the gallery is left alone
+  shown = null;
+  let taken = null;
+  b.document.addEventListener("cim:show-files", ev => { taken = ev.detail.reply.files; ev.preventDefault(); });
+  b.window.cimUiRun("ui_btn_t_sim", btn);
+  await b.tick(20);
+  assert.equal(shown, null);
+  assert.deepEqual(taken, [{ filename: "y.jxl" }]);
+});

@@ -91,8 +91,6 @@ class Host:
         self.controls_panes = []
         # modal partials rendered into app.html
         self.app_modals = []
-        # header button partials rendered into the page header, left of Settings
-        self.header_tools = []
         self.centre_panes = []
         self.search_help = {}  # search prefix -> {help, module_id}
         self.action_targets = {}  # AI-action target -> fn(fp, bgr, meta, action)
@@ -363,12 +361,6 @@ class Host:
         self.app_modals.append({"template": template,
                                 "module_id": self._current_module})
 
-    def register_header_tool(self, template):
-        """! @brief Add a header partial (buttons, badges) from this module's templates/.
-        Rendered server-side, left of Settings, only while the module is enabled."""
-        self.header_tools.append({"template": template,
-                                  "module_id": self._current_module})
-
     def register_search_provider(self, fn, *, feature=None):
         """! @brief Add non-image search results to the gallery.
         @param fn       fn(text, folder, structured) -> [entry], each with its own "kind"
@@ -470,10 +462,11 @@ class Host:
 
     def add_button(self, area, uid, label, *, url=None, run=None, needs="file", feature=None,
                    level="write", variant="secondary", title=None, confirm=None, on_done=None,
-                   busy=None, options=None):
-        """! @brief A button in a control area (`ai_tools`, `viewer_toggles`, `gallery_bulk`,
-        `gallery_tools`, `album_tools`, ...) that POSTs to `url` (one of the module's
-        routes, usually) or to a route made here for `run`.
+                   busy=None, options=None, web_call=None):
+        """! @brief A button in a control area (`header_tools`, `editor_actions`, `ai_tools`,
+        `viewer_toggles`, `gallery_bulk`, `gallery_tools`, `album_tools`, ...) that POSTs to
+        `url` (one of the module's routes, usually) or to a route made here for `run`.
+        Every front end draws it from this declaration: the web page and the desktop app.
         The body carries `filename` (needs "file"), `filenames` ("selection"), `album`
         ("album") or nothing (None), plus `option` when `options` is set. The reply:
         `message` (or `note`) is shown as a toast, `error` as a failure; with on_done
@@ -483,17 +476,22 @@ class Host:
         @param run      fn(body) -> dict | str | None | Response, when no route exists yet.
         @param options  [{"value", "label"}]: a select next to the button; its value is `option`.
         @param on_done  "apply" (editor fields), "refile" (reload the open file),
-                        "reload" (the gallery) or None.
+                        "reload" (the gallery), "show_files" (the reply's `files`, gallery
+                        entries, replace the gallery listing) or None.
+        @param web_call instead of a POST: a call the web page runs to open this module's
+                        own web UI (a dialog in its static JS), e.g. "gdlOpen()". A front
+                        end without that UI (the desktop app) offers to open the web app.
+                        Prefer url / run: only those work everywhere.
         @param confirm  a question asked before running.
         @param busy     the label while running (default: label + "...").
         """
-        if url is None:
+        if url is None and web_call is None:
             url = self._ui_route("button", uid, "run", run, feature=feature, level=level)
         self.ui["buttons"].append({
             "area": area, "id": uid, "label": label, "url": url, "needs": needs,
             "feature": feature, "variant": variant, "title": title, "confirm": confirm,
             "on_done": on_done, "busy": busy, "options": list(options or []),
-            "module_id": self._current_module})
+            "web_call": web_call, "module_id": self._current_module})
 
     def add_settings_section(self, pane, uid, *, title=None, text=None, status_url=None,
                              status=None, actions=(), poll=None, feature=None, order=100,

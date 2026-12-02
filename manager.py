@@ -9097,11 +9097,8 @@ def _inject_module_ui():
                   if module_registry.is_enabled(p["module_id"])]
     centre = [c for c in getattr(module_host, "centre_panes", [])
               if module_registry.is_enabled(c["module_id"])]
-    header = [h for h in getattr(module_host, "header_tools", [])
-              if module_registry.is_enabled(h["module_id"])]
     return {"module_controls_panes": panes, "module_app_modals": modals,
-            "module_centre_panes": centre, "module_left_panes": left_panes,
-            "module_header_tools": header}
+            "module_centre_panes": centre, "module_left_panes": left_panes}
 
 # Seed defaults of settings modules declared, then the saved per-capability model
 # picks (providers are registered now, so removed ones are dropped).

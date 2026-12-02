@@ -687,7 +687,16 @@ class Desktop:
 
     # -- declared module buttons ---------------------------------------------------------
     def declared_button(self, b, parent):
-        """! @brief A host.add_button() button: an optional select, then the button."""
+        """! @brief A host.add_button() button: an optional select, then the button. A
+        web_call button opens the module's own web UI, which has no desktop equivalent:
+        it offers the web app."""
+        if b.get("web_call") and not b.get("url"):
+            btn = dpg.add_button(label=schema.plain(b.get("label", "?")), parent=parent,
+                                 callback=lambda: webbrowser.open(self.url))
+            with dpg.tooltip(btn):
+                dpg.add_text("{}Opens in the web app.".format(
+                    b["title"] + " - " if b.get("title") else ""), wrap=360)
+            return
         opt = None
         if b.get("options"):
             spec = {"options": schema._options(b["options"])}
@@ -737,6 +746,8 @@ class Desktop:
                     self.reopen()
                 elif on_done == "reload":
                     self.gallery.load()
+                elif on_done == "show_files":
+                    self.gallery.show_files(reply.get("files"))
 
             def failed(e):
                 if dpg.does_item_exist(sender):

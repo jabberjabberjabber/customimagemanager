@@ -408,7 +408,9 @@ def register(host):
     host.add_table(_DDL, kind="state", check=_migrate)  # fetch jobs, item ledger and watches
     host.add_asset("fetch_importers.js")
     host.register_app_modal("fetch_modal.html")   # the Fetch dialog, for every URL fetcher
-    host.register_header_tool("fetch_header.html")  # the header's Fetch button
+    # the header's Fetch button opens the dialog above (texts: buttons.fetch in locales/)
+    host.add_button("header_tools", "fetch", "\u2b07 Fetch", web_call="gdlOpen()", needs=None,
+                    feature="fetch", variant="ok", title="Download from a URL")
     def tr(key, **params):
         """! @brief This module's text `key` ("fetch.<key>" in locales/) in the request's language."""
         return host.core.t("fetch." + key, None, **params)

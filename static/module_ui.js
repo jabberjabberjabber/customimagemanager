@@ -61,12 +61,25 @@
       if (b.on_done === "reload") {
         if (window.loadGallery) loadGallery();
         if (window.currentFile && window.selectFile && body.filenames && body.filenames.includes(window.currentFile)) selectFile(window.currentFile);
+        if (window.refreshReviewCount) refreshReviewCount();
       }
+      if (b.on_done === "show_files") showFiles(b, body, d);
     } catch (e) {
       alert(_t("module_ui.network_error", { action: b.label || "" }));
     } finally {
       if (el) { el.disabled = false; el.textContent = og; }
     }
+  }
+  /** @brief on_done "show_files": the reply's files replace the gallery listing. A module
+   *  that shows some kinds its own way cancels the cim:show-files event (detail: the
+   *  button, the request body and the reply). */
+  function showFiles(b, body, d) {
+    const ev = new CustomEvent("cim:show-files", { cancelable: true, detail: { button: b, body, reply: d } });
+    if (!document.dispatchEvent(ev) || !window.renderGallery) return;
+    const files = d.files || [];
+    if (typeof totalFiles !== "undefined") totalFiles = files.length;
+    renderGallery(files);
+    if (window.updatePager) updatePager();
   }
   window._cimUiButtons = {};
   window.cimUiRun = function (id, el) { const b = window._cimUiButtons[id]; if (b) runButton(b, el); };
@@ -76,7 +89,8 @@
     for (const b of list) {
       const id = "ui_btn_" + b.module_id + "_" + b.id;
       window._cimUiButtons[id] = b;
-      const spec = { label: b.label, id, onclick: `cimUiRun('${id}', this)`,
+      // web_call: the module's own web UI opens (a dialog of its JS), no POST
+      const spec = { label: b.label, id, onclick: b.web_call || `cimUiRun('${id}', this)`,
         feature: b.feature || undefined, variant: b.variant || "secondary", title: b.title || undefined };
       if (b.options && b.options.length) {
         // [select][button] as one control; the select is read when the button runs
