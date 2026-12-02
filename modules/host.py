@@ -91,6 +91,8 @@ class Host:
         self.controls_panes = []
         # modal partials rendered into app.html
         self.app_modals = []
+        # header button partials rendered into the page header, left of Settings
+        self.header_tools = []
         self.centre_panes = []
         self.search_help = {}  # search prefix -> {help, module_id}
         self.action_targets = {}  # AI-action target -> fn(fp, bgr, meta, action)
@@ -360,6 +362,12 @@ class Host:
         """! @brief Add a modal partial from this module's templates/, rendered into app.html."""
         self.app_modals.append({"template": template,
                                 "module_id": self._current_module})
+
+    def register_header_tool(self, template):
+        """! @brief Add a header partial (buttons, badges) from this module's templates/.
+        Rendered server-side, left of Settings, only while the module is enabled."""
+        self.header_tools.append({"template": template,
+                                  "module_id": self._current_module})
 
     def register_search_provider(self, fn, *, feature=None):
         """! @brief Add non-image search results to the gallery.

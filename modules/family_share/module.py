@@ -165,12 +165,15 @@ def proxy_allowed(sub, method):
     return False
 
 
-def _module_loaded(host, module_id):
+# the core's module_loaded(module_id), bound in register()
+_loaded_check = None
+
+
+def _module_loaded(module_id):
     """! @brief Is this plugin registered on this server (core when module_id is None)?"""
     if module_id is None:
         return True
-    check = getattr(host.core, "module_loaded", None)
-    return bool(check and check(module_id))
+    return bool(_loaded_check and _loaded_check(module_id))
 
 
 def _backoff(attempts):
@@ -178,8 +181,10 @@ def _backoff(attempts):
 
 
 def register(host):
+    global _loaded_check
     core = host.core
     log = host.logger
+    _loaded_check = getattr(core, "module_loaded", None)
 
     def tr(key, **params):
         """! @brief This module's text `key` ("family_share.<key>" in locales/) in the request's
@@ -1589,7 +1594,7 @@ def register(host):
             return _denied()
         if _phones_only(peer):
             return _phones_only(peer)
-        mods = {k: bool(_module_loaded(host, mid) and _feature_on(feat)) for k, mid, feat in CAPS_MODULES}
+        mods = {k: bool(_module_loaded(mid) and _feature_on(feat)) for k, mid, feat in CAPS_MODULES}
         u = g.get("user") or {}
         name = u.get("username", "") if u.get("id") else ""
         body = {"ok": True, "api": PHONE_API, "chunk": crypto.CHUNK, "modules": mods,

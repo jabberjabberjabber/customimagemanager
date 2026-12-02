@@ -17,14 +17,6 @@ const _FETCH_PIP = { gallerydl: 'gallery-dl', ytdlp: 'yt-dlp' };
 // Texts: modules/fetch/locales (fetch.ui.*).
 const _fetchT = (k, p) => _t('fetch.ui.' + k, p);
 
-// the header's Fetch button (the core page only has the area for it)
-(function () {
-  const add = () => window.registerControlButton && registerControlButton('header_tools', {
-    id: 'btn_gdl', label: '\u2b07 ' + _fetchT('header_button'), onclick: 'gdlOpen()', feature: 'fetch',
-    variant: 'ok', title: _fetchT('header_button_title') });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
-})();
-
 // Base targets every field can go to. EXIF tags are appended (grouped) and an
 // "XMP property..." sentinel is added; picking it reveals a token typeahead.
 const _GDL_TARGETS = [

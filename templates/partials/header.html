@@ -4,8 +4,10 @@
         <h1 id="brand_name_h1" class="text-xl font-bold text-blue-400">{{ t('common.app_name') }}</h1>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
-        {# modules add their header buttons here (dedup: Dupes, fetch: Fetch) with
-           registerControlButton('header_tools', ...): none of them is the core's #}
+        {# modules add their header buttons here (dedup: Dupes, fetch: Fetch), server-side
+           with host.register_header_tool or from JS with registerControlButton('header_tools', ...):
+           none of them is the core's #}
+        {% for _h in module_header_tools %}{% include _h.template ignore missing %}{% endfor %}
         <span data-ext-area="header_tools" class="contents"></span>
         <button id="btn_settings"
           onclick="openSettings('general')"

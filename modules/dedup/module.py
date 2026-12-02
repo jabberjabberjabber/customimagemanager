@@ -373,6 +373,7 @@ def register(host):
     host.on("library.sync", core.on_library_sync)
     host.add_asset("dedup.js")
     host.register_app_modal("dedup_modal.html")
+    host.register_header_tool("dedup_header.html")   # Dupes button + cache badge
     # The naive pipeline endpoints (/api/dedup + siblings) live in
     # dedup_endpoints; register them here.
     dedup_endpoints.register(host)

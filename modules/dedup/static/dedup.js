@@ -654,15 +654,3 @@ async function highlightDiffAudio(gid,fa,fb){
   });
   x.fillStyle='#aaa'; x.font='11px monospace'; x.fillText(_ddT('cmp.audio_legend'),6,12);
 }
-
-// the header's Dupes button and the cached-scan badge (the core page only has the area)
-(function () {
-  const add = () => {
-    if (!window.registerControlButton) return;
-    registerControlButton('header_tools', { id: 'btn_dedup', label: _ddT('header_button'), onclick: 'runDedup(false)',
-      feature: 'dedup', variant: 'secondary' });
-    registerControlButton('header_tools',
-      '<span id="dedup_cache_badge" class="hidden text-[10px] text-gray-500 italic" data-feature="dedup"></span>');
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
-})();
