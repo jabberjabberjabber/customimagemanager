@@ -105,7 +105,7 @@ def _model_device(model):
 # those libraries import (they read the environment then):
 #   TORCH_HOME  torch.hub, rtmlib, pyiqa checkpoints
 #   HF_HOME     Hugging Face snapshots and the xet chunk cache
-_PINNED = {"TORCH_HOME": "torch", "HF_HOME": "huggingface"}
+_PINNED = {"TORCH_HOME": "torch", "HF_HOME": "huggingface", "ORT_MIGRAPHX_MODEL_CACHE_PATH": "migraphx"}
 
 
 def pin_cache_dir():
