@@ -1,3 +1,22 @@
+What is this?
+An overly customizable media manager.  
+The primary goal of this is customization and persistence of whatever you do.  
+This operates as a media manager via a server process (either the portable and you run when you want it, or the installer) which presents a web portal on localhost:8000.  
+You can then use the bulk uploader as a standalone utility to send your files to it.
+
+The server is meant for managing your photos, or organizing your other media (books, movies, tv shows, and music)
+
+All metadata of any kind (faces, lyrics, subtitles, etc) should be persistent.
+
+You just download the installer, run it, wait for the first launch, and then open http://localhost:8000 in your browser, and you are good to go.
+Upon first launch, you can go to settings, browse the modules, disable what you dont want, enable the ones you do, configure everything, restart the server, and use it.
+Once everything is working right, go to devices tab, add your phone by scanning the QR (well, download the apk first. use that to scan). Then you can configure your settings on your app for what should auto upload and move on.  
+You can set icloud to auto sync (but I dont have a mac, so I cant publish an iphone app), but google api is annoying, so that doesnt auto sync. or you can download your takeout and upload it with the bulk upload script.  
+This does include your ebooks assuming google hasnt encrypted them too much.
+
+There is a bunch of minor AI features, including running Koboldcpp via this, which enables you to use an LLM to help index your photos. It also has some more basic options, such as the common face clustering, pose detect, and semantic embedding (search images by content - theoretically works. but even google photos its kinda iffy).
+
+
 install:
 
 ```
@@ -47,12 +66,12 @@ docker compose up
 .\run.bat                   # runs the program.
 ```
 
-## Install version:
+# Install version:
 
 assuming github worked properly, releases should have an msi to install it as a service (always running).
 
 
-what it is:
+## extended description:
 
 no image manager met my needs while being compatible with linux, no monthly fee, and fast.
 
