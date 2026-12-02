@@ -62,3 +62,23 @@ test("changing a face's person moves the chip without reloading the list", async
   assert.equal(chips(b, 2), 4);
   assert.ok(b.document.getElementById("faces_status").textContent.includes("Other"));
 });
+
+test("not this person: the expanded count goes down, and a refused one stays on screen", async () => {
+  const b = open();
+  const page1 = Array.from({ length: 200 }, (_, i) => face(3000 + i));
+  b.api.on("/api/faces/cluster_faces", { success: true, total: 327, offset: 0, faces: page1 });
+  await b.run("expandPersonFaces(1)");
+  await b.tick(10);
+  assert.ok(b.document.getElementById("fcluster_1").textContent.includes("200 of 327 faces"));
+  b.api.on("/api/faces/split", { success: true });
+  for (const id of [3000, 3001, 3002]) { await b.run(`denyFace(${id})`); await b.tick(5); }
+  const text = b.document.getElementById("fcluster_1").textContent;
+  assert.ok(text.includes("197 of 324 faces"), text.slice(0, 200));
+  assert.ok(text.includes("(127 left)"));
+  // the server says no: the face is still the person's, so it stays
+  b.api.on("/api/faces/split", { success: false, error: "nope" });
+  await b.run("denyFace(3003)");
+  await b.tick(5);
+  assert.equal(chips(b, 1), 197);
+  assert.equal(b.document.getElementById("faces_status").textContent, "nope");
+});

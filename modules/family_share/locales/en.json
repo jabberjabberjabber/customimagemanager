@@ -276,14 +276,29 @@
       "col_sees": "The device sees",
       "col_pairing": "Pairing",
       "help_account": "A device acts as your account: it can only see and fetch what you may see (<i>my personal folder only</i> confines it to your own folder), its photos are stored in your personal folder (or the folder you name, when you may write there) and count against your storage quota. If your account is disabled the phone stops working; if it is deleted, its devices are removed.",
-      "help_pairing": "Pairing: 1. add the device here and click <b>Code for the app</b>; paste that code into the app (<a href=\"/static/app/cim-family.apk\" download>download APK</a>). 2. The app then shows <i>its</i> code: paste it into the device's row here and click Save. Compare the fingerprints the two sides show.",
+      "help_pairing": "Pairing: add the device here, then click <b>Pair</b> and point the phone's camera at the QR code (<a href=\"/static/app/cim-family.apk\" download>download the app</a> first). Both screens then show the same four words: confirm on both that they match. <b>Code</b> gives the long pairing code to paste by hand instead (then paste the app's code back into the device's row).",
       "this_server": "This server: <b>{name}</b>, key <code>{fp}</code>",
       "no_public_url": ". No public URL is set (an admin sets it in Peer share): a remote-access code lets the app find the server through the DHT / gateways instead; <i>local address only</i> uses this server's address on your network.",
       "added": "Device added",
       "saved": "Device saved",
       "rotate_confirm": "Rotate the key this device uses? Paste the new code into the app afterwards.",
       "remove_confirm": "Remove '{name}'? The app stops working; photos already uploaded stay.",
-      "qr_bigger": "Show it full screen"
+      "qr_bigger": "Show it full screen",
+      "pair_btn": "Pair",
+      "pair_title": "Pair the phone with a small QR code and matching words",
+      "manual_code": "Code",
+      "pair_heading": "Pair {device}",
+      "pair_scan": "Point the phone's camera at this code (its QR reader opens the CIM Family app), or tap Scan in the app.",
+      "pair_addresses": "The phone reaches this server at: {urls}",
+      "pair_waiting": "Waiting for the phone...",
+      "pair_match_q": "{phone} shows four words. Do they match these, in this order?",
+      "pair_match": "They match",
+      "pair_no_match": "They don't match",
+      "pair_confirm_phone": "Now tap \"They match\" on the phone too.",
+      "pair_done": "{device} is paired.",
+      "pair_rejected": "Not paired: the words didn't match. If you didn't scan with your own phone, someone else may have.",
+      "pair_expired": "This pairing expired.",
+      "pair_again": "Start again"
     }
   },
   "msg": {
@@ -311,6 +326,10 @@
     "not_reached": "{name} has not reached this instance yet",
     "not_reached_device": ": open the app, Settings → Test connection",
     "not_reached_peer": ": it polls every minute once it has this instance's pairing code",
-    "unknown_peers": "unknown peer id(s) {ids}"
+    "unknown_peers": "unknown peer id(s) {ids}",
+    "pair_no_address": "This server has no address a phone can reach: open this page by the server's network address (not localhost), or set your public address in Family share settings.",
+    "pair_expired": "This pairing has expired: start it again on the server.",
+    "pair_taken": "Another phone already answered this pairing code: start it again on the server.",
+    "pair_not_claimed": "No phone has answered this pairing code yet."
   }
 }

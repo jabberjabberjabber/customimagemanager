@@ -33,6 +33,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -113,13 +115,14 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
     var page by rememberSaveable { mutableStateOf("") }
     val caps by CapsStore.flow.collectAsState()
     val v2 = caps?.v2 == true
-    val back: () -> Unit = { page = if (page == "failing" || page == "folders") "backup" else "" }
+    val back: () -> Unit = { page = when (page) { "failing", "folders" -> "backup"; "repair" -> "server"; else -> "" } }
     when (page) {
-        "server" -> SettingsPage(stringResource(R.string.settings_server), back) { ServerSettings(prefs, onUnpair) }
+        "server" -> SettingsPage(stringResource(R.string.settings_server), back) { ServerSettings(prefs, onUnpair) { page = "repair" } }
+        "repair" -> SettingsPage(stringResource(R.string.pair_again), back) { PairAgain(prefs) { page = "server" } }
         "backup" -> SettingsPage(stringResource(R.string.settings_backup), back) { BackupSettings(prefs, db) { page = it } }
         "folders" -> SettingsPage(stringResource(R.string.folders_title), back, scroll = false) { FoldersScreen(prefs, db) }
         "failing" -> SettingsPage(stringResource(R.string.settings_failing), back, scroll = false) { FailingItems(db) }
-        "remote" -> SettingsPage(stringResource(R.string.settings_remote_title), back) { RemoteSettings(prefs) }
+        "remote" -> SettingsPage(stringResource(R.string.conn_title), back) { ConnectionSettings(prefs) }
         "media" -> SettingsPage(stringResource(R.string.media_title), back) { MediaSettings(prefs) }
         "storage" -> SettingsPage(stringResource(R.string.settings_storage), back) { StorageSettings(prefs, v2) }
         "search" -> SettingsPage(stringResource(R.string.ondevice_title), back) { OnDeviceSearchSettings(prefs) }
@@ -133,8 +136,7 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
                     if (prefs.paused) stringResource(R.string.settings_backup_paused)
                     else stringResource(R.string.settings_backup_summary, counts.first, fails),
                     if (fails > 0) Warn else Color.Gray) { page = "backup" }
-                SectionRow(stringResource(R.string.settings_remote_title),
-                    stringResource(if (prefs.remoteEnabled) R.string.settings_remote_on else R.string.settings_remote_off)) { page = "remote" }
+                SectionRow(stringResource(R.string.conn_title), connSummary(prefs)) { page = "remote" }
                 if (v2) SectionRow(stringResource(R.string.media_title), stringResource(R.string.settings_media_summary)) { page = "media" }
                 SectionRow(stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { page = "storage" }
                 SectionRow(stringResource(R.string.ondevice_title),
@@ -146,7 +148,7 @@ fun SettingsScreen(prefs: Prefs, db: Db, onUnpair: () -> Unit) {
 
 /** @brief Server, account, what it offers, keys; test, unpair; this phone's code. */
 @Composable
-private fun ServerSettings(prefs: Prefs, onUnpair: () -> Unit) {
+private fun ServerSettings(prefs: Prefs, onUnpair: () -> Unit, onRepair: () -> Unit) {
     val ctx = LocalContext.current
     var pingMsg by remember { mutableStateOf("") }
     var pingBad by remember { mutableStateOf(false) }
@@ -183,6 +185,7 @@ private fun ServerSettings(prefs: Prefs, onUnpair: () -> Unit) {
             else ctx.getString(R.string.settings_reached, j.optString("name")) to false
         }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
             pingMsg = msg; pingBad = bad; account = prefs.accountLabel() } }) { Text(stringResource(R.string.settings_test_connection)) }
+        OutlinedButton(onClick = onRepair) { Text(stringResource(R.string.pair_again)) }
         OutlinedButton(onClick = onUnpair, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.settings_unpair)) }
     }
     if (pingMsg.isNotEmpty()) Text(pingMsg, color = if (pingBad) MaterialTheme.colorScheme.error else Ok, fontSize = 13.sp)
@@ -265,23 +268,91 @@ private fun FailingItems(db: Db) {
     }
 }
 
-/** @brief Remote access: what it is, why one might leave it off, the switch and a test. */
+/** @brief "Home network, your address" - the ways that are on, for the Settings list. */
 @Composable
-private fun RemoteSettings(prefs: Prefs) {
+private fun connSummary(prefs: Prefs): String {
+    val on = listOfNotNull(stringResource(R.string.conn_local).takeIf { prefs.localOn },
+        stringResource(R.string.conn_url).takeIf { prefs.urlOn }, stringResource(R.string.conn_indirect).takeIf { prefs.indirectOn })
+    return if (on.isEmpty()) stringResource(R.string.conn_none_on) else on.joinToString(", ")
+}
+
+/**
+ * @brief Connection: the three ways to reach the server, each on or off and tried in this
+ * order (reach.kt, remote.kt): the home network (by address, found again when it moves),
+ * an address that works from anywhere (your domain), and indirect (gateways / the DHT).
+ */
+@Composable
+private fun ConnectionSettings(prefs: Prefs) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var remote by remember { mutableStateOf(prefs.remoteEnabled) }
-    var linkMsg by remember { mutableStateOf(prefs.linkStatus) }
-    var linkBad by remember { mutableStateOf(false) }
-    Text(stringResource(R.string.settings_remote_what, prefs.serverUrl.ifEmpty { prefs.serverName }), fontSize = 14.sp)
+    var localOn by remember { mutableStateOf(prefs.localOn) }
+    var localUrl by remember { mutableStateOf(prefs.localUrl) }
+    var urlOn by remember { mutableStateOf(prefs.urlOn) }
+    var remoteUrl by remember { mutableStateOf(prefs.remoteUrl) }
+    var indirect by remember { mutableStateOf(prefs.indirectOn) }
+    var gws by remember { mutableStateOf(prefs.myGateways) }
+    var msg by remember { mutableStateOf(prefs.linkStatus) }
+    var bad by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val run: (suspend () -> Pair<String, Boolean>) -> Unit = { work ->
+        busy = true; bad = false; msg = ctx.getString(R.string.settings_connecting)
+        scope.launch {
+            val (m, b) = runCatching { work() }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true }
+            msg = m; bad = b; busy = false
+        }
+    }
+    Text(stringResource(R.string.conn_intro), fontSize = 14.sp)
+
+    // 1. home network
+    ToggleRow(stringResource(R.string.conn_local_title), localOn) { localOn = it; prefs.localOn = it; Remote.recheck() }
+    Text(stringResource(R.string.conn_local_help), color = Color.Gray, fontSize = 12.sp)
+    if (localOn) {
+        OutlinedTextField(localUrl, { localUrl = it }, label = { Text(stringResource(R.string.conn_address)) },
+            placeholder = { Text("http://192.168.1.20:8000") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { prefs.localUrl = localUrl; Remote.recheck() }, enabled = localUrl.trim() != prefs.localUrl) { Text(stringResource(R.string.common_save)) }
+            OutlinedButton(onClick = { run {
+                val found = withContext(Dispatchers.IO) {
+                    app.cim.family.LanScan.myIpv4()?.let { me ->
+                        app.cim.family.LanScan.find(prefs, me, if (localUrl.isBlank()) 8000 else app.cim.family.Reach.portOf(localUrl),
+                            app.cim.family.Reach.hostOf(localUrl))
+                    }
+                }
+                if (found != null) { prefs.localUrl = found; localUrl = found; Remote.recheck(); ctx.getString(R.string.conn_found, found) to false }
+                else ctx.getString(R.string.conn_local_not_found) to true
+            } }, enabled = !busy) { Text(stringResource(R.string.conn_find)) }
+        }
+    }
+    HorizontalDivider()
+
+    // 2. an address that works from anywhere
+    ToggleRow(stringResource(R.string.conn_url_title), urlOn) { urlOn = it; prefs.urlOn = it; Remote.recheck() }
+    Text(stringResource(R.string.conn_url_help), color = Color.Gray, fontSize = 12.sp)
+    if (urlOn) {
+        OutlinedTextField(remoteUrl, { remoteUrl = it }, label = { Text(stringResource(R.string.conn_address)) },
+            placeholder = { Text("https://photos.example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedButton(onClick = { prefs.remoteUrl = remoteUrl; Remote.recheck() }, enabled = remoteUrl.trim() != prefs.remoteUrl) { Text(stringResource(R.string.common_save)) }
+    }
+    HorizontalDivider()
+
+    // 3. indirect: the remote link
+    ToggleRow(stringResource(R.string.conn_indirect_title), indirect) { indirect = it; prefs.indirectOn = it; Remote.recheck() }
+    Text(stringResource(R.string.conn_indirect_help), color = Color.Gray, fontSize = 12.sp)
     Text(stringResource(R.string.settings_remote_why_off), color = Color.Gray, fontSize = 12.sp)
-    ToggleRow(stringResource(R.string.settings_remote), remote) { remote = it; prefs.remoteEnabled = it; Remote.recheck() }
-    if (linkMsg.isNotEmpty()) Text(linkMsg, color = if (linkBad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
-    OutlinedButton(onClick = { scope.launch {
-        linkMsg = ctx.getString(R.string.settings_connecting); linkBad = false
-        val (msg, bad) = withContext(Dispatchers.IO) {
-            runCatching { Remote.test(ctx, prefs) }.getOrElse { ctx.getString(R.string.common_failed, it.message) to true } }
-        linkMsg = msg; linkBad = bad } }, enabled = remote) { Text(stringResource(R.string.settings_test_remote)) }
+    if (indirect) {
+        val server = prefs.remoteGateways.split('\n', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        Text(stringResource(R.string.conn_server_routes,
+            if (server.isEmpty()) stringResource(R.string.conn_none) else server.joinToString(", "),
+            stringResource(if (prefs.remoteDht) R.string.common_on else R.string.common_off)), color = Color.LightGray, fontSize = 12.sp)
+        OutlinedTextField(gws, { gws = it }, label = { Text(stringResource(R.string.conn_my_gateways)) },
+            placeholder = { Text("gateway.example.com:7777") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+        OutlinedButton(onClick = { prefs.myGateways = gws.trim(); Remote.recheck() }, enabled = gws.trim() != prefs.myGateways) { Text(stringResource(R.string.common_save)) }
+    }
+    HorizontalDivider()
+
+    Button(onClick = { run { withContext(Dispatchers.IO) { Remote.testAll(ctx, prefs) } } }, enabled = !busy) { Text(stringResource(R.string.conn_test)) }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (msg.isNotEmpty()) Text(msg, color = if (bad) MaterialTheme.colorScheme.error else Color.LightGray, fontSize = 12.sp)
     Text(stringResource(R.string.settings_remote_backup_note), color = Color.Gray, fontSize = 12.sp)
 }
 

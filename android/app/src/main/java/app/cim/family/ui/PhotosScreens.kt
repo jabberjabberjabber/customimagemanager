@@ -132,39 +132,24 @@ fun SetupScreen(prefs: Prefs, onPaired: () -> Unit) {
     var name by remember { mutableStateOf(prefs.deviceName) }
     var err by remember { mutableStateOf("") }
     var mine by remember { mutableStateOf<String?>(null) }
+    // a quick-pairing QR (cimfamily://pair?s=...): the words, not the long code
+    val quick = remember(code) { app.cim.family.PairLink.parse(code)?.takeIf { it.quick } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.setup_intro), color = Color.Gray)
         OutlinedTextField(name, { name = it.lowercase().replace(Regex("[^a-z0-9._-]"), "-") }, label = { Text(stringResource(R.string.setup_phone_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Text(stringResource(R.string.setup_step1), color = Color.LightGray)
-        // the server shows its code as a QR on its screen: the system camera photographs
-        // it (no camera permission needed), QrScan reads it; a screenshot works too
+        // the server shows a QR on its screen: the phone's own camera app reads it (its QR
+        // reader opens this app, or Scan here takes a picture with it); a screenshot works too
         val ctx = LocalContext.current
-        val scope = rememberCoroutineScope()
-        var scanning by remember { mutableStateOf(false) }
-        val shot = remember { File(ctx.cacheDir, "media").also { it.mkdirs() }.resolve("pairing-qr.jpg") }
-        val read: (android.net.Uri) -> Unit = { uri ->
-            scanning = true
-            scope.launch {
-                val txt = withContext(Dispatchers.IO) { runCatching { QrScan.decode(ctx, uri) }.getOrNull() }
-                scanning = false
-                if (shot.exists()) shot.delete()
-                if (txt != null) { code = Crypto.extractPairingCode(txt) ?: txt.trim(); err = "" }
-                else err = ctx.getString(R.string.setup_no_qr)
-            }
+        if (quick != null) {
+            QuickPairPanel(prefs.also { it.deviceName = name }, quick, onPaired = onPaired, onCancel = { code = "" })
+            return@Column
         }
-        val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-            if (ok) read(FileProvider.getUriForFile(ctx, "app.cim.family.files", shot))
-        }
-        val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) read(uri) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = {
-                try { takePhoto.launch(FileProvider.getUriForFile(ctx, "app.cim.family.files", shot)) }
-                catch (e: Exception) { err = ctx.getString(R.string.setup_no_camera, e.message) }
-            }, enabled = !scanning) { Text(stringResource(R.string.setup_scan_qr)) }
-            OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !scanning) { Text(stringResource(R.string.setup_from_image)) }
-            if (scanning) CircularProgressIndicator(Modifier.size(20.dp))
-        }
+        ScanQrButtons({ txt ->
+            code = if (app.cim.family.PairLink.parse(txt)?.quick == true) txt.trim() else (Crypto.extractPairingCode(txt) ?: txt.trim())
+            err = ""
+        }, { err = it })
         OutlinedTextField(code, { code = it }, label = { Text(stringResource(R.string.setup_code_label)) }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error)
         Button(onClick = {

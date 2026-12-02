@@ -113,6 +113,7 @@ MAX_MERGE_FRAMES = 500
 # names of the raw a developed image came from, in metadata_index (ns, tag)
 _RAW_TAGS = (("exif", "OriginalRawFileName"), ("xmp", "crs:RawFileName"), ("xmp", "crd:RawFileName"))
 _EPOCH = "COALESCE(d_original_epoch, d_capture_epoch, d_actual_epoch, d_digitized_epoch)"
+_RAW_EPOCH = "COALESCE(d_original_epoch, d_capture_epoch, d_actual_epoch)"
 _DEDUP_POLL_S = 30.0
 ## @brief Key of this module's per-file data in Xmp.cim.Data.
 DATA_KEY = "stacks"
@@ -569,7 +570,7 @@ def register(host):
         cands = sorted(cands)
         ph = ",".join("?" * len(cands))
         epochs = {r[0]: r[1] for r in db.execute(
-            f"SELECT rel_path, {_EPOCH} FROM files WHERE rel_path IN ({ph})", cands)}
+            f"SELECT rel_path, {_RAW_EPOCH} FROM files WHERE rel_path IN ({ph})", cands)}
         rows = _key_rows([(c, epochs.get(c)) for c in cands], _raw_names(cands))
         for members, cover in sc.group_raw(rows):
             if rel in members:
@@ -596,7 +597,7 @@ def register(host):
             return 0
         folders = {sc.folder_of(r) for r in names}
         rows = [(r[0], r[1]) for r in db.execute(
-            f"SELECT rel_path, {_EPOCH} FROM files WHERE COALESCE(media_kind,'image')='image'")
+            f"SELECT rel_path, {_RAW_EPOCH} FROM files WHERE COALESCE(media_kind,'image')='image'")
             if sc.folder_of(r[0]) in folders]
         optout = _optouts()
         n = 0

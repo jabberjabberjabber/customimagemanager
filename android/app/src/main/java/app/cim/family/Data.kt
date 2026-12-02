@@ -61,7 +61,43 @@ class Prefs(ctx: Context) {
     var accountName: String get() = p.getString("srv_account", "") ?: ""; set(v) = p.edit().putString("srv_account", v).apply()
     var accountScope: String get() = p.getString("srv_scope", "") ?: ""; set(v) = p.edit().putString("srv_scope", v).apply()
     // a remote-access code may carry no URL at all: the link finds the server
-    val paired: Boolean get() = (serverUrl.isNotEmpty() || remotePaired) && serverPub != null && serverKey.isNotEmpty()
+    val paired: Boolean get() = (serverUrl.isNotEmpty() || localUrl.isNotEmpty() || remoteUrl.isNotEmpty() || remotePaired) &&
+        serverPub != null && serverKey.isNotEmpty()
+
+    // -- how to reach the server (reach.kt; Settings -> Connection), each on or off --------
+    /** Home network: the server's local address (found again on the network when it moves). */
+    var localOn: Boolean get() = conn().getBoolean("conn_local_on", false); set(v) = p.edit().putBoolean("conn_local_on", v).apply()
+    var localUrl: String get() = conn().getString("conn_local_url", "") ?: ""; set(v) = p.edit().putString("conn_local_url", v.trim().trimEnd('/')).apply()
+    /** An address that works from anywhere (your domain). */
+    var urlOn: Boolean get() = conn().getBoolean("conn_url_on", false); set(v) = p.edit().putBoolean("conn_url_on", v).apply()
+    var remoteUrl: String get() = conn().getString("conn_url", "") ?: ""; set(v) = p.edit().putString("conn_url", v.trim().trimEnd('/')).apply()
+    /** Indirect: the remote link through gateways / the DHT ([remoteEnabled] is the same switch). */
+    var indirectOn: Boolean get() = remoteEnabled; set(v) { remoteEnabled = v }
+    /** Gateways added on this phone (host:port lines), on top of the server's own list. */
+    var myGateways: String get() = p.getString("remote_gw_mine", "") ?: ""; set(v) = p.edit().putString("remote_gw_mine", v).apply()
+
+    /** @brief The settings, with the one address of older versions split into the home /
+     *  anywhere slots on first use (a home address goes to local, anything else to url). */
+    private fun conn(): android.content.SharedPreferences {
+        if (!p.contains("conn_v2")) {
+            val e = p.edit().putBoolean("conn_v2", true)
+            val u = (p.getString("srv_url", "") ?: "").trim().trimEnd('/')
+            if (u.isNotEmpty()) {
+                if (Reach.classify(u) == Reach.LOCAL) e.putString("conn_local_url", u).putBoolean("conn_local_on", true)
+                else e.putString("conn_url", u).putBoolean("conn_url_on", true)
+            }
+            e.apply()
+        }
+        return p
+    }
+
+    /** @brief An address from a pairing code / QR into its slot (and that way switched on). */
+    fun adoptAddress(url: String) {
+        val u = url.trim().trimEnd('/')
+        if (u.isEmpty()) return
+        conn()
+        if (Reach.classify(u) == Reach.LOCAL) { localUrl = u; localOn = true } else { remoteUrl = u; urlOn = true }
+    }
     /** The last pairing code was a remote-access one (it may carry no URL). */
     var remotePaired: Boolean get() = p.getBoolean("remote_paired", false); set(v) = p.edit().putBoolean("remote_paired", v).apply()
 
@@ -100,12 +136,14 @@ class Prefs(ctx: Context) {
             catch (e: IllegalArgumentException) { throw IllegalArgumentException(str(R.string.pairing_bad_code, e.message)) }
         if (d.pub.contentEquals(publicKey)) throw IllegalArgumentException(str(R.string.pairing_own_code))
         serverName = d.name; serverUrl = d.url; serverPub = d.pub; serverKey = d.key; serverId = d.id
+        adoptAddress(d.url)
         // How the server asked to be reached. "remote": its gateways / the DHT when the
         // URL doesn't answer (or there is no URL); "lan": this address only, no link.
         if (d.reach == null) remotePaired = false
         d.reach?.let { ra ->
             val mode = ra.optString("mode")
             remoteEnabled = mode != "lan"
+            if (mode == "lan") urlOn = false
             remotePaired = mode != "lan"
             remoteDht = mode != "lan" && ra.optBoolean("dht", false)
             ra.optJSONArray("gw")?.let { a -> remoteGateways = (0 until a.length()).joinToString("\n") { a.getString(it) } }
@@ -124,7 +162,8 @@ class Prefs(ctx: Context) {
         "Paired as $accountName" + (if (accountScope == "all") " (sees everything that account can see)" else " (sees that account's personal folder only)")
 
     fun unpair() { p.edit().remove("srv_name").remove("srv_url").remove("srv_pub").remove("srv_key").remove("srv_id")
-        .remove("srv_account").remove("srv_scope").remove("caps").remove("remote_paired").apply() }
+        .remove("srv_account").remove("srv_scope").remove("caps").remove("remote_paired")
+        .remove("conn_local_url").remove("conn_url").remove("conn_local_on").remove("conn_url_on").apply() }
 
     // -- v2: server capabilities, media cache and downloads ---------------------
     /** Last inbound/caps answer as JSON ("" = never fetched; a v1 server stores Caps.V1). */
@@ -269,8 +308,28 @@ class Api(private val prefs: Prefs, private val baseOverride: String? = null) {
         val env = r.header("X-Family-Env") ?: throw ApiException("unsealed response from server")
         val opener = Crypto.Opener(prefs.privateKey, prefs.serverPub!!, JSONObject(env))
         val data = r.body?.bytes() ?: ByteArray(0)
-        return opener.openBytes(data) to (r.header("X-Family-Mime") ?: "application/octet-stream")
+        return try { opener.openBytes(data) to (r.header("X-Family-Mime") ?: "application/octet-stream") }
+        catch (e: CryptoException) { throw ApiException(keyTrouble(e)) }
     }
+
+    /**
+     * @brief Why a sealed answer didn't open, in words: the server seals to the key it has
+     * pinned for this phone, so if that isn't this phone's key (the app was reinstalled,
+     * or paired again from an old code without sending the server its new half) nothing
+     * will ever open: "pair again". The same keys on both ends means the answer was
+     * damaged on the way (a proxy, a dropped connection): trying again helps.
+     */
+    internal fun keyTrouble(e: CryptoException): String = try {
+        val j = ping()
+        val theirs = j.optString("peer_fingerprint")
+        val mine = Crypto.fingerprint(prefs.publicKey)
+        when {
+            theirs.isNotEmpty() && theirs != mine -> prefs.str(R.string.error_key_mismatch, theirs, mine)
+            j.optString("fingerprint").isNotEmpty() && prefs.serverPub != null &&
+                j.optString("fingerprint") != Crypto.fingerprint(prefs.serverPub!!) -> prefs.str(R.string.error_server_key_changed)
+            else -> prefs.str(R.string.error_damaged_reply, e.message)
+        }
+    } catch (x: Exception) { e.message ?: "decryption failed" }
 
     /** @brief Reachability + key check; also records which account the server runs us as. */
     fun ping(): JSONObject = http.newCall(req("/ping").get().build()).execute().use { r ->

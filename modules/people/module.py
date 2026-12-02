@@ -131,7 +131,11 @@ def _migrate(db):
                  "ALTER TABLE face_regions ADD COLUMN user_set INTEGER DEFAULT 0",
                  "ALTER TABLE face_regions ADD COLUMN age REAL",
                  "ALTER TABLE face_regions ADD COLUMN name_hint TEXT DEFAULT ''",
-                 "ALTER TABLE face_regions ADD COLUMN name_hint_src TEXT DEFAULT ''"):
+                 "ALTER TABLE face_regions ADD COLUMN name_hint_src TEXT DEFAULT ''",
+                 # "not this person": the name / cluster a user took this face out of;
+                 # a recluster never puts it back there (people_core._recluster_table)
+                 "ALTER TABLE face_regions ADD COLUMN not_name TEXT DEFAULT ''",
+                 "ALTER TABLE face_regions ADD COLUMN not_cluster INTEGER DEFAULT -1"):
         try:
             db.execute(stmt)
         except Exception:

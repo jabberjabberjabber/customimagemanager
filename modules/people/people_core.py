@@ -572,15 +572,20 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
     extra_where = ""
     if table == "face_regions":
         extra_where = " AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0"
+    deny_cols = ", COALESCE(not_name,''), COALESCE(not_cluster,-1)" if table == "face_regions" else ", '', -1"
     rows = _db().execute(
-        f"SELECT id,embedding,embed_mode,name,confirmed,cluster_id,rel_path FROM {table} "
+        f"SELECT id,embedding,embed_mode,name,confirmed,cluster_id,rel_path{deny_cols} FROM {table} "
         f"WHERE embedding IS NOT NULL{extra_where}").fetchall()
+    # "not this person" (api_face_split): never back into that name / cluster
+    not_name = {r[0]: r[7] for r in rows if r[7]}
+    not_cluster = {r[0]: r[8] for r in rows if r[8] is not None and r[8] >= 0}
+    rows = [r[:7] for r in rows]
     if table == "face_regions":
         # faces in covers / excluded folders join nobody (unless someone named them)
         excl = {}
         rows = [r for r in rows if r[4] or not excl.setdefault(r[6], bool(people_excluded(r[6])))]
-        rows = [r[:6] for r in rows]
         detach_excluded_faces()
+    rows = [r[:6] for r in rows]
     if not rows:
         return 0
     by_mode = {}
@@ -600,6 +605,7 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
             continue
         labels = fs["cluster"](vecs, mode=mode, eps=eps_for(mode))
         labels = _enforce_confirmed_names(ids, labels, name_by_id)
+        labels = _drop_denied(ids, labels, name_by_id, not_name)
         for i, lab in zip(ids, labels):
             if int(lab) >= 0:
                 new_members.setdefault(int(lab) + base, []).append(i)
@@ -620,10 +626,23 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
         taken.add(want); assign[lab] = want
     updates = [(-1, i) for i in old_by_id]
     for lab, members in new_members.items():
-        updates += [(assign[lab], i) for i in members]
+        updates += [(-1 if not_cluster.get(i) == assign[lab] else assign[lab], i) for i in members]
     for cid, rid in updates:
         _rows(table, "id=?", (rid,), set={"cluster_id": cid})
     return len(new_members)
+
+def _drop_denied(ids, labels, name_by_id, not_name):
+    """! @brief A face a user said is NOT someone leaves any cluster that carries that
+    confirmed name (it stays unclustered, for the user to name or leave)."""
+    if not not_name:
+        return labels
+    names = {}
+    for rid, lab in zip(ids, labels):
+        if lab >= 0 and name_by_id.get(rid):
+            names.setdefault(lab, set()).add(name_by_id[rid])
+    return [-1 if lab >= 0 and not_name.get(rid) and not_name[rid] in names.get(lab, ()) else lab
+            for rid, lab in zip(ids, labels)]
+
 
 def _enforce_confirmed_names(ids, labels, name_by_id):
     """! @brief Never let one cluster hold two different confirmed names.
@@ -1780,8 +1799,25 @@ def api_face_split():
               set={"cluster_id": new_id, "name": "", "confirmed": 0}, commit=True)
         return jsonify({"success": True, "cluster_id": new_id, "moved": len(ids)})
 
-    _rows("face_regions", f"id IN ({ph})", ids, set={"cluster_id": -1}, commit=True)
-    return jsonify({"success": True, "moved": len(ids)})
+    # "Not this person": out of the cluster, and no longer named as that person, in the
+    # index and in the file - a face that kept its confirmed name was put straight
+    # back by the next recluster (confirmed names seed it). not_name / not_cluster
+    # remember who it is NOT, so clustering never files it there again.
+    rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, cluster_id, COALESCE(name,''), "
+                      f"COALESCE(confirmed,0), COALESCE(not_name,'') FROM face_regions WHERE id IN ({ph})",
+                      ids).fetchall()
+    touched = set()
+    for fid, rel, cx, cy, w, h, cid, name, conf, not_name in rows:
+        if name and conf and HOST.check_path(rel, True):
+            _write_region_name(rel, cx, cy, w, h, "", False)
+            touched.add(rel)
+        _rows("face_regions", "id=?", (fid,),
+              set={"cluster_id": -1, "name": "", "confirmed": 0, "user_set": 1,
+                   "not_name": name or not_name, "not_cluster": cid if cid is not None and cid >= 0 else -1})
+    db.commit()
+    if touched:
+        push_face_flags(sorted(touched))
+    return jsonify({"success": True, "moved": len(rows)})
 
 # -- per-region user decisions in the file (Xmp.cim.Data, key "people") -------
 ## @brief Key of this module's per-file data in Xmp.cim.Data.
@@ -2613,7 +2649,7 @@ def api_face_assign():
     _write_region_name(rel, cx, cy, w, h, name, bool(name))
     _rows("face_regions", "id=?", (fid,), commit=True,
           set={"cluster_id": target, "name": name, "confirmed": 1 if name else 0,
-               "unknown": 0, "not_face": 0, "user_set": 1})
+               "unknown": 0, "not_face": 0, "user_set": 1, "not_name": "", "not_cluster": -1})
     push_face_flags([rel])
     _embed_hand_face_later(fid)                 # a box drawn by hand has no vector yet
     return jsonify({"success": True, "face_id": fid, "cluster_id": target, "old_cluster_id": old,

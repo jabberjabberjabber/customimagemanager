@@ -60,6 +60,7 @@ from werkzeug.exceptions import HTTPException
 
 from . import share_core as sc
 from . import peer_client as pc
+from . import pairing
 from . import crypto
 
 from optional_deps import optional_import
@@ -902,7 +903,8 @@ def register(host):
         if not peer:
             return _denied()
         body = {"ok": True, "name": _my_name(), "id": _my_id(), "version": MANIFEST["version"],
-                "pub_key": _my_pub(), "fingerprint": crypto.fingerprint(_my_pub())}
+                "pub_key": _my_pub(), "fingerprint": crypto.fingerprint(_my_pub()),
+                "peer_fingerprint": crypto.fingerprint(peer["pub_key"]) if peer.get("pub_key") else ""}
         u = g.get("user")
         if _kind(peer) == "device" and u and u.get("id"):
             # who the phone acts as, so the app can show it (old apps ignore it)
@@ -1416,7 +1418,7 @@ def register(host):
         resp = host.app.response_class(sealer.seal_bytes(data), mimetype="application/octet-stream")
         resp.headers["X-Family-Env"] = json.dumps(sealer.header)
         resp.headers["X-Family-Mime"] = mime
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
 
     def _sealed_request(peer):
@@ -1503,7 +1505,7 @@ def register(host):
         resp = host.app.response_class(sealer.iter_frames(fp, size), mimetype="application/octet-stream")
         resp.headers["X-Family-Env"] = json.dumps(sealer.header)
         resp.headers["X-Family-Mime"] = host.media.mime_for(rel) or "application/octet-stream"
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
     host.add_route(INBOUND_PREFIX + "media", inbound_media, methods=["GET"])
 
@@ -1544,7 +1546,7 @@ def register(host):
         resp.headers["X-Family-Size"] = str(size)
         resp.headers["X-Family-Model"] = json.dumps({"name": row.get("name"), "file": dl,
                                                      "classes": row.get("classes") or []})[:7000]
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
     host.add_route(INBOUND_PREFIX + "model", inbound_model, methods=["GET"])
 
@@ -1641,7 +1643,7 @@ def register(host):
         resp.headers["X-Family-Size"] = str(size)
         resp.headers["X-Family-Frames"] = str(frames)
         resp.headers["X-Family-First"] = str(first)
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
     host.add_route(INBOUND_PREFIX + "frames", inbound_frames, methods=["GET"])
 
@@ -2093,6 +2095,137 @@ def register(host):
         return jsonify(out)
     host.add_route("/api/family_share/devices/key", api_device_key, methods=["POST"],
                    feature=DEVICES_FEATURE, level="write")
+
+    # -- quick pairing (pairing.py): a small QR, then the same words on both screens ----
+    pair_sessions = pairing.Sessions()
+
+    def _pair_urls():
+        """! @brief Where a phone can reach this server: the home address, then the public one."""
+        urls = []
+        lan = _lan_url()
+        if lan:
+            urls.append(lan)
+        mine = str(host.config.get("family_share_my_url") or "").strip()
+        if mine:
+            urls.append(mine)
+        return urls
+
+    def api_device_pair_start():
+        if _no_keys():
+            return _no_keys()
+        p = _own_device(int((request.get_json(silent=True) or {}).get("id") or 0))
+        if p is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
+        urls = _pair_urls()
+        if not urls:
+            return jsonify({"ok": False, "error": tr("msg.pair_no_address")}), 400
+        sid = pair_sessions.start(p["id"], _me_id())
+        text = pairing.link(sid, urls)
+        png, mods = _qr_data_url(text)
+        return jsonify({"ok": True, "session": sid, "link": text, "urls": urls, "qr_png": png,
+                        "qr_modules": mods, "qr_box": QR_BOX, "expires_in": pairing.SESSION_TTL})
+    host.add_route("/api/family_share/devices/pair_start", api_device_pair_start, methods=["POST"],
+                   feature=DEVICES_FEATURE, level="write")
+
+    def _my_pair_session(sid):
+        s = pair_sessions.get(sid)
+        return s if s is not None and int(s["user_id"] or 0) == _me_id() else None
+
+    def _pair_words(sid, device_pub):
+        ws = pairing.words(sid, crypto.b64d(_my_pub()), crypto.b64d(device_pub))
+        return {"words": ws, "pictures": pairing.pictures(ws)}
+
+    def api_device_pair_status():
+        sid = request.args.get("s") or ""
+        s = _my_pair_session(sid)
+        if s is None:
+            return jsonify({"ok": True, "state": "expired"})
+        out = {"ok": True, "state": s["state"], "phone_ok": bool(s["phone_ok"])}
+        if s["device"]:
+            out.update(_pair_words(sid, s["device"]["pub"]), phone_name=s["device"]["name"],
+                       fingerprint=crypto.fingerprint(s["device"]["pub"]))
+        return jsonify(out)
+    host.add_route("/api/family_share/devices/pair_status", api_device_pair_status, feature=DEVICES_FEATURE)
+
+    def api_device_pair_confirm():
+        """! @brief The words match (ok) or not: on a match the phone's key is pinned on its row."""
+        if _no_keys():
+            return _no_keys()
+        d = request.get_json(silent=True) or {}
+        sid = str(d.get("s") or "")
+        s = _my_pair_session(sid)
+        if s is None:
+            return jsonify({"ok": False, "error": tr("msg.pair_expired")}), 410
+        if not d.get("ok"):
+            pair_sessions.set_state(sid, "rejected", only_from=("waiting", "claimed"))
+            return jsonify({"ok": True, "state": "rejected"})
+        if s["state"] != "claimed" or not s["device"]:
+            return jsonify({"ok": False, "error": tr("msg.pair_not_claimed")}), 409
+        dev, pid = s["device"], s["peer_id"]
+        if _own_device(pid) is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
+
+        def _pin():
+            db = host.db()
+            db.execute("UPDATE fs_peers SET pub_key=?, key_out=?, instance_id=?, last_error='' WHERE id=?",
+                       (dev["pub"], dev["key"], dev["id"], pid))
+            db.commit()
+        _write(_pin)
+        pair_sessions.set_state(sid, "confirmed")
+        core.audit("family_share_device_paired", f"id={pid} fingerprint={crypto.fingerprint(dev['pub'])}")
+        return jsonify({"ok": True, "state": "confirmed", "fingerprint": crypto.fingerprint(dev["pub"])})
+    host.add_route("/api/family_share/devices/pair_confirm", api_device_pair_confirm, methods=["POST"],
+                   feature=DEVICES_FEATURE, level="write")
+
+    # the phone's side: public (it has no key yet); a session id is 128 random bits
+    def inbound_pair_claim():
+        d = request.get_json(silent=True) or {}
+        pub = str(d.get("pub") or "").strip()
+        try:
+            crypto._pub(pub)
+        except Exception:
+            return jsonify({"ok": False, "error": "bad public key"}), 400
+        if pub == _my_pub():
+            return jsonify({"ok": False, "error": "that is this server's own key"}), 400
+        dev = {"pub": pub, "name": str(d.get("name") or "").strip()[:64],
+               "id": str(d.get("id") or "").strip()[:64], "key": str(d.get("key") or "").strip()[:128]}
+        if not dev["key"]:
+            return jsonify({"ok": False, "error": "no key"}), 400
+        s, err = pair_sessions.claim(d.get("s"), dev)
+        if err == "expired":
+            return jsonify({"ok": False, "error": tr("msg.pair_expired"), "error_code": "expired"}), 410
+        if err:
+            return jsonify({"ok": False, "error": tr("msg.pair_taken"), "error_code": "taken"}), 409
+        return jsonify({"ok": True, "name": _my_name(), "id": _my_id(), "pub": _my_pub(),
+                        "fingerprint": crypto.fingerprint(_my_pub())})
+    host.add_route(INBOUND_PREFIX + "pair_claim", inbound_pair_claim, methods=["POST"])
+
+    def inbound_pair_result():
+        """! @brief The phone says whether the words match ("ok"), and asks how it stands.
+        Once both sides said yes: its pairing code, sealed to its own key."""
+        d = request.get_json(silent=True) or {}
+        sid, pub = str(d.get("s") or ""), str(d.get("pub") or "")
+        s = pair_sessions.phone_says(sid, pub, bool(d["ok"])) if "ok" in d else None
+        if s is None:
+            s = pair_sessions.get(sid)
+            if s is not None and (not s["device"] or s["device"]["pub"] != pub):
+                s = None
+        if s is None:
+            return jsonify({"ok": False, "error": tr("msg.pair_expired"), "error_code": "expired"}), 410
+        if s["state"] != "confirmed" or not s["phone_ok"]:
+            return jsonify({"ok": True, "state": s["state"]})
+        p = _peer(s["peer_id"])
+        if p is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device"), "error_code": "expired"}), 410
+        code = _pairing_code(p)["pairing_code"]
+        sealer = crypto.Sealer(_my_priv(), pub)
+        resp = host.app.response_class(sealer.seal_bytes(json.dumps({"state": "paired", "code": code}).encode()),
+                                       mimetype="application/octet-stream")
+        resp.headers["X-Family-Env"] = json.dumps(sealer.header)
+        resp.headers["Cache-Control"] = "no-store, no-transform"
+        pair_sessions.end(sid)
+        return resp
+    host.add_route(INBOUND_PREFIX + "pair_result", inbound_pair_result, methods=["POST"])
 
     def api_device_delete():
         if _no_keys():

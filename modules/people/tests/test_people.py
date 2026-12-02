@@ -391,3 +391,41 @@ def test_regroup_splits_a_wrongly_merged_person(client, upload, app, ungated):
     finally:
         db.execute("DELETE FROM face_regions WHERE rel_path IN (?, ?)", (a, b))
         db.commit()
+
+
+def test_not_this_person_takes_the_face_out_for_good(client, upload, app, ungated, monkeypatch):
+    """"Not this person" on a face of a named person: the face leaves the person, loses the
+    name (in the index and in the file), and a later recluster does not put it back - it
+    used to keep its confirmed name, so it came straight back (at the end of the list)."""
+    import numpy as np
+    from modules.people import people_core as pc
+    a = upload("deny_a.png", seed=151)
+    db = app._db()
+    db.execute("DELETE FROM face_regions WHERE cluster_id=9501")
+    base = _fake_face_rows(db, a, 9501, 6, 0.0, seed=41)
+    db.execute("UPDATE face_regions SET name='Ann', confirmed=1 WHERE cluster_id=9501"); db.commit()
+    ids = [r[0] for r in db.execute("SELECT id FROM face_regions WHERE cluster_id=9501 ORDER BY id")]
+    try:
+        j = client.post("/api/faces/split", json={"id": ids[0]}).get_json()
+        assert j["success"], j
+        row = db.execute("SELECT cluster_id, name, confirmed FROM face_regions WHERE id=?", (ids[0],)).fetchone()
+        assert tuple(row) == (-1, "", 0)
+        assert client.get("/api/faces/cluster_faces?cluster_id=9501").get_json()["total"] == 5
+        # the next recluster: everything that looks like Ann groups together again
+        # other tests' faces may still be in the table (other sizes): they join nobody
+        fake = {"cluster": lambda vecs, mode=None, eps=None: [0 if v.shape == base.shape and float(np.dot(v, base)) > 0.9
+                                                             else -1 for v in vecs]}
+        monkeypatch.setattr(pc, "_faces", lambda: fake)
+        pc._recluster_table("face_regions", "arcface", lambda m: None)
+        pc._propagate_cluster_names(db, "face_regions"); db.commit()
+        row = db.execute("SELECT cluster_id, name FROM face_regions WHERE id=?", (ids[0],)).fetchone()
+        assert row[0] == -1 and row[1] == "", "the denied face came back to Ann"
+        back = db.execute("SELECT COUNT(DISTINCT cluster_id), MIN(name) FROM face_regions WHERE id IN (%s)"
+                          % ",".join("?" * 5), ids[1:]).fetchone()
+        assert tuple(back) == (1, "Ann")
+        # giving it to a person by hand lifts the "not Ann" memory
+        assert client.post("/api/faces/assign", json={"face_id": ids[0], "filename": a, "name": "Ann"}).get_json()["success"]
+        assert db.execute("SELECT COALESCE(not_name,'') FROM face_regions WHERE id=?", (ids[0],)).fetchone()[0] == ""
+    finally:
+        db.execute("DELETE FROM face_regions WHERE rel_path=?", (a,))
+        db.commit()

@@ -76,6 +76,15 @@ class ApiV2(private val prefs: Prefs) {
      * past the end answers 416 with {"size", "frames"}: thrown as HttpApiException.
      */
     fun frames(rel: String, first: Long, count: Int): FramesResult {
+        try { return framesOnce(rel, first, count) }
+        catch (e: CryptoException) { }
+        catch (e: java.io.IOException) { if (e is java.io.InterruptedIOException && Thread.currentThread().isInterrupted) throw e }
+        Thread.sleep(400)
+        return try { framesOnce(rel, first, count) }
+        catch (e: CryptoException) { throw ApiException(v1.keyTrouble(e)) }
+    }
+
+    private fun framesOnce(rel: String, first: Long, count: Int): FramesResult {
         val n = count.coerceIn(1, FrameMath.MAX_BATCH)
         val path = "/frames?p=" + enc(rel) + "&first=" + first + "&count=" + n
         v1.http.newCall(v1.req(path).get().build()).execute().use { r ->

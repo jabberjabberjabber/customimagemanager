@@ -245,3 +245,21 @@ def test_a_section_is_one_folder_whatever_its_case(app, tmp_path, testsec):
     assert mt.section_root("testsec", str(tmp_path)) == "TestSec"
     assert mt.section_root("testsec", str(tmp_path), "ann") == "users/ann/TESTSEC"
     assert mt.section_folders("testsec", str(tmp_path)) == ["TestSec", "users/ann/TESTSEC"]
+
+
+def test_section_root_keeps_the_disk_case_on_a_case_insensitive_disk(app, tmp_path, testsec, monkeypatch):
+    """On Windows isdir("testsec") is true for a "TestSec" folder: the name must still
+    come back as it is on disk (the Windows runner failed this)."""
+    import media_types
+    real = os.path.isdir
+
+    def isdir_nocase(p):
+        head, tail = os.path.split(str(p))
+        try:
+            return any(n.lower() == tail.lower() and real(os.path.join(head, n)) for n in os.listdir(head or "."))
+        except OSError:
+            return False
+    monkeypatch.setattr(media_types.os.path, "isdir", isdir_nocase)
+    (tmp_path / "TestSec").mkdir()
+    assert app.mt.section_root("testsec", str(tmp_path)) == "TestSec"
+    assert app.mt.section_folders("testsec", str(tmp_path)) == ["TestSec"]

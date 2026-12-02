@@ -284,15 +284,19 @@ def library_section(rel_path):
 
 def _dir_named(parent, name):
     """! @brief The folder in `parent` whose name is `name` in any case ("Music" for
-    "music"), or None. A section is one folder whatever its case, as on Windows."""
-    if os.path.isdir(os.path.join(parent, name)):
-        return name
+    "music"), or None. A section is one folder whatever its case, as on Windows.
+    The name comes from the listing, not from isdir(name): on a case-insensitive disk
+    (Windows, macOS) isdir("music") is true for "Music" and would give back the
+    wrong case."""
     try:
-        for n in os.listdir(parent):
-            if n.lower() == name.lower() and os.path.isdir(os.path.join(parent, n)):
-                return n
+        names = os.listdir(parent)
     except OSError:
-        pass
+        return None
+    if name in names and os.path.isdir(os.path.join(parent, name)):
+        return name
+    for n in names:
+        if n.lower() == name.lower() and os.path.isdir(os.path.join(parent, n)):
+            return n
     return None
 
 

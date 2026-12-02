@@ -54,6 +54,34 @@ def archive_name(version, tag=None):
     return "{}-v{}-{}{}".format(NAME, str(version).lstrip("v"), tag, ext)
 
 
+def installer_name(version, tag=None):
+    """! @brief The installer asset of a version: CustomImageManager-v0.9.0-windows-x86_64.msi / -linux-x86_64.run."""
+    tag = tag or platform_tag()
+    return "{}-v{}-{}{}".format(NAME, str(version).lstrip("v"), tag, ".msi" if tag.startswith("windows") else ".run")
+
+
+## @brief Written by the Linux installer (packaging/linux/installer.sh) into the folder it installs.
+INSTALLED_MARK = ".installed-by-installer"
+
+
+def installed_by(root=ROOT):
+    """! @brief "msi" / "run" when an installer put this folder here (then an update is a
+    new installer run, never an unpack over it), else None."""
+    if os.path.isfile(os.path.join(root, INSTALLED_MARK)):
+        return "run"
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"Software\CustomImageManager") as k:
+                kind = winreg.QueryValueEx(k, "Installer")[0]
+                where = winreg.QueryValueEx(k, "InstallDir")[0]
+            if kind == "msi" and os.path.normcase(os.path.abspath(where)) == os.path.normcase(os.path.abspath(root)):
+                return "msi"
+        except OSError:
+            pass
+    return None
+
+
 def is_portable(root=ROOT):
     """! @brief True for a portable release: its own python/ and no git checkout."""
     return os.path.isdir(os.path.join(root, "python")) and not os.path.isdir(os.path.join(root, ".git"))
@@ -139,7 +167,8 @@ def update(root=ROOT):
     if tag.lstrip("v") == have.lstrip("v"):
         print("already up to date (v{})".format(have))
         return 0
-    name = archive_name(tag)
+    by = installed_by(root)
+    name = installer_name(tag) if by else archive_name(tag)
     if name not in assets:
         print("release {} has no build for this platform ({})".format(tag, platform_tag()))
         return 1
@@ -150,12 +179,32 @@ def update(root=ROOT):
         req = urllib.request.Request(assets[name], headers={"User-Agent": "customimagemanager-update"})
         with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
             shutil.copyfileobj(r, f)
+        if by:
+            return run_installer(by, tmp, root)
         shutil.rmtree(os.path.join(root, "python.new"), ignore_errors=True)
         n = unpack_over(tmp, root)
     finally:
-        os.remove(tmp)
+        if os.path.exists(tmp):
+            os.remove(tmp)
     print("==> {} files updated; media, data, models and settings kept".format(n))
     return 0
+
+
+def run_installer(by, path, root=ROOT):
+    """! @brief Update an installed copy with the new installer: the MSI (it asks for
+    admin rights, keeps the start mode, the folder and your files), or the .run
+    installer over the same folder."""
+    import subprocess
+    if by == "msi":
+        # this updater runs on the install's own python.exe, which the MSI replaces: start
+        # it on its own and leave (the .msi stays in the temp folder for it)
+        keep = os.path.join(tempfile.gettempdir(), os.path.basename(path) + ".msi")
+        shutil.move(path, keep)
+        print("==> starting the installer; it stops the app, updates it and starts it again")
+        subprocess.Popen(["msiexec", "/i", keep, "/passive", "/norestart"], close_fds=True,
+                         creationflags=0x00000008 | 0x00000200)      # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        return 0
+    return subprocess.call(["sh", path, "--yes", "--prefix", root])
 
 
 def main(argv):

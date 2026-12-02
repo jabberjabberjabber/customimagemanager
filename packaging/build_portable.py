@@ -19,7 +19,8 @@ Tools per platform (--tools auto):
     linux x86_64   libjxl's static release + BtbN's shared ffmpeg build
     linux aarch64  cjxl from the system (apt libjxl-tools) with its libraries,
                    rpath set to tools/lib, + BtbN's shared ffmpeg build
-    windows        libjxl's static release + BtbN's shared ffmpeg build
+    windows        libjxl's static release + BtbN's shared ffmpeg build + WinSW (the
+                   Windows service wrapper, tools/cim-service.exe)
 --tools system bundles whatever cjxl / ffmpeg are on PATH (Linux).
 
 The portable workflow then runs the test suite with the bundle's own Python, so a
@@ -49,6 +50,9 @@ CACHE = os.path.join(BUILD, "downloads")
 EXE = ".exe" if os.name == "nt" else ""
 LIBJXL = "v0.11.1"
 TAILWIND = "v3.4.17"
+## @brief WinSW (MIT): runs the server as a Windows service (service.py install --mode service);
+## the .NET Framework 4.6.1 build every Windows 10+ has. Saved as tools/cim-service.exe.
+WINSW = "v2.12.0"
 ## @brief python-build-standalone release and the CPython it carries.
 PBS = "20251014"
 CPYTHON = "3.12.12"
@@ -238,6 +242,9 @@ def tools_release(dest, tag):
     name = github_asset("BtbN/FFmpeg-Builds", "latest", "ffmpeg-n*-latest-{}-gpl-shared-*.{}".format(plat, ext)) \
         or "ffmpeg-master-latest-{}-gpl-shared.{}".format(plat, ext)
     extract_ffmpeg(download("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/" + name), dest)
+    if tag.startswith("windows"):
+        shutil.copy(download("https://github.com/winsw/winsw/releases/download/{}/WinSW.NET461.exe".format(WINSW)),
+                    os.path.join(dest, "cim-service.exe"))
 
 
 def extract_ffmpeg(archive, dest):

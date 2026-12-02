@@ -6,6 +6,8 @@
 # $OUT (default: ../static/app/cim-family.apk, where the server serves it).
 #
 #   ./android/build.sh                 # host build (needs JDK 17, curl, unzip)
+#   ./android/build.sh test            # the app's unit tests instead (what CI runs; no keystore,
+#                                      # no APK): app/build/reports/tests/testDebugUnitTest/index.html
 #   docker build --build-arg BUILD_ANDROID=1 .   # same thing inside the image
 #
 # KEEP android/keystore/ (gitignored). An APK signed with a different key will
@@ -45,6 +47,15 @@ if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
     # $GRADLE_HOME may be a docker cache mount: clear its contents, never the dir.
     mkdir -p "$GRADLE_HOME"; find "$GRADLE_HOME" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
     cp -a "$tmp/gradle-${GRADLE_VERSION}/." "$GRADLE_HOME/"; rm -rf "$tmp"
+fi
+
+# -- tests only ---------------------------------------------------------------
+if [ "${1:-}" = test ]; then
+    echo "==> gradle testDebugUnitTest"
+    (cd "$HERE" && "$GRADLE_HOME/bin/gradle" --no-daemon testDebugUnitTest) \
+        || { echo "==> report: $HERE/app/build/reports/tests/testDebugUnitTest/index.html"; exit 1; }
+    echo "==> all app unit tests passed"
+    exit 0
 fi
 
 # -- keystore (generated once, then reused) -----------------------------------

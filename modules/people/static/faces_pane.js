@@ -517,14 +517,17 @@ async function nameCluster(cid) {
 async function denyFace(id) {
   // Kick one wrong face out of its cluster (back to unclustered).
   document.getElementById('faces_status').textContent = _facesT('removing');
+  let d = null;
   try {
-    await fetch('/api/faces/split', {
+    d = await (await fetch('/api/faces/split', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id })
-    });
-  } catch (e) {
-    document.getElementById('faces_status').textContent = _facesT('remove_failed');
+    })).json();
+  } catch (e) { d = null; }
+  // only take it off the screen when the server took it out of the person
+  if (!d || !d.success) {
+    document.getElementById('faces_status').textContent = (d && d.error) || _facesT('remove_failed');
     return;
   }
   _faceSel.delete(id);
@@ -535,12 +538,20 @@ async function denyFace(id) {
   if (c) {
     c.faces = c.faces.filter(f => f.id !== id);
     c.count = Math.max(0, (c.count || 1) - 1);
+    _faceLeftPerson(cid);
     document.getElementById('faces_status').textContent = _facesT('removed');
     if (c.faces.length) _repaintFaceCluster(cid);
     else keepScroll('faces_list', loadFaces);   // cluster is gone; full reload
   } else {
     keepScroll('faces_list', loadFaces);
   }
+}
+
+/** @brief A face left this person: the "n of total" of an expanded person counts down
+ *  too (it stayed at the starting total, so "show more" asked for faces past the end). */
+function _faceLeftPerson(cid) {
+  const exp = _faceExpanded[cid];
+  if (exp && exp.total) exp.total = Math.max(0, exp.total - 1);
 }
 
 function _dropFaceLocal(id, statusMsg) {
@@ -552,6 +563,7 @@ function _dropFaceLocal(id, statusMsg) {
   if (c) {
     c.faces = c.faces.filter(f => f.id !== id);
     c.count = Math.max(0, (c.count || 1) - 1);
+    _faceLeftPerson(cid);
     document.getElementById('faces_status').textContent = statusMsg;
     if (c.faces.length) _repaintFaceCluster(cid);
     else keepScroll('faces_list', loadFaces);

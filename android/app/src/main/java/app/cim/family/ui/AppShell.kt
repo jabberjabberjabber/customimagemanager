@@ -48,6 +48,7 @@ import app.cim.family.CapsStore
 import app.cim.family.Db
 import app.cim.family.Prefs
 import app.cim.family.R
+import app.cim.family.Remote
 import app.cim.family.UploadWorker
 import app.cim.family.media.PlayerConnection
 import kotlinx.coroutines.Dispatchers
@@ -96,14 +97,23 @@ fun App(prefs: Prefs) {
     val stack = remember { mutableStateListOf<Route>() }
     var tab by rememberSaveable { mutableStateOf("gallery") }
     var library by rememberSaveable { mutableStateOf("") }
-    // opened from the server's QR link while already paired: say so (pairing again
-    // needs Unpair first, in Settings -> Server)
+    // opened from the server's QR link while already paired: a quick-pairing link pairs
+    // again right here (after a reinstall, or a new key on the server); an old long code
+    // needs Unpair first (Settings -> Server)
     val linked by app.cim.family.PendingPairing.code.collectAsState()
+    var repair by remember { mutableStateOf<app.cim.family.PairLink?>(null) }
     LaunchedEffect(linked) {
-        if (linked != null) {
-            android.widget.Toast.makeText(ctx, ctx.getString(R.string.pairing_already, prefs.serverName), android.widget.Toast.LENGTH_LONG).show()
-            app.cim.family.PendingPairing.code.value = null
-        }
+        val l = linked ?: return@LaunchedEffect
+        app.cim.family.PendingPairing.code.value = null
+        val quick = app.cim.family.PairLink.parse(l)?.takeIf { it.quick }
+        if (quick != null) repair = quick
+        else android.widget.Toast.makeText(ctx, ctx.getString(R.string.pairing_already, prefs.serverName), android.widget.Toast.LENGTH_LONG).show()
+    }
+    repair?.let { l ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { },
+            title = { Text(stringResource(R.string.pair_again)) },
+            text = { QuickPairPanel(prefs, l, onPaired = { repair = null; Remote.recheck() }, onCancel = { repair = null }) },
+            confirmButton = { })
     }
     var askedNotify by remember { mutableStateOf(false) }
     val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

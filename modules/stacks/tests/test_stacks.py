@@ -135,6 +135,36 @@ def test_raw_pairs_at_upload_and_gallery_shows_one_tile(client, host, upload):
         _drop_raws(host, [dev])
 
 
+def test_raw_pairs_however_far_apart_the_uploads_were(client, host, upload):
+    """The time check compares when the shots were TAKEN. Without EXIF the only time is
+    the file's creation (the upload), which can be seconds apart on a slow disk (the
+    Windows runner): that must not stop a raw from pairing with its JPEG."""
+    folder = FOLDER + "_slow"
+    jpg = upload(name="IMG_5151.png", seed=4401, folder=folder)
+    dev = upload(name="IMG_5151_dev.png", seed=4402, folder=folder)
+    other = upload(name="IMG_5252.png", seed=4403, folder=folder)
+    dev2 = upload(name="IMG_5252_dev.png", seed=4404, folder=folder)
+    svc = host.get_service("stacks")
+    try:
+        db = host.db()
+        for f, ep in ((jpg, 1000.0), (dev, 1030.0), (other, 1000.0), (dev2, 1000.0)):
+            db.execute("UPDATE files SET d_original_epoch=NULL, d_capture_epoch=NULL, d_actual_epoch=NULL, "
+                       "d_digitized_epoch=? WHERE rel_path=?", (ep, f))
+        # a real capture time 30 s apart: different shots, no pair
+        db.execute("UPDATE files SET d_original_epoch=1000 WHERE rel_path=?", (other,))
+        db.execute("UPDATE files SET d_original_epoch=1030 WHERE rel_path=?", (dev2,))
+        db.commit()
+        _mark_developed(host, dev, "IMG_5151.CR2")
+        _mark_developed(host, dev2, "IMG_5252.CR2")
+        svc["match_raw_for"](dev)
+        svc["match_raw_for"](dev2)
+        st = _stack_of(client, dev)["stack"]
+        assert st and st["kind"] == "raw" and st["cover"] == jpg, st
+        assert _stack_of(client, dev2)["stack"] is None
+    finally:
+        _drop_raws(host, [dev, dev2])
+
+
 def test_raw_pairing_retroactive_and_optout(client, host, upload):
     folder = FOLDER + "_retro"
     jpg = upload(name="DSC_0007.png", seed=4301, folder=folder)

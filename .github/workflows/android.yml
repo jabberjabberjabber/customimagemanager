@@ -3,7 +3,9 @@
 #
 #   * `gradle testDebugUnitTest assembleDebug` always: the compile test plus the
 #     pure-JVM tests in android/app/src/test (Crypto.kt against vectors sealed by
-#     modules/family_share/crypto.py - regenerate with android/tools/gen_vectors.py).
+#     modules/family_share/crypto.py - regenerate with android/tools/gen_vectors.py;
+#     the pairing words against modules/family_share/pairing.py; how the app picks a
+#     way to reach the server). Locally: android/build.sh test.
 #   * lintDebug runs but never fails the job.
 #
 # Signing - READ THIS: a phone only installs an update signed with the SAME key as
@@ -40,11 +42,13 @@ on:
     paths:
       - "android/**"
       - "modules/family_share/crypto.py"
+      - "modules/family_share/pairing.py"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "android/**"
       - "modules/family_share/crypto.py"
+      - "modules/family_share/pairing.py"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 permissions:
@@ -139,10 +143,12 @@ jobs:
         run: |
           echo "::warning title=Debug-signed APK::No ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets, so this run publishes the DEBUG APK. Phones only update over an APK signed with the same key: this one will not install over the app built by your server's android/build.sh. Add those four repo secrets from your server's android/keystore/ (release.jks base64-encoded + the values in keystore.properties; see the comment at the top of .github/workflows/android.yml) to get release APKs that update existing installs."
           cp app/build/outputs/apk/debug/app-debug.apk "../cim-family-${{ steps.v.outputs.name }}.apk"
+      # archive: false - the run page offers the .apk itself, not a .zip around it
+      # (one file only; the artifact is named after the file)
       - uses: actions/upload-artifact@v7
         with:
-          name: cim-family-apk
           path: cim-family-${{ steps.v.outputs.name }}.apk
+          archive: false
           if-no-files-found: error
       - name: release asset
         if: github.ref_type == 'tag'

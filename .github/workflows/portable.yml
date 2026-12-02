@@ -13,6 +13,12 @@
 #   linux-aarch64  built in Debian 12 (cjxl from its libjxl-tools; libjxl has no arm64
 #                  release) -> glibc 2.36+ (Debian 12+, Ubuntu 22.10+, Raspberry Pi OS bookworm)
 #   windows-x86_64 Windows 10+
+#
+# Each job also builds the installer made from that build (and really installs it on
+# the runner, starts it, checks it answers, and uninstalls it):
+#   CustomImageManager-v<version>-windows-x86_64.msi   packaging/build_msi.py (WiX v5);
+#       installed with STARTMODE=service, so the Windows service path is what is tested
+#   CustomImageManager-v<version>-linux-<arch>.run     packaging/build_installer_linux.py
 name: portable
 on:
   push:
@@ -76,12 +82,56 @@ jobs:
           # the extra test deps tests.yml installs (test files import cv2; the music module needs librosa)
           "$py" -m pip install -q pytest opencv-python-headless cryptography pyftpdlib mutagen librosa
           PATH="$t/rel/tools:$PATH" "$py" -m pytest -c pytest.ini --rootdir . --cim-no-models -q -p no:cacheprovider
+      - name: installer (Linux) - build, install, start, stop, uninstall
+        if: runner.os == 'Linux'
+        run: |
+          python packaging/build_installer_linux.py
+          run=$(ls dist/CustomImageManager-*.run | head -1)
+          h="$RUNNER_TEMP/insthome"; mkdir -p "$h"
+          export HOME="$h" CIM_INSTALL_BIN="$h/bin" CIM_INSTALL_APPS="$h/apps" CIM_INSTALL_ICONS="$h/icons"
+          sh "$run" --yes --mode none --port 8765 --prefix "$RUNNER_TEMP/cim"
+          "$h/bin/customimagemanager" launch --no-browser || { tail -n 80 "$RUNNER_TEMP/cim/logs/server_console.log"; exit 1; }
+          "$RUNNER_TEMP/cim/python/bin/python3" -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8765/api/auth/config', timeout=10).status)"
+          "$h/bin/customimagemanager" stop
+          sh "$RUNNER_TEMP/cim/uninstall.sh" --purge
+          [ ! -e "$RUNNER_TEMP/cim" ] && [ ! -e "$h/bin/customimagemanager" ]
+      - name: installer (Windows) - build, install as a service, check, uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python packaging/build_msi.py
+          $msi = (Get-ChildItem dist\CustomImageManager-*.msi)[0].FullName
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/i `"$msi`" /qn STARTMODE=service CIMPORT=8765 /l*v `"$env:RUNNER_TEMP\msi-install.log`""
+          if ($p.ExitCode -ne 0) { throw "install failed ($($p.ExitCode)): see the msi-logs artifact" }
+          $dir = "$env:ProgramFiles\CustomImageManager"
+          if (!(Test-Path "$dir\service.py")) { throw "nothing in $dir" }
+          if (!(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Custom Image Manager\Custom Image Manager.lnk")) { throw "no Start menu entry" }
+          Get-Service CustomImageManager | Format-List Name, Status, StartType
+          $ok = $false
+          for ($i = 0; $i -lt 120; $i++) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/auth/config -TimeoutSec 5 | Out-Null; $ok = $true; break }
+            catch { Start-Sleep 5 }
+          }
+          if (!$ok) { Get-ChildItem "$dir\logs" | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }; throw "the service never answered" }
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn /l*v `"$env:RUNNER_TEMP\msi-remove.log`""
+          if ($p.ExitCode -ne 0) { throw "uninstall failed ($($p.ExitCode))" }
+          if (Get-Service CustomImageManager -ErrorAction SilentlyContinue) { throw "the service was left behind" }
+          if (Test-Path "$dir\service.py") { throw "app files were left behind" }
+      - name: installer logs
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: msi-logs
+          path: ${{ runner.temp }}/msi-*.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           name: portable-${{ matrix.tag }}
           path: |
             dist/CustomImageManager-*.tar.gz
             dist/CustomImageManager-*.zip
+            dist/CustomImageManager-*.msi
+            dist/CustomImageManager-*.run
           if-no-files-found: error
 
   release:
@@ -99,4 +149,6 @@ jobs:
           files: |
             out/*.tar.gz
             out/*.zip
+            out/*.msi
+            out/*.run
           generate_release_notes: true

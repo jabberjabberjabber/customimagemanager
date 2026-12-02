@@ -25,8 +25,12 @@ object PendingPairing {
 class MainActivity : ComponentActivity() {
     private fun takeLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "cimfamily" && data.host == "pair")
-            Crypto.extractPairingCode(data.toString())?.let { PendingPairing.code.value = it }
+        if (data.scheme == "cimfamily" && data.host == "pair") {
+            val text = data.toString()
+            // quick pairing (?s=...) keeps the whole link; an older server's ?code= the code
+            if (PairLink.parse(text)?.quick == true) PendingPairing.code.value = text
+            else Crypto.extractPairingCode(text)?.let { PendingPairing.code.value = it }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
