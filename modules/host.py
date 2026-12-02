@@ -513,7 +513,9 @@ class Host:
         @param status      fn() -> that view, when no route exists yet.
         @param actions     [{"id", "label", "url" (POST) | "run": fn(body), "variant"?,
                             "title"?, "confirm"?, "level"?, "options_from"?}]; the reply's
-                            `message` (or `note`) is shown, `error` is a failure.
+                            `message` (or `note`) is shown, `error` is a failure;
+                            `reconnect`: true (the server is restarting, `boot_id` its
+                            old process's) makes every front end wait for it and reload.
                             options_from names a view key holding [{"value", "label"}]: a
                             select next to the button, its value posted as `option`.
                             "newline": true starts a new row of buttons at that action,

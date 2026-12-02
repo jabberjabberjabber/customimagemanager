@@ -92,6 +92,7 @@ class Desktop:
         self.username = username or self.cfg.get("username", "")
         self.api_key = api_key
         self.keep_server = keep_server
+        self.restarting = False           # the server is restarting: polls wait
         self.server = ServerManager(self.url)
         self.client = None
         self.user = None
@@ -595,9 +596,28 @@ class Desktop:
                 self.notify(self.server.message, ERR)
         self.bg(lambda: self.server.restart(lambda t: self.ui(lambda: self.notify(t, MUTED))), done)
 
+    def await_restart(self):
+        """! @brief An action restarted the server (its reply said reconnect): wait for it,
+        then sign in again."""
+        self.restarting = True
+        self.notify("the server is restarting...", WARN)
+
+        def done(ok):
+            self.restarting = False
+            self._server_label()
+            if ok:
+                self.show_login("the server restarted")
+                self._after_server()          # straight back in when auth is off or a key is set
+            else:
+                self.notify(self.server.message, ERR)
+        self.bg(lambda: self.server.await_restart(lambda t: self.ui(lambda: self.notify(t, MUTED))), done)
+
     def poll_status(self):
         """! @brief Header status line (a long job's progress), every few seconds."""
         if not self.client:
+            return
+        if self.restarting:
+            self.after(4.0, self.poll_status)
             return
 
         def done(st):
@@ -748,6 +768,8 @@ class Desktop:
                     self.gallery.load()
                 elif on_done == "show_files":
                     self.gallery.show_files(reply.get("files"))
+                if reply.get("reconnect"):
+                    self.await_restart()
 
             def failed(e):
                 if dpg.does_item_exist(sender):
@@ -1052,7 +1074,7 @@ class Desktop:
     def refresh_section(self, sec):
         """! @brief Re-read a section's status view; poll while it is busy or live."""
         sid = "sec_{}_{}".format(sec.get("module_id"), sec["id"])
-        if not sec.get("status_url") or not dpg.does_item_exist(sid):
+        if self.restarting or not sec.get("status_url") or not dpg.does_item_exist(sid):
             return
         c = self.client
 
@@ -1103,9 +1125,15 @@ class Desktop:
         if combo is not None and dpg.does_item_exist(combo):
             body["option"] = schema.option_value(dpg.get_item_user_data(combo), dpg.get_value(combo))
 
+        def then(r):
+            if r.get("reconnect"):
+                self.await_restart()
+            else:
+                self.refresh_section(sec)
+
         def go():
             self.notify(a.get("label", "") + "...")
-            self.post(a["url"], body, then=lambda r: self.refresh_section(sec), label=a.get("label"))
+            self.post(a["url"], body, then=then, label=a.get("label"))
             self.after(1.5, lambda: self.refresh_section(sec))
         if a.get("confirm"):
             self.confirm(a["confirm"], go)

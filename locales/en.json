@@ -1060,5 +1060,25 @@
     "panorama": "Panorama viewer (360 photos and video)",
     "slideshow": "Slideshow (play the gallery full screen)",
     "stacks": "Stacks (read=view, write=group / merge / split)"
+  },
+  "sections": {
+    "server": {
+      "title": "Server",
+      "actions": {
+        "restart": {
+          "label": "Restart server",
+          "title": "Stop and start the server: applies module changes and restart-only settings",
+          "confirm": "Restart the server now? Everyone using it is disconnected for a moment."
+        }
+      }
+    }
+  },
+  "server_restart": {
+    "ready": "Restarting stops every running job; unfinished ones resume after the start.",
+    "unsupervised": "Started without a launcher (python manager.py): it would only stop. Start it with run.sh / run.bat, the service or the desktop app.",
+    "unsupervised_short": "started without a launcher: restart it where it was started",
+    "restarting": "Restarting...",
+    "waiting": "The server is restarting; this page reloads when it is back.",
+    "gone": "The server did not come back: check its log."
   }
 }

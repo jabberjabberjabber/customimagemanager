@@ -194,3 +194,24 @@ def test_handed_detectors_run_without_any_installed_model(client, upload, host, 
     from modules.people.tests import test_people as T
     monkeypatch.setattr(host.broker, "providers_for", lambda *a, **k: [])
     T.test_detection_writes_person_and_face_regions(client, upload)
+
+def test_without_the_task_pipeline_module_the_steps_run_in_default_order(app, host, upload, ungated, monkeypatch):
+    """The Task pipeline module is optional: with it off, People's scan runs the same steps
+    in their default order, with default settings, and stores what the pipeline stores."""
+    db = app._db()
+    with_engine = upload(seed=303)
+    _detect(with_engine, faces=(FACE_A, FACE_B))
+    monkeypatch.delitem(host.services, "task_pipeline")
+    ran = []
+    for st in pp.STEPS:
+        monkeypatch.setitem(st, "run", (lambda f, sid: lambda items, o, env: (ran.append(sid), f(items, o, env)))(
+            st["run"], st["id"]))
+    assert pp._on("attributes") and not pp._on("name_llm")       # the default switches
+    without = upload(seed=304)
+    _detect(without, faces=(FACE_A, FACE_B))
+    order = [d["step"] for d in pp.DEFAULT]
+    assert ran[0] == "people.load" and ran[-1] == "people.finish" and "people.name_llm" not in ran
+    assert ran == sorted(ran, key=order.index)
+    count = lambda fn: db.execute("SELECT COUNT(*) FROM face_regions WHERE rel_path=?", (fn,)).fetchone()[0]
+    done = lambda fn: db.execute("SELECT face_done FROM files WHERE rel_path=?", (fn,)).fetchone()[0]
+    assert done(without) == 1 and count(without) == count(with_engine)

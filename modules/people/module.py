@@ -11,7 +11,8 @@ detections + embeddings, clusters them into people, and owns every
 The scan is the "person" task pipeline (person_pipeline.py; Settings > Task
 pipelines): load -> detect faces -> detect people -> landmarks -> identity ->
 gender / age -> bodies -> save -> name suggestions, run by the Models tab's
-People pipeline background switch and by People > Scan faces.
+People pipeline background switch and by People > Scan faces. With the Task
+pipeline module off, the same steps run in that default order.
 
 Core touchpoints are events and one service:
   service "people"      person_for_cluster, store_person_field, BODY_FIELDS,
@@ -46,7 +47,8 @@ MANIFEST = {
     "description": "Scans the library for faces/bodies, clusters them into people, "
                    "and provides the People tab, person editor and 3D views.",
     "core":        False,
-    "requires":    ["faces", "task_pipeline"],
+    "requires":    ["faces"],
+    "after":       ["task_pipeline"],
     "pip":         [],
     "assets":      ["people_pick.js", "faces_pane.js", "person.js", "person_mesh.js", "people_review.js"],
 }

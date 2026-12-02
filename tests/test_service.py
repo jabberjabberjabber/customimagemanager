@@ -199,3 +199,27 @@ def test_launch_status_stop_round_trip(tmp_path):
         time.sleep(0.25)
     assert not service.is_up(port, timeout=0.5)
     assert not (root / "logs" / "server.pid").exists()
+
+
+def test_run_starts_the_server_again_when_it_asks(tmp_path, monkeypatch):
+    """Settings > Restart server: the server exits RESTART_EXIT and `run` (what systemd,
+    the Windows service and the scheduled tasks start) runs the steps and the server again."""
+    monkeypatch.chdir(tmp_path)                   # cmd_run moves into the root: undone after
+    (tmp_path / "logs").mkdir()
+    count = tmp_path / "count"
+    server = textwrap.dedent(f"""
+        import os, sys
+        p = {str(count)!r}
+        n = int(open(p).read()) + 1 if os.path.exists(p) else 1
+        open(p, "w").write(str(n))
+        assert os.environ.get("CIM_RESTARTABLE") == "1"
+        sys.exit({service.RESTART_EXIT} if n == 1 else 3)
+    """)
+    steps = tmp_path / "steps"
+    monkeypatch.setattr(service, "find_python", lambda root: sys.executable)
+    monkeypatch.setattr(service, "run_steps", lambda python, **kw: [
+        ([python, "-c", f"open({str(steps)!r}, 'a').write('x')"], True), ([python, "-c", server], False)])
+    args = type("A", (), {"port": None, "log": False, "host": None, "no_auto_install": True})()
+    assert service.cmd_run(args, root=str(tmp_path)) == 3        # the second run's own code
+    assert count.read_text() == "2" and steps.read_text() == "xx"
+    assert not (tmp_path / service.PIDFILE).exists()

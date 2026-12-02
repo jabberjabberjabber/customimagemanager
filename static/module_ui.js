@@ -64,6 +64,7 @@
         if (window.refreshReviewCount) refreshReviewCount();
       }
       if (b.on_done === "show_files") showFiles(b, body, d);
+      if (d.reconnect) awaitRestart(d, null);
     } catch (e) {
       alert(_t("module_ui.network_error", { action: b.label || "" }));
     } finally {
@@ -103,6 +104,28 @@
       }
     }
   }
+
+  /** @brief An action replied reconnect: true (the server restarts): wait for a server
+   *  with another boot_id (or one asking for a sign-in), then reload the page. The
+   *  reply's boot_id is the old process's; without it, wait until the server has gone. */
+  async function awaitRestart(d, msgEl) {
+    const say = t => { if (msgEl) msgEl.textContent = t; else if (window.showToast) showToast(t); };
+    say(_t("server_restart.waiting"));
+    const old = d.boot_id || null;
+    let gone = false;
+    for (let i = 0; i < 600; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      let r = null;
+      try { r = await fetch("/api/state", { cache: "no-store" }); } catch (e) { gone = true; continue; }
+      if (r.status === 401 || r.status === 403) { if (gone || old) return location.reload(); continue; }
+      if (!r.ok) { gone = true; continue; }
+      let s = null;
+      try { s = await r.json(); } catch (e) { continue; }
+      if (old ? s.boot_id && s.boot_id !== old : gone) return location.reload();
+    }
+    say(_t("server_restart.gone"));
+  }
+  window.cimAwaitRestart = awaitRestart;
 
   // -- settings sections --------------------------------------------------------
   const timers = {};
@@ -216,6 +239,7 @@
           try {
             const d = await post(a.url, sel ? { option: sel.value } : {});
             msg.textContent = d.success ? (d.message || d.note || _t("module_ui.done")) : _t("errors.failed_with", { error: d.error || "" });
+            if (d.success && d.reconnect) return awaitRestart(d, msg);
           } catch (e) { msg.textContent = _t("errors.failed_with", { error: e }); }
           refresh(sec);
         });

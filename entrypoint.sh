@@ -10,12 +10,30 @@ else
     echo "Android app not built into this image (build with --build-arg BUILD_ANDROID=1)"
 fi
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-4}"
-# as run.sh: install the pip deps of enabled modules (a module enabled in Settings ->
-# Modules gets them on the next start; CIM_NO_AUTO_INSTALL=1 skips this), then drop
-# stale compiled modules
-if [ -z "${CIM_NO_AUTO_INSTALL:-}" ]; then
-    echo "==> checking module deps"
-    python module_deps.py || echo "warn: module dep check failed; starting anyway" >&2
-fi
-python native_build.py --check || echo "warn: native build check failed; starting anyway" >&2
-exec python manager.py
+# Settings > General > Restart server: the server exits 75 and starts again here. This
+# shell stays PID 1, so it hands `docker stop` (SIGTERM) on to the server as SIGINT, which
+# stops it cleanly.
+export CIM_RESTARTABLE=1
+stopping=
+pid=
+trap 'stopping=1; [ -n "$pid" ] && kill -INT "$pid" 2>/dev/null' TERM INT
+while :; do
+    # as run.sh: install the pip deps of enabled modules (a module enabled in Settings ->
+    # Modules gets them on the next start; CIM_NO_AUTO_INSTALL=1 skips this), then drop
+    # stale compiled modules
+    if [ -z "${CIM_NO_AUTO_INSTALL:-}" ]; then
+        echo "==> checking module deps"
+        python module_deps.py || echo "warn: module dep check failed; starting anyway" >&2
+    fi
+    python native_build.py --check || echo "warn: native build check failed; starting anyway" >&2
+    [ -n "$stopping" ] && exit 0
+    python manager.py &
+    pid=$!
+    rc=0
+    wait "$pid" || rc=$?
+    # a trapped signal ends `wait` early: wait for the server to finish stopping
+    while kill -0 "$pid" 2>/dev/null; do rc=0; wait "$pid" || rc=$?; done
+    pid=
+    if [ -n "$stopping" ] || [ "$rc" -ne 75 ]; then exit "$rc"; fi
+    echo "==> restarting"
+done

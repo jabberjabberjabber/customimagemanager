@@ -19,6 +19,8 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
+## @brief The server's "start me again" exit status (manager.py RESTART_EXIT, service.py).
+RESTART_EXIT = 75
 
 
 def find_python(root=ROOT):
@@ -142,6 +144,7 @@ class ServerManager:
             os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
             env = dict(os.environ)
             env.setdefault("PYTHON_JIT", "1")
+            env["CIM_RESTARTABLE"] = "1"      # await_restart starts it again on RESTART_EXIT
             tools = os.path.join(self.root, "tools")
             if os.path.isdir(tools):
                 env["PATH"] = tools + os.pathsep + env.get("PATH", "")
@@ -193,6 +196,43 @@ class ServerManager:
             return False
         self.stop()
         return self.ensure(start=True, on_progress=on_progress)
+
+    def await_restart(self, on_progress=None, timeout=600):
+        """! @brief The server was asked to restart (Settings > General > Restart server): wait
+        for it to stop and come back. One this app started exits RESTART_EXIT and is started
+        again here (its steps rerun); any other is started again by its own launcher.
+        @return True when it answers again."""
+        say = on_progress or (lambda text: None)
+        proc = self.proc
+        began = time.time()
+        while time.time() - began < 60:                 # the old process goes
+            if proc is not None:
+                if proc.poll() is not None:
+                    break
+            elif not is_up(self.url, timeout=1.0):
+                break
+            time.sleep(0.3)
+        if proc is not None:
+            if proc.poll() is None:
+                self.state, self.message = "failed", "the server did not stop"
+                return False
+            self.proc = None
+            if proc.returncode != RESTART_EXIT:
+                self.state = "failed"
+                self.message = "the server exited (code {}); see {}".format(proc.returncode, self.log_path)
+                return False
+            say("restarting the local server")
+            return self.ensure(start=True, on_progress=on_progress)
+        while time.time() - began < timeout:
+            if is_up(self.url, timeout=1.0):
+                self.state = "attached" if is_local(self.url) else "remote"
+                self.message = "reconnected to " + self.url
+                return True
+            say("waiting for the server to come back ({}s)".format(int(time.time() - began)))
+            time.sleep(1.0)
+        self.state = "failed"
+        self.message = "the server did not come back within {}s".format(int(timeout))
+        return False
 
     def log_tail(self, lines=200):
         """! @brief The last lines of the started server's log."""

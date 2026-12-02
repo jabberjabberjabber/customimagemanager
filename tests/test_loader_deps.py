@@ -250,3 +250,23 @@ def test_missing_message_names_the_apps_python_and_a_failed_auto_install(tmp_pat
     f.write_text(json.dumps(["no-such-pkg-xyz"]))
     monkeypatch.setattr(loader, "FAILED_FILE", str(f))
     assert "automatic install of it failed" in loader._install_hint("no_such_pkg_xyz")
+
+
+def _registry(manifests, enabled):
+    reg = loader.ModuleRegistry()
+    for m in manifests:
+        m = {"requires": [], "after": [], **m}
+        reg._plugins[m["id"]] = loader.LoadedModule(m, None, "/nowhere")
+    reg._enabled = {mid: True for mid in enabled}
+    return reg
+
+
+def test_after_orders_without_requiring():
+    """`after` loads an enabled module first; a disabled one skips nothing (people runs
+    without the task pipeline module, and after it when it is on)."""
+    mans = [{"id": "people", "after": ["task_pipeline"]}, {"id": "task_pipeline"}]
+    reg = _registry(mans, {"people", "task_pipeline"})
+    assert [lm.manifest["id"] for lm in reg._ordered_enabled_plugins()] == ["task_pipeline", "people"]
+    reg = _registry(mans, {"people"})
+    order = reg._ordered_enabled_plugins()
+    assert [lm.manifest["id"] for lm in order] == ["people"] and not order[0].error

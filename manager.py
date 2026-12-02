@@ -20,6 +20,8 @@ pyexiv2, _HAVE_PYEXIV2 = optional_import("pyexiv2")
 import hashlib, sqlite3, uuid, functools
 import urllib.request, urllib.parse
 import atexit
+import _thread
+import signal
 from datetime import datetime, timedelta, timezone
 from collections import OrderedDict
 import thread_manager
@@ -4647,6 +4649,7 @@ def api_state():
     out["thumb_v"] = _thumb_signature().replace(":", "")  # busts cached thumbnail URLs
     # per user: their own chips, else the admin default
     out["search_quick_filters"] = _user_setting("search_quick_filters") or []
+    out["boot_id"] = BOOT_ID          # changes when the server restarts
     return jsonify(out)
 
 @app.route("/api/workers")
@@ -7988,6 +7991,53 @@ _sync_done.set()
 _scheduled_sync = {"mode": None, "reason": ""}
 LAUNCH_MARKER = os.path.join(MEDIA_DIR, ".cim", "last_launch")
 
+# -- restart -------------------------------------------------------------------------------
+## @brief Exit status meaning "start me again": run.sh, run.bat, entrypoint.sh, service.py run
+# (systemd, the Windows service, the scheduled tasks) and the desktop app (desktop/server.py)
+# relaunch on it, rerunning their steps (module deps, native build check) first.
+RESTART_EXIT = 75
+## @brief This process: /api/state carries it, so a page sees the restarted server.
+BOOT_ID = uuid.uuid4().hex
+_restart_requested = threading.Event()
+
+
+def _restartable():
+    """! @brief Was this server started by a launcher that starts it again (CIM_RESTARTABLE)?
+    A bare `python manager.py` is not: it would only stop."""
+    return os.environ.get("CIM_RESTARTABLE") == "1"
+
+
+def _request_restart():
+    """! @brief Stop serving a moment after the reply is sent; the main thread then exits
+    with RESTART_EXIT, its shutdown hooks run as on Ctrl+C."""
+    _restart_requested.set()
+    access_logger.info("Restart requested: stopping the server")
+
+    def stop():
+        time.sleep(0.5)
+        _thread.interrupt_main()
+    threading.Thread(target=stop, daemon=True, name="cim-restart").start()
+
+
+def _restart_status():
+    if _restartable():
+        return {"lines": [_tr("server_restart.ready", "Restarting stops every running job; "
+                                                      "unfinished ones resume after the start.")]}
+    return {"lines": [_tr("server_restart.unsupervised",
+                          "Started without a launcher (python manager.py): it would only stop. "
+                          "Start it with run.sh / run.bat, the service or the desktop app.")]}
+
+
+def _restart_action(body):
+    if not _restartable():
+        return {"success": False, "error": _tr("server_restart.unsupervised_short",
+                                               "started without a launcher: restart it where it was started")}
+    audit("server.restart", "")
+    _request_restart()
+    return {"message": _tr("server_restart.restarting", "Restarting..."), "reconnect": True,
+            "boot_id": BOOT_ID}
+
+
 def _meta_get(db, key):
     """! @brief A cim_meta value, or None."""
     row = db.execute("SELECT value FROM cim_meta WHERE key=?", (key,)).fetchone()
@@ -8971,6 +9021,13 @@ modules.config.declare("upload_session_hours", default=24, owner="core",
                        validate=lambda v: max(1, min(24 * 30, int(float(v)))))
 modules.config.declare("upload_janitor_minutes", default=60, owner="core",
                        validate=lambda v: max(5, min(24 * 60, int(float(v)))))
+# Settings -> General, at the top: every front end draws it (a declared section)
+module_host.add_settings_section(
+    "general", "server", title="Server", status=_restart_status, placement="top", order=0,
+    feature="settings.modules",
+    actions=[{"id": "restart", "label": "Restart server", "run": _restart_action, "variant": "danger",
+              "confirm": "Restart the server now? Everyone using it is disconnected for a moment.",
+              "title": "Stop and start the server: applies module changes and restart-only settings"}])
 module_host.add_settings_field(
     key="upload_validate", label="Verify uploads (sha256)", kind="toggle", section="system")
 module_host.add_settings_field(
@@ -9325,5 +9382,12 @@ if __name__=='__main__':
     # 127.0.0.1; the default stays every interface on 8000
     _host, _port = _listen_address(sys.argv[1:], os.environ)
     access_logger.info(f"Serving on {_host}:{_port}")
+    # the restart button stops the server through KeyboardInterrupt (waitress then returns):
+    # make sure SIGINT has Python's handler even when the launcher ignored it
+    if signal.getsignal(signal.SIGINT) in (signal.SIG_IGN, signal.SIG_DFL, None):
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     serve(app, host=_host, port=_port, threads=state["wsgi_threads"], connection_limit=1000,
     channel_timeout=300, channel_request_lookahead=1)
+    if _restart_requested.is_set():
+        access_logger.info(f"Stopped for a restart (exit {RESTART_EXIT}: the launcher starts it again)")
+        sys.exit(RESTART_EXIT)

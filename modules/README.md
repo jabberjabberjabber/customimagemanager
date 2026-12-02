@@ -30,6 +30,7 @@ MANIFEST = {
     "description": "one line",
     "core":        False,          # False => user can toggle it off
     "requires":    [],             # ids of modules that must load before this
+    "after":       [],             # ids to load before this when enabled (optional ones)
     "pip":         ["torch"],      # deps that must import or the module is OFF
     "pip_optional": ["qrcode"],    # deps one feature needs; the module loads without them
     "assets":      ["my_module.js"],

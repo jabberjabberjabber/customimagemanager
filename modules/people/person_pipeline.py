@@ -29,6 +29,7 @@ People tab offers them, the user confirms. Nothing here writes a name.
 """
 
 import contextlib
+import inspect
 import json
 import os
 import re
@@ -62,9 +63,19 @@ def _opt(step, key, default=None):
 
 
 def _on(step):
-    """! @brief Whether a person-pipeline step is switched on."""
+    """! @brief Whether a person-pipeline step is switched on (its default when the task
+    pipeline module is off)."""
     s = _svc()
-    return bool(s and s["step_enabled"](PID, _STEP + step))
+    if not s:
+        return _default_on(_STEP + step)
+    return bool(s["step_enabled"](PID, _STEP + step))
+
+
+def _default_on(sid):
+    """! @brief A step's switch in the default order (DEFAULT; locked steps always run)."""
+    spec = next((s for s in STEPS if s["id"] == sid), None)
+    row = next((d for d in DEFAULT if d["step"] == sid), None)
+    return bool(spec and (spec.get("locked") or (row and row["enabled"])))
 
 
 def _provider_choices(cap):
@@ -715,10 +726,12 @@ DEFAULT = [{"step": s["id"], "enabled": s["id"] != "people.name_llm"} for s in S
 
 
 def register(host):
-    """! @brief Steps + the 'person' pipeline on the task_pipeline service."""
+    """! @brief Steps + the 'person' pipeline on the task_pipeline service. Without that
+    module the scan still runs: the same steps in their default order (run_fixed)."""
     svc = host.get_service("task_pipeline")
     if not svc:
-        host.logger.warning("people: task_pipeline service missing; person pipeline not registered")
+        host.logger.info("people: task pipeline module off; the person scan runs its steps "
+                         "in the default order with default settings")
         return
     for s in STEPS:
         svc["register_step"]({**s, "module_id": "people"})
@@ -779,10 +792,6 @@ def run_batch(rels, face_run=None, person_run=None, faces=True, bodies=None):
     env = {"face_run": face_run, "person_run": person_run, "faces": faces is not False,
            "bodies": bodies_on() if bodies is None else bool(bodies)}
     svc = _svc()
-    if not svc:
-        for it in items:
-            pc.update_file(it["rel"], db={"face_done": 1, "body_done": 1}, dont_write=True)
-        return len(items)
     keys = lease_keys()
     ctx = contextlib.nullcontext()
     try:
@@ -793,7 +802,7 @@ def run_batch(rels, face_run=None, person_run=None, faces=True, bodies=None):
         pc._face_err("person pipeline: lease failed (%s); running unleased", e)
         ctx = contextlib.nullcontext()
     try:
-        rep = svc["run"](PID, items, env)
+        rep = svc["run"](PID, items, env) if svc else run_fixed(items, env)
     finally:
         try:
             ctx.__exit__(None, None, None)
@@ -804,6 +813,55 @@ def run_batch(rels, face_run=None, person_run=None, faces=True, bodies=None):
         pc._face_err("person pipeline: %s", "; ".join(f"{s['step']}: {s['error']}"
                                                      for s in rep["steps"] if s.get("error")))
     return len(items) if failed else 0
+
+
+def _step_status(st, env):
+    """! @brief {"ok", "reason"} of a step's own check (the task pipeline engine's rule:
+    a check that takes an argument gets the run's env; one that raises is not ok)."""
+    fn = st.get("status")
+    if not callable(fn):
+        return {"ok": True, "reason": ""}
+    try:
+        try:
+            takes_env = len(inspect.signature(fn).parameters) > 0
+        except (TypeError, ValueError):
+            takes_env = False
+        r = (fn(env) if takes_env else fn()) or {}
+        return {"ok": bool(r.get("ok", True)), "reason": str(r.get("reason") or "")}
+    except Exception as e:
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+
+
+def run_fixed(items, env):
+    """! @brief The scan without the task pipeline module: every step of DEFAULT in order,
+    with its default options. Same rules as the engine: a step that is off is passed over
+    (locked ones always run), one whose check fails is skipped, an item a step stopped
+    (`_stop`) goes on only to the `always` steps.
+    @return {"pipeline", "steps": [{"step", "items", "ms", "error"? | "skipped"?}]}"""
+    env.setdefault("pipeline", PID)
+    by_id = {s["id"]: s for s in STEPS}
+    report = []
+    for row in DEFAULT:
+        st = by_id[row["step"]]
+        if not (st.get("locked") or row["enabled"]):
+            continue
+        batch = items if st.get("always") else [it for it in items if not it.get("_stop")]
+        if not batch:
+            continue
+        rep = {"step": st["id"], "items": len(batch)}
+        stat = _step_status(st, env)
+        if not stat["ok"] and not st.get("locked"):
+            report.append({**rep, "ms": 0.0, "skipped": stat["reason"] or "unavailable"})
+            continue
+        opts = {o["key"]: o.get("default") for o in st.get("options") or []}
+        t0 = time.perf_counter()
+        try:
+            st["run"](batch, opts, env)
+        except Exception as e:
+            rep["error"] = f"{type(e).__name__}: {e}"
+        rep["ms"] = round((time.perf_counter() - t0) * 1000, 1)
+        report.append(rep)
+    return {"pipeline": PID, "steps": report}
 
 
 # -- the background sweep (Models tab > People pipeline) ---------------------------
@@ -864,8 +922,9 @@ def register_sweep(host, batch):
     host.provide_model(
         CAP, "task", label="Person pipeline", family="Task pipeline", speed="balanced",
         supports_conf=False,
-        note="Runs the Person pipeline graph (Settings > Pipeline). Its detectors and "
-             "embedders are the providers picked there (or here in the Models tab).",
+        note="Runs the Person pipeline graph (Settings > Pipeline; without the Task pipeline "
+             "module, its steps in the default order). Its detectors and embedders are the "
+             "providers picked there (or here in the Models tab).",
         loader=lambda: (lambda *a, **k: None), transform=None,
         available=lambda: True, reason="", cost_mb=0)
     host.add_background_sweep(CAP, sweep_pending, sweep_run, batch=batch, progress=sweep_progress)

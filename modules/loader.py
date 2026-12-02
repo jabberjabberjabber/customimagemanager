@@ -3,7 +3,7 @@
 
 A module is a folder under modules/ whose module.py (or __init__.py) defines
 
-    MANIFEST = {"id", "name", "version", "description", "core", "requires",
+    MANIFEST = {"id", "name", "version", "description", "core", "requires", "after",
                 "pip", "pip_optional", "assets", "default_enabled"}
     def register(host): ...
 
@@ -499,6 +499,7 @@ class ModuleRegistry:
             manifest.setdefault("description", "")
             manifest.setdefault("core", False)
             manifest.setdefault("requires", [])
+            manifest.setdefault("after", [])
             manifest["pip"] = list(manifest.get("pip") or [])
             manifest["pip_optional"] = list(manifest.get("pip_optional") or [])
             manifest.setdefault("assets", [])
@@ -616,6 +617,8 @@ class ModuleRegistry:
     def _ordered_enabled_plugins(self):
         """! @brief Enabled plugins sorted by `requires`. A plugin whose dependency is
         missing or disabled, or that sits in a cycle, is skipped with an error.
+        `after` only orders: those modules load first when they are enabled, and their
+        absence (or failure) skips nothing.
         """
         enabled = {pid: lm for pid, lm in self._plugins.items()
                    if self.is_enabled(pid) and not lm.broken}
@@ -639,6 +642,9 @@ class ModuleRegistry:
                     enabled[pid].error = f"dependency '{dep}' failed to load"
                     visiting.discard(pid)
                     return False
+            for dep in enabled[pid].manifest.get("after", []):
+                if dep in enabled and dep not in visiting:
+                    visit(dep)
             visiting.discard(pid)
             done.add(pid)
             ordered.append(enabled[pid])

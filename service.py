@@ -60,6 +60,9 @@ PIDFILE = os.path.join("logs", "server.pid")
 LOGFILE = os.path.join("logs", "server_console.log")
 CRON_TAG = "# customimagemanager"
 IS_WIN = os.name == "nt"
+## @brief The server's "start me again" exit status (manager.py RESTART_EXIT; run.sh, run.bat,
+# entrypoint.sh and desktop/server.py use the same number).
+RESTART_EXIT = 75
 ## @brief Windows: start a child without a console window.
 NO_WINDOW = 0x08000000
 
@@ -140,6 +143,7 @@ def run_env(root=ROOT):
     env.setdefault("PYTHON_JIT", "1")
     if not IS_WIN:
         env.setdefault("MALLOC_ARENA_MAX", "4")
+    env["CIM_RESTARTABLE"] = "1"        # cmd_run starts it again when it exits RESTART_EXIT
     return env
 
 
@@ -158,18 +162,13 @@ def cmd_run(args, root=ROOT):
         kw["creationflags"] = NO_WINDOW
     auto = not (args.no_auto_install or os.environ.get("CIM_NO_AUTO_INSTALL"))
     steps = run_steps(python, port=port, host=args.host, auto_install=auto)
-    for argv, _wait in steps[:-1]:
-        try:
-            subprocess.call(argv, **kw)
-        except OSError as e:
-            print(f"warn: {argv[1]}: {e}", file=out or sys.stderr)
-    proc = subprocess.Popen(steps[-1][0], **kw)
-    with open(os.path.join(root, PIDFILE), "w") as fh:
-        fh.write(str(proc.pid))
+    run = {"proc": None, "stopping": False}
 
     def _stop(*_a):
+        run["stopping"] = True
         try:
-            proc.terminate()
+            if run["proc"] is not None:
+                run["proc"].terminate()
         except OSError:
             pass
     for s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGBREAK", None)):
@@ -179,16 +178,31 @@ def cmd_run(args, root=ROOT):
             except (ValueError, OSError):
                 pass
     try:
-        rc = proc.wait()
-    except KeyboardInterrupt:
-        _stop()
-        rc = proc.wait()
+        while True:
+            # the steps run again on a restart: a module enabled since gets its packages
+            for argv, _wait in steps[:-1]:
+                try:
+                    subprocess.call(argv, **kw)
+                except OSError as e:
+                    print(f"warn: {argv[1]}: {e}", file=out or sys.stderr)
+            if run["stopping"]:
+                return 0
+            proc = run["proc"] = subprocess.Popen(steps[-1][0], **kw)
+            with open(os.path.join(root, PIDFILE), "w") as fh:
+                fh.write(str(proc.pid))
+            try:
+                rc = proc.wait()
+            except KeyboardInterrupt:
+                _stop()
+                rc = proc.wait()
+            if rc != RESTART_EXIT or run["stopping"]:
+                return rc
+            print("==> restarting", file=out or sys.stderr, flush=True)
     finally:
         try:
             os.remove(os.path.join(root, PIDFILE))
         except OSError:
             pass
-    return rc
 
 
 def cmd_launch(args, root=ROOT, wait=600):
