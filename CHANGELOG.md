@@ -20,6 +20,12 @@ Major changes and new features. Small fixes are left out; `git log` has everythi
   their own Python and tools. They update themselves from the latest release.
 - **Desktop app** (DearPyGui): the web page's layout in a native window, against a local
   or remote server. - Its really not ready yet. Use web for now.
+- **Restart from Settings.** Settings > General > Restart server (admins) stops the server
+  and its launcher starts it again with its usual steps, so a module enabled since gets its
+  packages: run.sh, run.bat, Docker, `service.py` (systemd, the Windows service, the
+  scheduled tasks) and the desktop app. The page reloads once the server is back. A server
+  started as a bare `python manager.py` has no launcher to start it again, so the button
+  says so instead.
 
 ### Libraries
 
