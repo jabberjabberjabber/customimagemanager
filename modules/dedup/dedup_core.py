@@ -17,6 +17,11 @@ import json
 import os
 import time
 
+from . import media_sig
+
+## @brief Pairs rated at least this are confirmed bytewise (decoded pixels compared).
+CONFIRM_THRESHOLD = 0.99
+
 
 # Bound by module.register(host); every helper reaches core through it.
 HOST = None
@@ -400,7 +405,6 @@ def record_seq_sample(rel_a, rel_b, label):
     HEARDU module's sample table (whichever handles the pair's kind)."""
     host = HOST
     try:
-        from . import media_sig
         pa = host.safe_path(host.media_dir, rel_a)
         pb = host.safe_path(host.media_dir, rel_b)
         if not pa or not pb:

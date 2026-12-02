@@ -21,20 +21,32 @@ import shutil
 import threading
 import uuid
 import zipfile
+import time
+import json as _json
+import time as _time
+from flask import jsonify, request
 
-import media_types as mt
+## @brief The app's media-type registry (host.media), bound by the first importer's register.
+_MT = None
 
-_MEDIA_EXTS = mt.JXL_INPUT_EXTS | mt.RAW_INPUT_EXTS | mt.HEIF_INPUT_EXTS | mt.VIDEO_EXTS
+
+def _bind(media):
+    global _MT
+    _MT = media
 _BAD = re.compile(r"[\\/:*?\"<>|\x00-\x1f]+")
 
 
 def is_media(name):
     """! @brief Photos and videos the upload pipeline accepts (not sidecars, CSVs, HTML)."""
-    return os.path.splitext(name)[1].lower() in _MEDIA_EXTS
+    mt = _MT
+    if mt is None:
+        return False
+    return os.path.splitext(name)[1].lower() in (mt.JXL_INPUT_EXTS | mt.RAW_INPUT_EXTS | mt.HEIF_INPUT_EXTS |
+                                                 mt.VIDEO_EXTS)
 
 
 def is_video(name):
-    return os.path.splitext(name)[1].lower() in mt.VIDEO_EXTS
+    return _MT is not None and os.path.splitext(name)[1].lower() in _MT.VIDEO_EXTS
 
 
 def safe_name(name, fallback="imported"):
@@ -189,7 +201,6 @@ def export_sets(folder, settle_s=600):
     'takeout-<stamp>-001.zip...' form one set; any other zip or sub-folder is its
     own set. Anything modified in the last `settle_s` seconds (still being
     copied or synced in) is left for a later run. -> [(set_id, [paths], signature)]"""
-    import time
     now = time.time()
     groups = {}
     for n in sorted(os.listdir(folder)):
@@ -279,9 +290,6 @@ class Importer:
 
     def __init__(self, host, fetcher_id, *, validate, actions=None, default_folder="", file_source=False,
                  state_extra=None):
-        import json as _json
-        import time as _time
-        from flask import jsonify, request
         self.host, self.fid, self.validate = host, fetcher_id, validate
         self.actions, self.default_folder = actions or {}, default_folder
         self.file_source, self.state_extra = file_source, state_extra
@@ -467,6 +475,7 @@ _shared_done = set()
 
 def _register_shared(host):
     """! @brief Registered once however many importers are enabled."""
+    _bind(host.media)
     if id(host) in _shared_done:
         return
     _shared_done.add(id(host))

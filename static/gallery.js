@@ -510,17 +510,18 @@ function renderGallery(files){
       div.className='gallery-item';
       div.dataset.kind='book';
       div.dataset.filename=item.rel_path;
-      if(item.has_cover) div.dataset.src=`/api/books/cover/${encodeURI(item.rel_path)}`;
-      div.addEventListener('click',()=>openBook(item.rel_path));
+      // the cover and the reader come from the module that listed the book
+      if(item.cover_url) div.dataset.src=item.cover_url;
+      div.addEventListener('click',()=>{ if(typeof window.openBook==='function') window.openBook(item.rel_path); });
       div.style.aspectRatio='2/3';
       const icon=item.book_kind==='comic'?'📚':'📖';
       div.innerHTML=`<div class="skeleton"></div>
-        ${item.has_cover?'<img alt="">':`<div class="absolute inset-0 flex items-center justify-center text-4xl">${icon}</div>`}
+        ${item.cover_url?'<img alt="">':`<div class="absolute inset-0 flex items-center justify-center text-4xl">${icon}</div>`}
         <span class="comic-badge">${icon} ${(item.fmt||'').toUpperCase()}</span>
         ${item.tags.length?`<span class="tag-badge">${item.tags.length}</span>`:''}
         <span class="label">${_esc(item.title)}</span>`;
       grid.appendChild(div);
-      if(item.has_cover) io.observe(div);
+      if(item.cover_url) io.observe(div);
       return;
     }
     const f=item.filename;

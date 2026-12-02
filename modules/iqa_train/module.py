@@ -13,7 +13,12 @@ import shutil
 
 from flask import request, jsonify
 
+from optional_deps import optional_import
+
 from . import build as bd
+
+# the personal_iqa module's size table (it is in "requires"; its net needs torch)
+_net, _ = optional_import("modules.personal_iqa.net", quiet=True)
 
 MANIFEST = {
     "id":          "iqa_train",
@@ -46,9 +51,8 @@ def register(host):
 
     def _sizes(text=None):
         s = svc()
-        if text is not None and s:
-            from modules.personal_iqa import net
-            return net.parse_sizes(text)
+        if text is not None and s and _net is not None:
+            return _net.parse_sizes(text)
         return s["sizes"]() if s else {}
 
     def _installed():
@@ -75,10 +79,9 @@ def register(host):
             n_scored = int(host.db().execute("SELECT COUNT(*) FROM files WHERE tags LIKE '%score_up%'").fetchone()[0])
         except Exception:
             n = n_scored = 0
-        from modules.personal_iqa import net as _net
         return jsonify({"success": True, **{k: v for k, v in bd.progress.items()},
                         "available": bool(s), "sizes": sizes,
-                        "sizes_text": host.config.get("personal_iqa_sizes") or (_net.sizes_text() if s else ""),
+                        "sizes_text": host.config.get("personal_iqa_sizes") or (_net.sizes_text() if s and _net is not None else ""),
                         "datasets": [{"folder": f, "labels": l, "ok": bool(l and os.path.exists(l)) and os.path.isdir(f)}
                                      for f, l in datasets],
                         "datasets_text": host.config.get("iqa_train_datasets", ""),

@@ -837,7 +837,7 @@ function musicToggleVideos() {
 }
 function _videosButton() {
   const b = _mq('mp_videos_btn'); if (!b) return;
-  b.classList.toggle('bg-pink-700', musicVideos); b.classList.toggle('bg-gray-700', !musicVideos);
+  b.classList.toggle('bg-indigo-700', musicVideos); b.classList.toggle('bg-gray-700', !musicVideos);
   b.title = musicVideos ? _musT('videos_on') : _musT('videos_off');
 }
 

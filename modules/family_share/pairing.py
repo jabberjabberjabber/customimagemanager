@@ -26,6 +26,7 @@ import hashlib
 import os
 import threading
 import time
+from urllib.parse import quote
 
 SESSION_TTL = 600
 ## @brief The same 64 words, in the same order, as the app's Sas.WORDS.
@@ -61,7 +62,6 @@ def new_session_id():
 
 def link(session, urls):
     """! @brief The QR's text: cimfamily://pair?s=...&u=...&u=... (addresses deduplicated)."""
-    from urllib.parse import quote
     seen, parts = set(), ["s=" + session]
     for u in urls:
         u = str(u or "").strip().rstrip("/")

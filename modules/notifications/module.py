@@ -374,7 +374,7 @@ def register(host):
         return jsonify({"success": True, "items": notes.items(me, unread_only, offset, limit),
                         "unread": count, "latest": latest, "poll_seconds": _poll()})
 
-    @host.route("/api/notifications/unread_count", feature=FEATURE, level="write")
+    @host.route("/api/notifications/unread_count", feature=FEATURE, level="write", poll=True)
     def api_unread():
         """! @brief {unread, latest, poll_seconds} for the bell's poll."""
         count, latest = notes.unread(_user())

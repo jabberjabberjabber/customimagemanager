@@ -5,6 +5,7 @@ import time
 import threading
 import subprocess
 import sys
+import zipfile
 import yaml
 from flask import Flask, request, jsonify, send_file
 
@@ -135,7 +136,6 @@ def start_train():
     
     dataset_path = os.path.join(job_dir, "dataset")
     # Zip-slip guard: refuse archives with entries that would land outside dataset_path.
-    import zipfile
     with zipfile.ZipFile(zip_path) as zf:
         for n in zf.namelist():
             if not os.path.abspath(os.path.join(dataset_path, n)).startswith(dataset_path + os.sep):

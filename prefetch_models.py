@@ -18,9 +18,17 @@ Exit status is the number of models that failed, and the summary at the end
 names each one with its error, so this doubles as "can every model load here".
 """
 import argparse
+import logging
 import os
 import sys
 import time
+
+if __name__ == "__main__":
+    # run as the script: boot the app headless (its registration chatter silenced)
+    # to read every provider; importing this file does nothing of the sort
+    logging.disable(logging.WARNING)
+    import manager
+    from model_registry import REGISTRY
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
@@ -39,12 +47,6 @@ def main():
     ap.add_argument("--list", action="store_true", help="only list what would be fetched")
     ap.add_argument("--remote", action="store_true", help="include endpoint-backed models")
     args = ap.parse_args()
-
-    import logging
-    logging.disable(logging.WARNING)                 # registration chatter
-    import manager                                   # noqa: E402  (boots the app headless)
-    import model_registry
-    from model_registry import REGISTRY
 
     b = manager.module_host.broker
     want = set(args.caps)

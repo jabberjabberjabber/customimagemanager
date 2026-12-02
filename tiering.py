@@ -17,6 +17,11 @@ throttled to `throttle_mbps`. gc_orphans() removes objects nothing points at.
 
 import os, json, time, uuid, shutil, threading, logging
 
+try:
+    import media_types as mt          # what kind each unindexed file is
+except Exception:
+    mt = None
+
 log = logging.getLogger("tiering")
 if not log.handlers:
     log.setLevel(logging.INFO)
@@ -174,11 +179,7 @@ def _unindexed_files(media_dir, cfg, known):
     .opf / .cue / covers and anything not indexed yet. Sidecars (.xmp), app data and
     files written in the last _FRESH_SEC are left where they are.
     @return [(rel, kind)]."""
-    try:
-        import media_types as mt
-        kind_of = mt.kind
-    except Exception:
-        kind_of = lambda p: "image"
+    kind_of = mt.kind if mt is not None else (lambda p: "image")
     tier_roots = {os.path.abspath(_object_root(t["path"])) for t in cfg["tiers"]}
     now = time.time()
     out = []

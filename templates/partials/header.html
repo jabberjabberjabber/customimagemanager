@@ -4,13 +4,9 @@
         <h1 id="brand_name_h1" class="text-xl font-bold text-blue-400">{{ t('common.app_name') }}</h1>
       </div>
       <div class="flex gap-2 items-center flex-wrap">
-        <button id="btn_dedup" onclick="runDedup(false)" data-feature="dedup"
-          class="text-xs bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1.5 rounded">{{ t('header.dupes') }}</button>
-        <span id="dedup_cache_badge" class="hidden text-[10px] text-gray-500 italic" data-feature="dedup"></span>
-        {# hidden until the fetch module's fetch.js loads (the module may be off) #}
-        <button id="btn_gdl" onclick="gdlOpen()" data-feature="fetch"
-          title="{{ t('header.fetch_title') }}"
-          class="hidden text-xs bg-green-700 hover:bg-green-600 font-bold px-2 py-1.5 rounded">⬇ {{ t('header.fetch') }}</button>
+        {# modules add their header buttons here (dedup: Dupes, fetch: Fetch) with
+           registerControlButton('header_tools', ...): none of them is the core's #}
+        <span data-ext-area="header_tools" class="contents"></span>
         <button id="btn_settings"
           onclick="openSettings('general')"
           title="{{ t('header.settings_title') }}"

@@ -352,8 +352,6 @@
   },
   "editor": {
     "editor": "Editor",
-    "similar_title": "Find similar images (needs embeddings)",
-    "similar": "Similar",
     "move": "Move",
     "confirm_boxes_title": "Confirm all boxes",
     "confirm_all": "Confirm all",
@@ -413,8 +411,6 @@
     "add_to_album": "Add to album",
     "run_ai_box_detection_on": "Run AI box detection on every selected image",
     "ai_box": "AI Box",
-    "embed_title": "Make embeddings for the selected files",
-    "embed_selected": "Embed selected",
     "deselect": "Deselect",
     "drag_drop_images": "Drag & Drop Files",
     "stored_per_settings_media": "Stored per Settings → Media",
@@ -509,9 +505,6 @@
     "thumb_failed": "Couldn't load file"
   },
   "header": {
-    "dupes": "Dupes",
-    "fetch_title": "Download from a URL",
-    "fetch": "Fetch",
     "settings_title": "Settings"
   },
   "tabs": {
@@ -556,8 +549,6 @@
     },
     "load_failed": "Failed to load the review queue.",
     "nothing": "Nothing to review.",
-    "one_sided": "one-sided {line} link (fix it in People)",
-    "one_sided_title": "Relationships linked on one side only | {n}",
     "click_to_open": "click to open in the editor",
     "review_all": "Review all",
     "queue_empty": "Nothing to review in this queue.",

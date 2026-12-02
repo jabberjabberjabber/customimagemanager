@@ -112,7 +112,7 @@ def test_index_file_and_query(app):
         assert app._index_file(rel, force=True)
         row = app._get_file_row(rel)
         assert row and row["width"] == 32 and row["height"] == 24
-        assert app._index_file(rel) is False                        # unchanged mtime → skip
+        assert app._index_file(rel) is False
         app.write_metadata(p, ["zebra"], "striped", [_box()])
         entries, total = app._query_files("zebra", 0, 50)
         assert total == 1 and entries[0]["filename"] == rel

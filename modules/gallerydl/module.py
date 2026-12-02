@@ -49,6 +49,16 @@ def register(host):
     # Discovery only ever ADDS fields (a video post exposes keys an image post
     # doesn't); the user hides what they don't want to see.
     host.add_config_key("gdl_fields", default={})
+    # {site: {field: target}}, {site: [gallery-dl option lines]}, {site: auth blob}; "" = every site
+    for _k in ("gdl_sites", "gdl_opts", "gdl_auth"):
+        host.add_config_key(_k, default={}, tab="gdl_sites")
+
+    def _put(key, change):
+        """! @brief Change one of the dict settings through set_config: `change(copy)`
+        edits a copy, which replaces the setting (saved by the caller's save_config)."""
+        cur = json.loads(json.dumps(cfg.get(key) or {}))
+        change(cur)
+        host.set_config(key, cur, save=False)
     host.add_asset("gdl_sites.js")
     host.add_settings_tab("gdl_sites", "Fetch sites", icon="\u2b07")
     _COOKIE_DIR = os.path.join(os.path.dirname(host.media_dir), "gdl_cookies")
@@ -124,8 +134,9 @@ def register(host):
                 "has_cookies": bool(a.get("cookies_text"))}
 
     def _fields_rec(site):
-        return cfg.setdefault("gdl_fields", {}).setdefault(
-            site, {"fields": [], "hidden": []})
+        """! @brief A copy of the site's {fields, hidden} (change it with _put)."""
+        rec = (cfg.get("gdl_fields") or {}).get(site) or {}
+        return {"fields": list(rec.get("fields") or []), "hidden": list(rec.get("hidden") or [])}
 
     def _learn_fields(site, fields):
         """! @brief Union newly discovered fields into the site's known list (never
@@ -136,7 +147,8 @@ def register(host):
         new = [f for f in fields if f not in rec["fields"]]
         if new or site not in cfg.get("gdl_sites", {}):
             rec["fields"] = sorted(rec["fields"] + new)
-            cfg.setdefault("gdl_sites", {}).setdefault(site, {})
+            _put("gdl_fields", lambda d: d.update({site: rec}))
+            _put("gdl_sites", lambda d: d.setdefault(site, {}))
             host.save_config()
 
     def _site_public(site):
@@ -280,17 +292,21 @@ def register(host):
             # MERGE: only fields the client mentions change ("ignore" drops
             # one). Fields it didn't render (hidden, or not shown by this
             # post) keep their saved target instead of being wiped.
-            cur = cfg.setdefault("gdl_sites", {}).setdefault(site, {})
-            for f, t in (d["mapping"] or {}).items():
-                if not t or t == "ignore":
-                    cur.pop(f, None)
-                else:
-                    cur[f] = t
+            def _merge(sites):
+                cur = sites.setdefault(site, {})
+                for f, t in (d["mapping"] or {}).items():
+                    if not t or t == "ignore":
+                        cur.pop(f, None)
+                    else:
+                        cur[f] = t
+            _put("gdl_sites", _merge)
         if "hidden" in d and site:
-            _fields_rec(site)["hidden"] = [str(f) for f in (d["hidden"] or [])]
+            rec = _fields_rec(site)
+            rec["hidden"] = [str(f) for f in (d["hidden"] or [])]
+            _put("gdl_fields", lambda fields: fields.update({site: rec}))
         if d.get("forget") and site:
             for k in ("gdl_fields", "gdl_sites", "gdl_opts", "gdl_auth"):
-                cfg.get(k, {}).pop(site, None)
+                _put(k, lambda m: m.pop(site, None))
             host.save_config()
             return jsonify({"success": True})
         if "opts" in d:
@@ -298,12 +314,12 @@ def register(host):
                 host.set_config("gdl_opts", d["opts"], save=False)
             elif site:                                   # textarea: one option per line
                 lines = d["opts"] if isinstance(d["opts"], list) else str(d["opts"] or "").splitlines()
-                cfg.setdefault("gdl_opts", {})[site] = [l.strip() for l in lines if l.strip()]
+                _put("gdl_opts", lambda m: m.update({site: [l.strip() for l in lines if l.strip()]}))
         if "auth" in d:
             auth = d["auth"] or {}
             per_site = {site: auth} if site and "method" in auth else auth   # flat blob vs {site: blob}
             # merge, preserving secrets when the client sends redacted blobs
-            existing = cfg.get("gdl_auth", {})
+            existing = json.loads(json.dumps(cfg.get("gdl_auth") or {}))
             for s_, blob in per_site.items():
                 if not isinstance(blob, dict):
                     continue

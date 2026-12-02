@@ -92,9 +92,10 @@ def lrc_path(abs_path):
 
 def embedded_lyrics(abs_path):
     """! @brief Lyrics stored in the file's tags (ID3 USLT/SYLT, Vorbis LYRICS, MP4 ©lyr), or ""."""
+    if ml.MutagenFile is None:
+        return ""
     try:
-        from mutagen import File as MutagenFile
-        f = MutagenFile(abs_path)
+        f = ml.MutagenFile(abs_path)
     except Exception:
         return ""
     tags = getattr(f, "tags", None)

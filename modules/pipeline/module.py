@@ -15,6 +15,7 @@ Smart Tag + summary).
 """
 import json
 
+import os
 from flask import jsonify, request
 
 from . import agent
@@ -22,6 +23,7 @@ from . import graph_engine
 from . import pipeline_core as pc
 from . import pipelines as pls
 from .engine import DEFAULT_PIPELINE
+import model_registry
 
 MANIFEST = {
     "id":          "pipeline",
@@ -41,8 +43,6 @@ def _register_panel_models(host):
     weights trained on panels (box or OBB), or the built-in contour method. Used by the
     smart-tag pipeline's "panels" node and the comic reader's panel-by-panel view.
     panel_model (the weights path) is the YOLO provider's own setting."""
-    import os
-    import model_registry
 
     host.declare_capability(
         "detect.panels", label="Comic panels",

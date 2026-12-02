@@ -84,6 +84,7 @@ def test_xml_escapes_odd_paths():
 
 
 # -- Linux ------------------------------------------------------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="systemd / crontab plans: built on Linux only")
 def test_linux_logon_is_a_user_unit_or_autostart(tmp_path):
     steps, st = service.install_plan("logon", "/opt/cim", platform="linux", systemd_user=True,
                                      home=str(tmp_path))
@@ -99,6 +100,7 @@ def test_linux_logon_is_a_user_unit_or_autostart(tmp_path):
         ("delete", str(tmp_path / ".config/autostart/customimagemanager.desktop"))]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="systemd / crontab plans: built on Linux only")
 def test_linux_service_system_or_user_with_linger(tmp_path):
     steps, st = service.install_plan("service", str(tmp_path), platform="linux", is_root=True)
     unit = _writes(steps)["/etc/systemd/system/" + service.UNIT]
@@ -113,6 +115,7 @@ def test_linux_service_system_or_user_with_linger(tmp_path):
         service.install_plan("service", "/opt/cim", platform="linux", is_root=False, systemd_user=False)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="systemd / crontab plans: built on Linux only")
 def test_linux_startup_is_a_reboot_cron_line():
     steps, st = service.install_plan("startup", "/opt/my cim", platform="linux")
     (kind, line), = steps

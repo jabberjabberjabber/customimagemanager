@@ -69,10 +69,12 @@ import os
 import re
 import time
 
+import sys
 from flask import g, has_request_context, jsonify, request, Response
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import acl
+from . import acl_api
 
 MANIFEST = {
     "id":          "ownership",
@@ -910,8 +912,6 @@ def register(host):
                                        "files_clause": policy.files_clause,
                                        "public_ok": policy.public_ok})
     # owners, ACLs, the audit log and the Owner tab (acl_api.py)
-    import sys
-    from . import acl_api
     acl_api.register_acl(host, policy, sys.modules[__name__])
     host.provide_service("acl", {
         "access": lambda rel, want, is_dir=None: policy.check(rel, want, is_dir=is_dir),

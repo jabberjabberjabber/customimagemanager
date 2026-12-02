@@ -39,6 +39,17 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import webbrowser
+from shutil import which
+
+try:
+    import ctypes                     # Windows: a message box when there is no console
+except ImportError:
+    ctypes = None
+try:
+    import pwd                        # Unix: who owns the install folder
+except ImportError:
+    pwd = None
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NAME = "CustomImageManager"
@@ -202,7 +213,6 @@ def cmd_launch(args, root=ROOT, wait=600):
                 return 1
             time.sleep(1)
     if not args.no_browser:
-        import webbrowser
         webbrowser.open(url(port))
     return 0
 
@@ -211,7 +221,6 @@ def _notify(msg):
     print(msg, file=sys.stderr)
     if IS_WIN and (sys.stderr is None or not sys.stderr.isatty()):      # pythonw: no console to read
         try:
-            import ctypes
             ctypes.windll.user32.MessageBoxW(None, msg, TITLE, 0x10)
         except Exception:
             pass
@@ -382,7 +391,6 @@ def autostart_desktop(root):
 
 
 def _have(cmd):
-    from shutil import which
     return which(cmd) is not None
 
 
@@ -397,10 +405,11 @@ def _systemd_user_ok():
 
 
 def _owner(path):
+    if pwd is None:
+        return None
     try:
-        import pwd
         return pwd.getpwuid(os.stat(path).st_uid).pw_name
-    except (ImportError, KeyError, OSError):
+    except (KeyError, OSError):
         return None
 
 

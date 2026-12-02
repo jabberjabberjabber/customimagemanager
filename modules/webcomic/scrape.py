@@ -28,6 +28,10 @@ import re
 import time
 from urllib.parse import urljoin, urlparse, parse_qs
 
+import requests
+
+from .navigate import _tokens
+
 try:
     from bs4 import BeautifulSoup
 except ImportError:          # module_deps reports it; the module stays loadable
@@ -105,7 +109,6 @@ class Fetcher:
     requests and a couple of retries. One per run."""
 
     def __init__(self, profile, delay=1.0, timeout=30, session=None):
-        import requests
         self.s = session or requests.Session()
         self.s.headers.update({"User-Agent": UA, "Accept-Language": "en-US,en;q=0.8"})
         for k, v in (profile.get("cookies") or {}).items():
@@ -311,7 +314,6 @@ def group_of(profile, url, index, page=None, learned=None, prev=None):
             return (f"ch{n:05d}", f"{label} {n:03d}") if (n or k.isdigit()) else (safe_key(k), k)
     pat = (learned or {}).get("pattern")
     if pat and pat.get("chapter"):
-        from .navigate import _tokens
         t = _tokens(url)
         j = pat["chapter"][-1]
         if j < len(t) and t[j].isdigit():

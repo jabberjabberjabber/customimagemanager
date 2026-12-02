@@ -1133,6 +1133,8 @@ def query_books(text: str, folder: str, structured: list | None = None) -> list:
             "fmt": r["fmt"],
             "page_count": r["page_count"] or 0,
             "has_cover": bool(r["cover"]),
+            # the gallery's tile image (the grid knows nothing of this module's routes)
+            "cover_url": ("/api/books/cover/" + quote(r["rel_path"])) if r["cover"] else "",
             "tags": tags,
             "sort": _gallery_sort(r["rel_path"], mtime=r["mtime"], date=r["published"] or None,
                                   tags=len(tags)),

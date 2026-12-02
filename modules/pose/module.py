@@ -102,6 +102,8 @@ def register(host):
                 out.append(t)
         return out
     host.provide_service("pose.tokens", _tokens)
+    # a COCO-17 / 133 skeleton's learner tokens, for providers that convert to COCO first
+    host.provide_service("pose.coco_tokens", _pose_core.tokens)
 
     # T-pose aggregation for core's person estimator (fn(skeletons) -> dict|None).
     host.provide_service("pose.tpose", lambda skeletons: _pose_core.aggregate_tpose(

@@ -25,7 +25,7 @@ def test_save_load_cleans(tmp_path):
     assert vt.load(v) == out
     assert vt.labels(vt.load(v)) == ["jill"]
     vt.save(v, {"tracks": []})
-    assert not os.path.exists(vt.sidecar_path(v))                # emptied → sidecar removed
+    assert not os.path.exists(vt.sidecar_path(v))                # emptied -> sidecar removed
     assert vt.load(v) == {"version": 1, "tracks": []}
 
 
@@ -40,7 +40,7 @@ def test_box_at_interpolation_and_gaps(tmp_path):
     assert vt.box_at(tr, -1) is None and vt.box_at(tr, 7) is None
     assert vt.box_at(tr, 0)["cx"] == .2
     b = vt.box_at(tr, 1)
-    assert abs(b["cx"] - .4) < 1e-9                              # halfway 0→2
+    assert abs(b["cx"] - .4) < 1e-9                              # halfway 0->2
     assert vt.box_at(tr, 5) is None                              # inside the 'outside' gap
     assert vt.box_at(tr, 6)["cx"] == .9
     assert len(vt.boxes_at({"tracks": [tr]}, 1)) == 1

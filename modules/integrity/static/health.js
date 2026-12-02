@@ -230,9 +230,9 @@
       `<span class="text-[10px]" style="color:${LEVEL_CLS[l]}">${esc(levelName(l))} ${counts[l]}</span>`).join(" ");
     const more = d.total > d.items.length
       ? `<button type="button" data-cf-act="more" class="text-[11px] text-gray-400 hover:text-gray-200 mt-1">${esc(T("damage.show_more", { n: d.total - d.items.length }))}</button>` : "";
-    setHTML(box, `<div class="bg-gray-800 rounded border border-rose-800 p-2">
+    setHTML(box, `<div class="bg-gray-800 rounded border border-red-800 p-2">
       <div class="flex flex-wrap items-center gap-2 mb-1">
-        <span class="font-bold text-sm text-rose-300">${esc(T("damage.title"))}</span>
+        <span class="font-bold text-sm text-red-300">${esc(T("damage.title"))}</span>
         <span class="text-[10px] text-gray-500">${all}</span>
         ${chips}
         <span class="ml-auto flex items-center gap-2 text-[11px]">

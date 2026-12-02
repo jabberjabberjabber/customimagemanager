@@ -41,6 +41,10 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
+import zipfile
+import zlib
+import tempfile
+import shutil
 
 # same as auth.COOKIE_NAME on the server
 COOKIE_NAME = "cim_session"
@@ -1392,14 +1396,12 @@ class TakeoutEntry(object):
         if self.member is None:
             with open(self.path, "rb") as fh:
                 return fh.read()
-        import zipfile
         with zipfile.ZipFile(self.path) as z:
             return z.read(self.member)
 
     def key(self):
         """! @brief (size, CRC32): equal for an album's copy of a photo."""
         if self._crc is None:
-            import zlib
             crc = 0
             with open(self.path, "rb") as fh:
                 for block in iter(lambda: fh.read(1 << 20), b""):
@@ -1411,7 +1413,6 @@ class TakeoutEntry(object):
         """! @brief A path to upload from: the file itself, or the member unpacked."""
         if self.member is None:
             return self.path
-        import zipfile
         out = os.path.join(tmpdir, self.name)
         with zipfile.ZipFile(self.path) as z, z.open(self.member) as src, open(out, "wb") as dst:
             for block in iter(lambda: src.read(1 << 20), b""):
@@ -1422,7 +1423,6 @@ class TakeoutEntry(object):
 def takeout_entries(source_dir):
     """! @brief Every file of the export: loose files by their path under source_dir,
     zip members by their path inside the zip (so all the zips merge into one tree)."""
-    import zipfile
     out = []
     for path in _walk(source_dir):
         if path.lower().endswith(".zip"):
@@ -1715,7 +1715,6 @@ def upload_planned(entry, plan, classes_map, endpoint, max_attempts, initial_bac
                    mode, chunked, validate, resume):
     """! @brief upload_file for a Takeout item: a zip member is unpacked to a
     temporary file first and removed after."""
-    import tempfile
     tmp = tempfile.mkdtemp(prefix="cim-takeout-") if entry.member is not None else None
     try:
         path = entry.materialize(tmp)
@@ -1725,7 +1724,6 @@ def upload_planned(entry, plan, classes_map, endpoint, max_attempts, initial_bac
         return r
     finally:
         if tmp:
-            import shutil
             shutil.rmtree(tmp, ignore_errors=True)
 
 

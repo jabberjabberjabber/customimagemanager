@@ -484,7 +484,7 @@ def _apply_pipeline_result(fp, analysis):
     for t in analysis.get("tags", []):
         nm = tag_name(t)
         if nm and nm.lower() not in seen:
-            tags.append(make_tag(nm, confirmed=False))   # AI suggestion → unconfirmed
+            tags.append(make_tag(nm, confirmed=False))   # AI suggestion -> unconfirmed
             seen.add(nm.lower())
     regions = list(meta["regions"])
     taken = set()

@@ -18,13 +18,10 @@ async function clearCurrentFlag(){
 async function refreshReviewCount(){
   try{
     const d=await fetch('/api/review_list?offset=0&limit=1').then(r=>r.json());
-    let rel=0;
-    try{ const r=await fetch('/api/persons/review').then(r=>r.json());
-         if(r.success) rel=(r.problems||[]).length; }catch(e){}
     const counts=await Promise.all((window._reviewCounters||[]).map(fn=>
       Promise.race([Promise.resolve().then(fn).catch(()=>0), new Promise(r=>setTimeout(()=>r(0),5000))])));
     const extra=counts.reduce((a,n)=>a+(Number(n)||0),0);
-    const grand=(d.total||0)+rel+extra;
+    const grand=(d.total||0)+extra;
     const b=document.getElementById('review_badge');
     if(b){
       if(grand>0){ b.innerText=_fmtCount(grand); b.title=grand+' pending'; b.classList.remove('hidden'); }
@@ -89,7 +86,7 @@ async function loadReviewPane(){
   if(!list) return;
   list.innerHTML=`<div class="text-xs text-gray-500 p-2">${_t('common.loading')}</div>`;
   _reviewStatus('');
-  let counts={delete:0,box:0,tag:0}, total=0, rel=[];
+  let counts={delete:0,box:0,tag:0}, total=0;
   try{
     const head=await fetch('/api/review_list?offset=0&limit=1').then(r=>r.json());
     counts=head.counts||counts; total=head.total||0;
@@ -97,43 +94,25 @@ async function loadReviewPane(){
     list.innerHTML=`<div class="text-xs text-red-400 p-2">${_t('review.load_failed')}</div>`;
     return;
   }
-  try{
-    const r=await fetch('/api/persons/review').then(r=>r.json());
-    if(r.success) rel=r.problems||[];
-  }catch(e){}
   refreshReviewCount();
   list.innerHTML='';
   const mods=document.createElement('div');
   list.appendChild(mods);
   const modPending=await _renderModuleSections(mods);
-  if(!total && !rel.length){
+  if(!total){
     if(!modPending)
       list.innerHTML=`<div class="text-xs text-gray-500 p-3">${_t('review.nothing')}</div>`;
     _reviewStatus(`${modPending} pending`);
     return;
   }
-  _reviewStatus(`${total+rel.length+modPending} item(s) pending`);
+  _reviewStatus(`${total+modPending} item(s) pending`);
   // Fetch each non-empty group's first page in parallel.
   const wanted=REVIEW_GROUPS.filter(g=>(counts[g.key]||0)>0);
   const pages=await Promise.all(wanted.map(g=>
     fetch(`/api/review_list?queue=${g.key}&offset=0&limit=${REVIEW_PANE_PER_GROUP}`)
       .then(r=>r.json()).catch(()=>({items:[],total:0}))));
-  list.insertAdjacentHTML('beforeend', _renderRelationshipReview(rel) + (wanted.map((g,i)=>
+  list.insertAdjacentHTML('beforeend', (wanted.map((g,i)=>
     _renderReviewGroup(g, pages[i].items||[], counts[g.key]||0)).join('') || ''));
-}
-
-/** @brief One-sided relationship edges (A links B, B has no back-link). Surfaced for the
- *  user to reconcile; never auto-repaired, since a corrupt half is ambiguous.
- */
-function _renderRelationshipReview(problems){
-  if(!problems.length) return '';
-  const rows=problems.map(pr=>
-    `<div class="text-[11px] text-amber-200 py-0.5">
-       <b>${(pr.other_name||pr.other).replace(/</g,'&lt;')}</b> -
-       ${_t('review.one_sided', {line: `<b>${pr.line}</b>`})}</div>`).join('');
-  return `<div class="mb-3 p-2 bg-amber-900/30 border border-amber-700 rounded">
-      <div class="text-xs text-amber-300 font-bold mb-1">
-        ${_t('review.one_sided_title', {n: problems.length})}</div>${rows}</div>`;
 }
 
 function _reviewThumb(it, queue){

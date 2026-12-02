@@ -28,6 +28,12 @@ import tempfile
 import urllib.request
 import zipfile
 
+try:
+    import winreg                     # Windows: where the MSI recorded its install
+except ImportError:
+    winreg = None
+import subprocess
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = "yggdrasil75/customimagemanager"
 NAME = "CustomImageManager"
@@ -69,9 +75,8 @@ def installed_by(root=ROOT):
     new installer run, never an unpack over it), else None."""
     if os.path.isfile(os.path.join(root, INSTALLED_MARK)):
         return "run"
-    if os.name == "nt":
+    if winreg is not None:
         try:
-            import winreg
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"Software\CustomImageManager") as k:
                 kind = winreg.QueryValueEx(k, "Installer")[0]
                 where = winreg.QueryValueEx(k, "InstallDir")[0]
@@ -194,7 +199,6 @@ def run_installer(by, path, root=ROOT):
     """! @brief Update an installed copy with the new installer: the MSI (it asks for
     admin rights, keeps the start mode, the folder and your files), or the .run
     installer over the same folder."""
-    import subprocess
     if by == "msi":
         # this updater runs on the install's own python.exe, which the MSI replaces: start
         # it on its own and leave (the .msi stays in the temp folder for it)

@@ -10,6 +10,7 @@ import os
 import re
 import time
 
+import inspect
 from flask import Response, g, has_request_context, jsonify, request
 
 ## @brief The kinds a table can be (see add_table): rebuildable, an index of the
@@ -121,11 +122,13 @@ class Host:
         self._current_module = None
 
     def add_route(self, rule, view_func, *, feature=None, level="read",
-                  action=None, fields=(), admin=False, **options):
+                  action=None, fields=(), admin=False, poll=False, **options):
         """! @brief Register a Flask route, gated by a feature permission.
         @param feature  permission key; None = any signed-in user.
         @param level    "read" to view, "write" to change.
         @param admin    also require an admin (is_admin()); others get 403.
+        @param poll     the page polls it (a progress or unread count): a call is not user
+                        activity, so an open tab doesn't hold off the idle-only work.
         @param opts     passed to add_url_rule; action / fields feed the audit log.
         The endpoint name is namespaced by module, so two modules may both have `list`.
         """
@@ -140,6 +143,8 @@ class Host:
         if feature:
             view_func = self.require_feature(feature, action=action,
                                              fields=fields, level=level)(view_func)
+        if poll and getattr(self.core, "poll_paths", None) is not None:
+            self.core.poll_paths.add(rule)
         endpoint = options.pop("endpoint", None)
         if endpoint is None:
             mod = self._current_module or "mod"
@@ -574,7 +579,6 @@ class Host:
         with a `.failed` list (part of a batch failed) has only those skipped.
         Detect / segment capabilities use the ingest path instead.
         """
-        import inspect
         try:
             params = inspect.signature(pending).parameters
         except (TypeError, ValueError):

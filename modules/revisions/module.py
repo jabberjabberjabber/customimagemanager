@@ -39,7 +39,7 @@ import shutil
 import tempfile
 import time
 
-from flask import g, jsonify, request, send_file
+from flask import jsonify, request, send_file
 
 MANIFEST = {
     "id":          "revisions",

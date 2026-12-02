@@ -139,7 +139,9 @@ album: `(where_sql, params, text, structured)`, so a view lists what the grid wo
 "Library sections"),
 `file_data(rel, key=None)` / `set_file_data(rel, key, value)` (per-file module
 data in the file's XMP, see "Where data lives"), `start_sync(mode)` /
-`sync_status()` (the library sync job), `image_adjust(abs_path)` -> `{orientation,
+`sync_status()` (the library sync job), `module_loaded(id)` (is a plugin registered on
+this server), `capability_denials()` (`{feature: False}` for what this machine can't
+run), `image_adjust(abs_path)` -> `{orientation,
 crop, crop_raw, angle}` (a still's EXIF Orientation and its Camera Raw crs: crop;
 `read_image` already returns the oriented frame - a JXL's sidecar
 tiff:Orientation included - and `crop` is a {left, top, right, bottom} 0..1 box
@@ -165,7 +167,7 @@ touching `media_types.py`.
 
 | helper | effect |
 |---|---|
-| `host.add_route(rule, view, feature=, level=, admin=False, **opts)` | register a Flask route (endpoint auto-namespaced); `admin=True` answers 403 to non-admins |
+| `host.add_route(rule, view, feature=, level=, admin=False, poll=False, **opts)` | register a Flask route (endpoint auto-namespaced); `admin=True` answers 403 to non-admins; `poll=True` for an endpoint the page polls (a progress, an unread count): its calls don't count as user activity, so an open tab doesn't hold off idle-only work |
 | `host.add_asset(filename, kind=None)` | inject a JS/CSS file from your `static/` |
 | `host.add_config_key(key, default=, save=, validate=, on_change=, tab=)` | own a persisted setting |
 | `host.on_setting_change(key, fn)` | side effect when a setting changes |
@@ -323,7 +325,7 @@ module - is used by books for comic archives; the metadata ones - `metadata_writ
 `music.write_meta`, `books.update_meta` - are thin wrappers over `update_file`;
 
 
-Hierarchical tags: the flat `tags` (dc:subject) hold each keyword's leaf; the path lives in `lr:hierarchicalSubject` ("A|B|C", also read from `digiKam:TagsList` and `mwg-kw`). A tag set as `a/b/c` (or `a|b|c`) is split on save into the leaf tag + the path. The `tag_tree(path, rel_path)` table (mirrored) indexes the paths, `tagpath:a/b` searches a node and everything below it.
+Hierarchical tags are import-only: the flat `tags` (dc:subject) hold each keyword's leaf; the path is read from `lr:hierarchicalSubject` ("A|B|C", also `digiKam:TagsList` and `mwg-kw`) when a file comes in. A tag typed in the app is never split, so `AC/DC` stays one tag; inside a stored path a `/` or `\` in a name is escaped with a backslash (`modules/metadata/hierarchy.py`). The `tag_tree(path, rel_path)` table (mirrored) indexes the paths, `tagpath:a/b` searches a node and everything below it.
 
 ### Writing metadata and per-file rows: `update_file`
 
@@ -659,7 +661,10 @@ Assets are served at `/modules/<id>/static/<file>` and injected on page load.
   (small icon buttons inside the search box; the sort picker, the filter
   builder - which writes tokens into the box and parses them back - and
   image search live there),
-  `description_tools`, `comic_tools`, `ai_tooling_links`, `controls_tabs`.
+  `description_tools`, `comic_tools`, `ai_tooling_links`, `controls_tabs`,
+  `editor_actions` (beside the editor's title: embedding's Similar) and
+  `header_tools` (the page header: dedup's Dupes, fetch's Fetch). The core page
+  draws no module's button itself, so a module that is off leaves no dead control.
 - **A module's own hooks**: a module whose pane other modules may extend
   publishes its own registration function and needs no core change. The books
   module does: `registerBookTool(slot, {id, label, url, title, variant, feature,

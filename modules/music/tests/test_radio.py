@@ -106,7 +106,7 @@ def test_radio_next_round_continues_and_repeats_loved(client, library, app):
         db.execute("INSERT OR REPLACE INTO ratings(rel_path,user_stars) VALUES(?,?)", (f"blues/track{i}.mp3", 0))
         db.execute("INSERT OR REPLACE INTO ratings(rel_path,user_stars) VALUES(?,?)", (f"rock/track{i}.mp3", 5))
     db.commit()
-    app.module_host.config["music_radio_min_gap_hours"] = 0.5     # 30 min of 4-min tracks → gap fits
+    app.module_host.config["music_radio_min_gap_hours"] = 0.5     # 30 min of 4-min tracks -> gap fits
     r1 = client.post("/api/music/radio/next", json={"seed": 3}).get_json()
     o1 = [s["rel_path"] for s in r1["songs"]]
     r2 = client.post("/api/music/radio/next", json={"seed": 4}).get_json()

@@ -41,6 +41,7 @@ import os
 import time
 
 from optional_deps import optional_import
+from modules.dedup.seq_align import dtw_score, resample_idx
 cv2, _HAVE_CV2 = optional_import("cv2")
 
 torch, _HAVE_TORCH = optional_import("torch")
@@ -630,7 +631,6 @@ class DupCNN:
                it - a memory bound for long native-resolution animations).
         @return score (float), or (score, matrix [Ta, Tb]) when want_matrix; None untrained.
         """
-        from modules.dedup.seq_align import dtw_score, resample_idx
         if not (self.available and self.trained):
             return None
         fa = [_bgr3(f) for f in frames_a if f is not None]

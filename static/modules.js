@@ -592,7 +592,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     const has = r.total != null && r.done != null;
     const left = has ? Math.max(0, r.total - r.done) : null;
     const pct = has ? (r.total ? Math.min(100, Math.floor((100 * r.done) / r.total)) : 100) : 0;
-    const state = has && !left ? `<span class="text-emerald-400">${_t("models.bg.complete")}</span>`
+    const state = has && !left ? `<span class="text-green-400">${_t("models.bg.complete")}</span>`
       : !r.enabled ? `<span class="text-gray-500">${_t("models.bg.off")}</span>`
       : r.idle ? `<span class="text-gray-500">${_t("models.bg.waiting")}</span>`
       : `<span class="text-sky-400">${_t("models.bg.running")}</span>`;
@@ -603,7 +603,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     return `<div class="flex items-center justify-between gap-2 text-[11px]">
         <span class="text-gray-400">${_t("models.bg.progress")} <span class="text-gray-200">${counts}</span></span>
         <span class="whitespace-nowrap">${state}</span></div>
-      ${has ? `<div class="h-1.5 bg-gray-700 rounded overflow-hidden mt-0.5"><div class="h-full ${left ? "bg-sky-500" : "bg-emerald-500"}" style="width:${pct}%"></div></div>` : ""}
+      ${has ? `<div class="h-1.5 bg-gray-700 rounded overflow-hidden mt-0.5"><div class="h-full ${left ? "bg-sky-500" : "bg-green-500"}" style="width:${pct}%"></div></div>` : ""}
       ${extra.length ? `<div class="text-[10px] text-gray-500 mt-0.5">${extra.join(" | ")}</div>` : ""}`;
   }
   async function _bgProgressTick() {

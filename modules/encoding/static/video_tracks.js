@@ -58,7 +58,7 @@
   function trackRow(t, i, n) {
     const audio = t.type === "audio";
     return `<tr class="border-b border-gray-800 align-top" data-i="${i}">
-      <td class="py-1 pr-2"><span class="px-1 rounded ${audio ? "bg-indigo-900 text-indigo-200" : "bg-emerald-900 text-emerald-200"}">${audio ? H("audio") : H("subs")}</span>
+      <td class="py-1 pr-2"><span class="px-1 rounded ${audio ? "bg-indigo-900 text-indigo-200" : "bg-green-900 text-green-200"}">${audio ? H("audio") : H("subs")}</span>
         <div class="text-[10px] text-gray-500 mt-0.5" title="${esc(t.codec)}">${esc(size(t.size))}</div></td>
       <td class="py-1 pr-2"><div class="text-xs text-gray-200 break-all" title="${H("file_tip")}">${esc(t.file)}</div></td>
       <td class="py-1 pr-2"><input data-k="language" list="vt_langs" value="${esc(t.language)}" class="w-20 bg-gray-800 border border-gray-700 rounded px-1"

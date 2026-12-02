@@ -34,6 +34,7 @@ import numpy as np
 
 from modules.dedup import media_sig
 from . import synth
+from modules.dedup_cnn import dup_cnn as dc
 
 SIDE = 112
 VIDEO_EXTS = {".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".ogv",
@@ -209,7 +210,6 @@ def anim_pairs(paths, rng, side=128, T=8, per_path=2, max_frames=media_sig.ANIM_
     """! @brief [(a [T,S,S,3], b [T,S,S,3], m [T,S/8,S/8])] uint8 BGR runs of consecutive
     native-resolution frames; b per the image synth (duplicate: m 0; local
     edit on 1..T frames: measured mask; unrelated run: m 1)."""
-    from modules.dedup_cnn import dup_cnn as dc
     out = []
     for p in paths:
         meta = media_sig.probe(p) if not p.lower().endswith(".jxl") else None

@@ -220,7 +220,7 @@ function _renderFaceCluster(c) {
           ${_personAttrs(c)}
           ${!c.name && c.name_hint ? `<button onclick="useNameHint(${c.id})"
               title="${_facesH('hint_title', { n: c.name_hint_n })}"
-              class="text-[10px] bg-emerald-800 hover:bg-emerald-700 px-1.5 py-0.5 rounded whitespace-nowrap">${_facesH('hint_use', { name: (c.name_hint || '').replace(/[<>"&]/g, '') })}</button>` : ''}
+              class="text-[10px] bg-green-800 hover:bg-green-700 px-1.5 py-0.5 rounded whitespace-nowrap">${_facesH('hint_use', { name: (c.name_hint || '').replace(/[<>"&]/g, '') })}</button>` : ''}
           <button onclick="nameCluster(${c.id})"
             class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('name_all')}
@@ -230,7 +230,7 @@ function _renderFaceCluster(c) {
             ${_facesH('merge')}
           </button>
           <button onclick="regroupPerson(${c.id})" title="${_facesH('regroup_title')}" data-write-gate="tab.faces"
-            class="text-xs bg-teal-700 hover:bg-teal-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('regroup')}
           </button>
           <button onclick="openPerson(${c.id})"
@@ -767,7 +767,7 @@ function _mergeRanked(dstC, similar) {
 }
 
 function _mergeRow(r) {
-  const sim = r.sim == null ? '' : `<span class="text-[10px] ${r.sim >= 0.5 ? 'text-emerald-400' : 'text-gray-500'}"
+  const sim = r.sim == null ? '' : `<span class="text-[10px] ${r.sim >= 0.5 ? 'text-green-400' : 'text-gray-500'}"
       title="${_facesH('alike_title')}">${_facesH('alike', { pct: Math.round(Math.max(0, r.sim) * 100) })}</span>`;
   const why = r.rel ? `<span class="text-[10px] px-1.5 py-0.5 rounded ${r.rel === 'same' ? 'bg-sky-800' : 'bg-gray-700'}">${_facesH(_MERGE_REASON[r.rel])}</span>` : '';
   return `<button type="button" data-merge-src="${r.c.id}"
@@ -840,7 +840,7 @@ async function regroupPerson(cid) {
             class="w-full p-1 bg-gray-700 rounded border border-gray-600 text-xs"></div>`).join('')}</div>
       <div class="p-2 border-t border-gray-700 flex justify-end gap-2">
         <button type="button" data-rg-close class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded">${escapeHtml(_t('common.cancel'))}</button>
-        ${one ? '' : `<button type="button" data-rg-go class="text-xs bg-teal-700 hover:bg-teal-600 px-3 py-1.5 rounded font-bold">${_facesH('regroup_go', { n: groups.length })}</button>`}</div>`;
+        ${one ? '' : `<button type="button" data-rg-go class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">${_facesH('regroup_go', { n: groups.length })}</button>`}</div>`;
     box.querySelector('#regroup_k').onchange = e => load(+e.target.value);
     box.querySelector('[data-rg-close]').onclick = () => ov.remove();
     const keepSel = () => +(box.querySelector('input[name=regroup_keep]:checked') || { value: 0 }).value;

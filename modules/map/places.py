@@ -23,9 +23,12 @@ import math
 import os
 import threading
 
+import importlib.util
+import sys
 from optional_deps import optional_import
 
 from . import continents
+import optional_deps
 
 rgc, _HAVE_RGC = optional_import("reverse_geocode")
 
@@ -79,9 +82,6 @@ def why_unavailable():
         return ""
     if _HAVE_RGC:
         return f"reverse_geocode's data file is missing ({_GEOCODE_GZ})"
-    import importlib.util
-    import sys
-    import optional_deps
     if importlib.util.find_spec("reverse_geocode") is None:
         return (f"reverse_geocode is not installed for the app's Python ({sys.executable}); "
                 f"install it with \"{sys.executable}\" -m pip install reverse_geocode")

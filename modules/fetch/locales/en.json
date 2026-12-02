@@ -166,7 +166,9 @@
       "none_yet": "None yet - add one below.",
       "remove_confirm": "Remove {name}? Imported photos stay in the library.",
       "none": "none"
-    }
+    },
+    "header_button": "Fetch",
+    "header_button_title": "Download from a URL"
   },
   "msg": {
     "no_fetcher": "no fetcher {name} on this server",

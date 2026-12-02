@@ -60,7 +60,9 @@
       "rank_title": "Ranked by similarity. Switch to a filter (about:): keeps the matches in the normal sort order; works with the timeline, select-all and other tokens",
       "filter_title": "Filtered by similarity (about:). Switch to ranking (sem:): best match first; other tokens are dropped",
       "btn_title": "Semantic search: rank / filter"
-    }
+    },
+    "similar": "Similar",
+    "similar_title": "Find similar images (needs embeddings)"
   },
   "msg": {
     "no_eligible_images_found": "No eligible images found.",

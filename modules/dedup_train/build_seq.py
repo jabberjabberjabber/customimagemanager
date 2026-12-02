@@ -34,6 +34,10 @@ from . import build as bd
 from . import video_dataset, audio_dataset
 from modules.dedup import seq_models
 from modules.dedup_cnn import dup_cnn as dc
+import common
+from modules.dedup_cnn_video.heurduv import HEURDUV
+from modules.dedup_cnn_audio.heardu import HEARDU
+from modules.dedup_cnn.module import HF_DEFAULT, HF_SIZES
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 KINDS = {
@@ -58,10 +62,8 @@ def ship_dir(kind):
 
 def _model_cls(kind):
     if kind == "video":
-        from modules.dedup_cnn_video.heurduv import HEURDUV
         return HEURDUV
     if kind == "audio":
-        from modules.dedup_cnn_audio.heardu import HEARDU
         return HEARDU
     return None
 
@@ -81,8 +83,6 @@ def _heurdu09(host, size):
             if m.trained:
                 return m, p
     try:
-        import common
-        from modules.dedup_cnn.module import HF_DEFAULT, HF_SIZES
         if size in HF_SIZES:
             spec = HF_DEFAULT.format(size=size).strip("/")
             owner, repo, *rest = spec.split("/")

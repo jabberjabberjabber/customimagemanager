@@ -15,6 +15,11 @@ import hashlib
 import importlib.metadata
 import sys
 
+try:
+    import onnxruntime as ort        # each check runs in a fresh process, after the install
+except Exception:
+    ort = None
+
 
 def stamp(files):
     """! @brief A 16-hex-digit hash of the files' bytes, in order."""
@@ -34,8 +39,9 @@ def ort_ok(variant, provider=""):
             have.add(name)
     if have != {variant.lower()}:
         return False
+    if ort is None:
+        return False
     try:
-        import onnxruntime as ort
         return (not provider) or provider in ort.get_available_providers()
     except Exception:
         return False

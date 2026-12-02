@@ -41,7 +41,7 @@ find it via host.get_service.
 import numpy as np
 
 
-CONFIRM_THRESHOLD = 0.99
+from .dedup_core import CONFIRM_THRESHOLD   # noqa: F401 (pairs at least this rated are confirmed bytewise)
 
 
 def _naive(naive_score, ctx):
@@ -239,6 +239,7 @@ class ScorerRegistry:
 
 from . import dedup_core as core
 from . import dedup_endpoints
+from . import media_sig
 
 MANIFEST = {
     "id":          "dedup",
@@ -359,6 +360,7 @@ def _migrate_scores(db):
 
 def register(host):
     core.HOST = host
+    media_sig.bind(host.media)
     registry = ScorerRegistry()
     registry.logger = host.logger
     host.provide_service("dedup_scorers", registry)

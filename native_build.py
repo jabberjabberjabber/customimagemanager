@@ -32,6 +32,12 @@ import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+
+try:
+    import Cython                     # only build() needs it; --check runs without
+except ImportError:
+    Cython = None
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(ROOT, "data", "native_manifest.json")
@@ -235,7 +241,8 @@ def verify(rels):
 
 def build():
     try:
-        import Cython
+        if Cython is None:
+            raise ImportError("Cython is not installed")
         if tuple(int(x) for x in Cython.__version__.split(".")[:2]) >= (3, 2):
             # 3.3.0 miscompiles a chained assignment (a = b = c = 0) in a closure with
             # try/finally into a segfault (stats.measure_library); 3.0 / 3.1 are fine.
@@ -274,7 +281,6 @@ def build():
             failed[p] = err[0] if err else f"exit {r.returncode}"
         return p
 
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(jobs) as ex:
         for i, _p in enumerate(ex.map(_one, todo), 1):
             if i % 25 == 0 or i == len(todo):

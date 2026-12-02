@@ -18,7 +18,6 @@ from urllib.parse import urljoin, urlparse, unquote
 import requests
 from werkzeug.utils import secure_filename
 
-import media_types
 
 MANIFEST = {
     "id":          "scrape",
@@ -79,9 +78,13 @@ class _Links(HTMLParser):
             self.title += data
 
 
+## @brief The app's media-type registry (host.media), bound in register().
+_MT = None
+
+
 def _media_ext(url):
     ext = os.path.splitext(urlparse(url).path)[1].lower()
-    return ext if ext in media_types.UPLOAD_EXTS_now() else ""
+    return ext if _MT is not None and ext in _MT.UPLOAD_EXTS_now() else ""
 
 
 def _host_of(url):
@@ -90,6 +93,8 @@ def _host_of(url):
 
 
 def register(host):
+    global _MT
+    _MT = host.media
     fetch = host.get_service("fetch")
     if fetch is None:
         host.logger.info("scrape: fetch service unavailable; not registering")

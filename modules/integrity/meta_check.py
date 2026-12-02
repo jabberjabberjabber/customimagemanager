@@ -11,11 +11,27 @@ wrong, where they are: in the file when exiv2 can write it, in the sidecar for a
 JXL (exiv2 cannot write one; the sidecar wins when the app reads metadata).
 """
 import os
+from PIL import Image
 
 try:
     import pyexiv2
 except Exception:  # pragma: no cover
     pyexiv2 = None
+
+## @brief host.get_service (the metadata module's "exif" service: JXL Exif boxes, where a
+## JXL's edit goes), bound by health.register(); None until then.
+_get_service = None
+
+
+def bind(get_service):
+    """! @brief How to reach the metadata module's services (host.get_service)."""
+    global _get_service
+    _get_service = get_service
+
+
+def _exif_svc():
+    return (_get_service("exif") if _get_service else None) or {}
+
 
 ## @brief (width key, height key) pairs that must match the pixels.
 EXIF_PAIRS = (("Exif.Image.ImageWidth", "Exif.Image.ImageLength"),
@@ -42,7 +58,6 @@ def pixel_size(path, read_image=None):
     ext = os.path.splitext(path)[1].lower()
     if ext in HEADER_EXTS:
         try:
-            from PIL import Image
             with Image.open(path) as im:
                 return int(im.size[0]), int(im.size[1])
         except Exception:
@@ -96,8 +111,7 @@ def read_size_tags(path):
             if not p.lower().endswith(".jxl"):
                 continue
             try:  # a container JXL exiv2 refuses: its Exif box as bare TIFF
-                from modules.metadata import exif_import
-                blob = exif_import._jxl_exif_blob(p)
+                blob = _exif_svc()["jxl_blob"](p)
                 exif = pyexiv2.ImageData(blob).read_exif() if blob else {}
             except Exception:
                 continue
@@ -169,8 +183,10 @@ def fix(path, wrong):
         holder = it["holder"]
         key = it["key"]
         if holder.lower().endswith(".jxl"):
-            from modules.metadata import exif_export
-            holder = exif_export._writable_target(path)
+            target = _exif_svc().get("writable_target")
+            if target is None:
+                return "the metadata module is off"
+            holder = target(path)
             if holder.lower().endswith(".jxl"):
                 return "no sidecar could be made for this JXL"
         if holder.lower().endswith(".xmp"):

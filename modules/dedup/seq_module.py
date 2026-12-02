@@ -25,9 +25,12 @@ import urllib.error
 import urllib.request
 from collections import OrderedDict
 
+import numpy as np
+
 import common
 
 from . import seq_models
+from .seq_align import dtw_score
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS {table} (
@@ -41,7 +44,6 @@ CREATE TABLE IF NOT EXISTS {table} (
 
 def path_to_map(path, n_b: int):
     """! @brief DTW path [(i, j)] -> map [n_b]: the first a-step aligned to each b-step."""
-    import numpy as np
     mp = np.full(n_b, -1, np.int64)
     for i, j in path:
         if mp[j] < 0:
@@ -218,7 +220,6 @@ def register_seq_module(host, *, cls, kind, cap, cap_label, cap_summary, cap_inp
             ea, eb = _embed(m, pa, tag), _embed(m, pb, tag)
             if ea is None or eb is None:
                 out.append(None); continue
-            from .seq_align import dtw_score
             out.append(dtw_score(1.0 - m.sim_matrix(ea, eb)))
         return out
 
@@ -259,7 +260,6 @@ def register_seq_module(host, *, cls, kind, cap, cap_label, cap_summary, cap_inp
             sa, sb = cls.steps_from_path(abs_a), cls.steps_from_path(abs_b)
             if sa is None or sb is None or not len(sa) or not len(sb):
                 return False
-            import numpy as np
             mp = map_fn(sa, sb, abs_a, abs_b) if int(label) else np.full(len(sb), -1, np.int64)
             db = host.db()
             db.execute(f"INSERT INTO {sample_table}(blob,label,created) VALUES(?,?,?)",

@@ -4,10 +4,10 @@ thumbnails, dedup and the background workers. Modules extend it through the
 Host (modules/host.py).
 """
 
-import os, sys, glob, subprocess, shutil, errno, numpy as np
 from types import SimpleNamespace
-import tempfile, io, time, random, json, threading
 import base64, re, xml.sax.saxutils as saxutils
+import tempfile, io, time, random, json, threading
+import os, sys, glob, subprocess, shutil, errno, numpy as np
 from optional_deps import optional_import
 # The modules package installs the core modules under their old flat names
 # (auth, thread_manager, exif_import, ...), so it must be imported first.
@@ -20,7 +20,7 @@ pyexiv2, _HAVE_PYEXIV2 = optional_import("pyexiv2")
 import hashlib, sqlite3, uuid, functools
 import urllib.request, urllib.parse
 import atexit
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from collections import OrderedDict
 import thread_manager
 from flask import Flask, render_template, request, jsonify, send_file, Response, g, has_request_context
@@ -92,6 +92,7 @@ shutil.rmtree(os.path.join(MEDIA_DIR, ".thumbs"), ignore_errors=True)  # old loo
 os.makedirs("logs",     exist_ok=True)
 
 from cimlogger import access_logger, audit, training_logger as cimlogger_training_logger
+import xml.etree.ElementTree as ET
 
 state = {
     "classes": ["object"], "available_models": [],
@@ -121,9 +122,6 @@ state = {
     "meta_cache_max": 4096,
     "wsgi_threads": max(8, min(32, (os.cpu_count() or 8) // 2)),
     "cjxl_threads": max(1, (os.cpu_count() or 8) // 4),
-    "gdl_sites": {},
-    "gdl_opts": {}, 
-    "gdl_auth": {}
 }
 
 # in-memory thumbnail LRU over the disk cache
@@ -944,8 +942,8 @@ def _raw_uid_for_image(rel_path):
     try:
         fp = os.path.join(MEDIA_DIR, rel_path)
         edata = exif_import.read_exif(fp)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "RawDataUniqueID" and f.get("present"):
                     return str(f.get("raw")).strip() or None
     except Exception:
@@ -964,8 +962,8 @@ def _raw_name_for_image(rel_path):
     fp = os.path.join(MEDIA_DIR, rel_path)
     try:
         edata = exif_import.read_exif(fp)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "OriginalRawFileName" and f.get("present"):
                     return str(f.get("raw")).strip() or None
     except Exception:
@@ -1024,8 +1022,8 @@ def _link_raw_to_image(raw_src_path, orig_name, derived_rel, derived_abs):
         existing_name = None
         try:
             edata = exif_import.read_exif(derived_abs)
-            for g in edata.get("groups", []):
-                for f in g.get("fields", []):
+            for grp in edata.get("groups", []):
+                for f in grp.get("fields", []):
                     if f.get("name") == "OriginalRawFileName" and f.get("present"):
                         existing_name = f.get("raw")
         except Exception:
@@ -2021,7 +2019,7 @@ def load_config():
 
 def save_config():
     keys = ["remote_ip","keep_raws",
-            "brand_name","brand_logo","auth","gdl_sites","gdl_opts","gdl_auth",
+            "brand_name","brand_logo","auth",
             "page_size","thumb_lru_bytes","meta_cache_max","wsgi_threads","cjxl_threads","search_quick_filters","tiers","modules","model_selection"]
     # settings modules declared persist too
     try:
@@ -2421,7 +2419,6 @@ def _mk_date(y, mo, d, hh, mm, ss, tz) -> tuple[str, float] | None:
     if not (1 <= d <= 31):
         return None
     try:
-        from datetime import timezone, timedelta
         # an impossible day of month is clamped, not rejected
         for dd in (d, 28):
             try:
@@ -2586,8 +2583,8 @@ def _exif_rating(filepath: str) -> int | None:
     try:
         edata = exif_import.read_exif(filepath)
         raw = {}
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("present") and f.get("name") in ("Rating", "RatingPercent"):
                     raw[f["name"]] = f.get("raw")
         for name, conv in (("RatingPercent", exif_export._rating_percent),
@@ -2604,8 +2601,8 @@ def _exif_description(filepath: str) -> str:
     """! @brief EXIF ImageDescription, or ''."""
     try:
         edata = exif_import.read_exif(filepath)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "ImageDescription" and f.get("present"):
                     ev = f.get("raw")
                     return str(ev).strip() if ev else ""
@@ -2620,8 +2617,8 @@ def _read_xp_fields(filepath: str) -> dict:
              "XPKeywords": "keywords", "XPSubject": "subject"}
     try:
         edata = exif_import.read_exif(filepath)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 key = names.get(f.get("name"))
                 if key and f.get("present"):
                     v = f.get("raw")
@@ -3238,8 +3235,6 @@ def _foreign_xmp_xml(xmp_path: str) -> str:
     """! @brief The sidecar properties write_metadata doesn't own, as XML (attributes become elements)."""
     if not os.path.exists(xmp_path):
         return ""
-    import xml.etree.ElementTree as ET
-    from xml.sax.saxutils import escape
     try:
         prefixes = {}
         for _ev, (pfx, uri) in ET.iterparse(xmp_path, events=("start-ns",)):
@@ -3264,7 +3259,7 @@ def _foreign_xmp_xml(xmp_path: str) -> str:
             if ns in ("", _XMP_RDF_NS) or _xmp_owned(ns, local):
                 continue
             pfx = by_uri.get(ns) or "ns" + str(abs(hash(ns)) % 10000)
-            out.append(f'<{pfx}:{local} xmlns:{pfx}="{escape(ns)}">{escape(v)}</{pfx}:{local}>')
+            out.append(f'<{pfx}:{local} xmlns:{pfx}="{saxutils.escape(ns)}">{saxutils.escape(v)}</{pfx}:{local}>')
         for child in list(desc):
             ns, local = split(child.tag)
             if _xmp_owned(ns, local):
@@ -4446,8 +4441,8 @@ def _folder_tree(counts: dict) -> dict:
 # -- routes --
 # Polled endpoints don't count as activity, or an open tab would keep the
 # idle-only background work from ever running.
-_POLL_PATHS = {"/api/state", "/api/faces/progress", "/api/workers",
-               "/api/tiers/status", "/api/notifications/unread_count", "/api/training_log"}
+# Modules add theirs with host.add_route(..., poll=True).
+_POLL_PATHS = {"/api/state", "/api/workers", "/api/tiers/status", "/api/training_log"}
 
 @app.before_request
 def _touch_activity():
@@ -4646,7 +4641,7 @@ def api_state():
     # state.get(): one missing setting must not break the whole UI bootstrap
     out = {k: state.get(k) for k in
         ("classes","available_models","status_text","remote_ip",
-         "model_groups","iqa_model","brand_name","brand_logo",
+         "model_groups","brand_name","brand_logo",
          "media_storage","filename_cleanup")}
     out["media_targets"] = media_encoding.media_targets
     out["thumb_v"] = _thumb_signature().replace(":", "")  # busts cached thumbnail URLs
@@ -8613,7 +8608,8 @@ def bulk_box():
         "box for each, with a short class_name. Coordinates normalised 0..1.")
     if method == "yolo" and (not model or not os.path.exists(model)):
         return jsonify({"success": False, "error": _tr("errors.invalid_yolo_model")})
-    if method == "llm" and (not state.get("oai_endpoint") or not state.get("oai_model")):
+    _llm = module_host.get_service("llm") if method == "llm" else None
+    if method == "llm" and (_llm is None or not _llm.get("configured", lambda: True)()):
         return jsonify({"success": False, "error": _tr("errors.llm_not_configured")})
 
     yolo = _load_yolo(model) if method == "yolo" else None
@@ -8673,18 +8669,6 @@ def bulk_box():
     return jsonify({"success": True, "done": res["done"], "boxed": res["counts"].get("boxed", 0),
                     "errors": res["errors"]})
 
-def _bodies():
-    """! @brief The bodies module's service, or None."""
-    return module_host.get_service("bodies") if 'module_host' in globals() else None
-
-def _body_on():
-    b = _bodies()
-    return bool(b and b["enabled"]())
-
-def _faces():
-    """! @brief The faces module's service, or None."""
-    return module_host.get_service("faces") if 'module_host' in globals() else None
-
 def _embedding_iter():
     """! @brief The embedding module's image-embedding iterator, or None."""
     svc = module_host.get_service("embedding") if 'module_host' in globals() else None
@@ -8699,26 +8683,26 @@ AI_TARGET_LABELS = [("description", "📝 Description"), ("tags", "🏷 Tags"), 
 
 
 def _ai_sources():
-    for g in module_host.ai_action_groups:
-        if g["module_id"] and not module_registry.is_enabled(g["module_id"]):
+    for grp in module_host.ai_action_groups:
+        if grp["module_id"] and not module_registry.is_enabled(grp["module_id"]):
             continue
         try:
-            acts = list(g["list"]() or [])
+            acts = list(grp["list"]() or [])
         except Exception as e:
-            access_logger.error(f"ai actions {g['source']}: {e}"); acts = []
+            access_logger.error(f"ai actions {grp['source']}: {e}"); acts = []
         for a in acts:
-            yield g, a
+            yield grp, a
 
 
 def _ai_groups():
     """! @brief [{target, label, actions: [{id, label}]}]: fixed target order, unknown last, empty dropped."""
     by = {}
-    for g, a in _ai_sources():
+    for grp, a in _ai_sources():
         # "<module>.ai_actions.<source>_<id>"; the action's own label is the default
         label = a.get("label") or str(a["id"])
-        key = f"{_module_ns(g.get('module_id'))}ai_actions.{_kid(g['source'])}_{_kid(a['id'])}"
+        key = f"{_module_ns(grp.get('module_id'))}ai_actions.{_kid(grp['source'])}_{_kid(a['id'])}"
         by.setdefault(str(a.get("target") or "description"), []).append(
-            {"id": f"{g['source']}:{a['id']}", "label": _tr(key, label) if has_request_context() else label})
+            {"id": f"{grp['source']}:{a['id']}", "label": _tr(key, label) if has_request_context() else label})
     order = [t for t, _ in AI_TARGET_LABELS] + sorted(t for t in by if t not in dict(AI_TARGET_LABELS))
     labels = dict(AI_TARGET_LABELS)
     def target_label(t):
@@ -8729,9 +8713,9 @@ def _ai_groups():
 
 def _ai_resolve(action_id):
     src, _, aid = str(action_id or "").partition(":")
-    for g, a in _ai_sources():
-        if g["source"] == src and str(a["id"]) == aid:
-            return g, a
+    for grp, a in _ai_sources():
+        if grp["source"] == src and str(a["id"]) == aid:
+            return grp, a
     return None, None
 
 
@@ -8908,6 +8892,12 @@ _core_api = SimpleNamespace(
     storage_limit_reason=lambda max_age=60.0: _storage_limit_reason(max_age),
     start_sync=start_sync, sync_status=sync_status,
     image_adjust=_image_adjust, jxl_orientation=_jxl_orientation,
+    # is a plugin registered on this server (True for None = the core)
+    module_loaded=lambda module_id: module_id is None or bool(
+        module_registry._plugins.get(module_id) is not None and module_registry._plugins[module_id].registered),
+    # {feature: False} for what this machine can't run (a missing package), see capabilities
+    capability_denials=lambda: capabilities.capability_denials(),
+    poll_paths=_POLL_PATHS,
 )
 
 module_host = modules.host.Host(
@@ -8944,8 +8934,7 @@ def module_static(module_id, filename):
     if not filename.lower().endswith((".js", ".css", ".map", ".svg", ".png",
                                       ".woff", ".woff2")):
         return ("forbidden", 403)
-    from flask import send_file as _send_file
-    return _send_file(fp)
+    return send_file(fp)
 
 # Core modules register first (the loader doesn't discover them), then enabled
 # plugins in dependency order. Then the core's own AI action.
@@ -9123,11 +9112,6 @@ state["media_storage"] = media_encoding.media_prefs()
 state["filename_cleanup"] = dict(mt._FILENAME_PREFS)
 
 state["model_selection"] = modules.broker.init_selection(state.get("model_selection"))
-# legacy iqa_model -> broker selection
-_legacy_iqa = state.get("iqa_model")
-if _legacy_iqa and "iqa" not in state["model_selection"]:
-    if modules.broker.select("iqa", _legacy_iqa)[0]:
-        state["model_selection"] = modules.broker.current_selection()
 
 # module tables and their checks, after the core schema
 try:

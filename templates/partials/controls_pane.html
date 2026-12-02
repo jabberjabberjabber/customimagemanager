@@ -23,9 +23,6 @@
           <span class="text-sm font-bold text-gray-300 pt-1">{{ t('editor.editor') }}</span>
           <div id="editor_actions" class="flex flex-wrap items-center justify-end gap-1">
             <span data-ext-area="editor_actions" class="contents"></span>
-            <button onclick="findSimilarToCurrent()"
-              title="{{ t('editor.similar_title') }}"
-              class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">{{ t('editor.similar') }}</button>
             <button onclick="moveCurrentFile()" data-feature="data.move"
               class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">{{ t('editor.move') }}</button>
             <button onclick="confirmAllRegions()" title="{{ t('editor.confirm_boxes_title') }}" data-annot-edit="annot.boxes"

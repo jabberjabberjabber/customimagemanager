@@ -49,6 +49,8 @@ import time
 from flask import jsonify, request
 
 from . import checks, damage, meta_check
+from PIL import Image, ImageFile
+import numpy as np
 
 FEATURE = "tab.review"
 ## @brief damage stored for a check that did not finish (shown as "?", never deletable).
@@ -107,6 +109,7 @@ def _bool(v):
 
 
 def register(host, tab, deep):
+    meta_check.bind(host.get_service)
     """! @brief Tables, settings, events, routes; returns the functions the deep pass calls.
     @param tab   integrity's settings tab (the settings go there).
     @param deep  {"state": fn() -> {in_cycle, started, finished, enabled}, "start": fn()}
@@ -297,8 +300,6 @@ def register(host, tab, deep):
     def _repair_image(rel, fp, tmpdir):
         """! @brief The part that decodes, without the rows lost at the bottom, stored per
         Settings > Media's image target. @return (out, new_rel, after, how)."""
-        from PIL import Image, ImageFile
-        import numpy as np
         ext = os.path.splitext(rel)[1].lower()
         png = os.path.join(tmpdir, "decoded.png")
         if ext == ".jxl":

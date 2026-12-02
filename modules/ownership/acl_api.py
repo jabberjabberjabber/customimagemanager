@@ -36,9 +36,9 @@ import io
 import json
 import time
 
+import os
 from flask import Response, g, jsonify, request
 
-import features as features_mod
 
 from . import acl
 from . import fsacl
@@ -98,6 +98,7 @@ def register_acl(host, policy, mod):
     """! @brief Wire owners / ACLs / audit into the host (called from ownership.register)."""
     db = host.db
     authmgr = host.core.authmgr
+    features_mod = host.core.features
 
     host.add_table(DDL, kind="state")   # owners, ACLs and the audit log exist only here
 
@@ -196,7 +197,6 @@ def register_acl(host, policy, mod):
         return path, False, None
 
     def os_path_isfile(path):
-        import os
         return os.path.isfile(os.path.join(host.media_dir, path))
 
     def _can(path, is_dir, bit):

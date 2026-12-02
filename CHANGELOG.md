@@ -1,1 +1,120 @@
-something will be here after 1.0.0 releases
+# Changelog
+
+Major changes and new features. Small fixes are left out; `git log` has everything.
+
+## 0.9.1: changes since 0.9.0
+
+### Installing and running
+
+- **Windows installer (.msi).** Installs into a real folder (Program Files by default),
+  adds Start menu entries (open in the browser, desktop app, stop the server, the
+  folder) and asks how the server should start: only when opened, at sign-in, at boot
+  (scheduled task) or as a Windows service that restarts if it stops. Upgrades keep
+  the folder, the start mode and your files; `update.bat` fetches the new installer.
+- **Linux installer (.run).** A self-extracting installer with an app-menu entry, a
+  `customimagemanager` command, an uninstaller that keeps your library, and the same
+  start modes (systemd user or system unit, crontab `@reboot`, or desktop autostart).
+- **`service.py`.** One command for every install, portable ones included: `launch`
+  (start hidden and open the browser), `stop`, `status`, `install --mode ...`, `remove`.
+- **Portable builds** for Linux x86_64, Linux aarch64 and Windows: unpack and run, with
+  their own Python and tools. They update themselves from the latest release.
+- **Desktop app** (DearPyGui): the web page's layout in a native window, against a local
+  or remote server. - Its really not ready yet. Use web for now.
+
+### Libraries
+
+- **Library sections**: music, movies, TV and books each own a top-level folder (public,
+  plus one per user), kept out of the plain gallery and shown in their own tabs.
+- **Movies** and **TV** modules: posters, fanart, `.nfo` metadata and subtitles in the
+  Plex / Jellyfin layout.
+- **Public libraries**: keep the public movies, TV, music and books folders in the
+  layout Plex and Jellyfin read, and publish private items into them.
+- **Reorganize** follows library sidecars: cover art, `folder.jpg`, artist pictures and
+  `.cue` / `.log` / `.nfo` files move with their tracks, album or artist instead of
+  being sent to "Unknown artist / Unknown album".
+- **Webcomics**: follow webcomics and keep them as `.cbz` / `.epub` that grow with new pages.
+- **Revision history**: upload new versions of a file, see who changed it and when, and
+  restore any earlier version.
+- **Motion and Live Photos** play, and keep their video through conversion.
+
+### Music
+
+- Lyrics: embedded and `.lrc` lyrics, shown in the player (synced lines highlight and
+  seek) and in the track editor, with a "Find lyrics" action.
+- The music pipeline includes audio embedding and lyrics, with progress bars for audio
+  and text embedding.
+- **Radio seasons**: holiday songs (Christmas, Halloween, Easter and more by default)
+  play in the normal radio only in their season, and each season has a radio of its
+  own. Seasons may overlap ("Winter" alongside "Christmas"); add your own with dates.
+
+### People and faces
+
+- The **"drawn / cartoon face" filter was removed**: it rejected dolls, statues and 3D
+  models as often as drawings.
+- "Not this person" now takes a face out of the person for good (its name is cleared,
+  in the file too, and reclustering never puts it back).
+- People settings were reworded and the duplicates shared with Faces were removed.
+
+### Automation and AI
+
+- **Task pipelines**: editable step graphs that modules run over batches of files. The
+  **library pipeline** (automatic albums from trips, events, places and people, named
+  by the LLM) runs on it.
+- **Library chat** (KoboldCpp): chat with the library; the model can search, view and
+  read files, and edits need approval.
+- **Upscaling** with ESRGAN / Real-ESRGAN from the viewer and the bulk bar.
+- **Model share**: phones and other devices download a YOLO model by name or class,
+  optionally as ONNX / NCNN / TFLite.
+- Model choices that belong to a model (Cheetah's package and runtime, the comic panel
+  detector) moved to the Models tab.
+
+### Metadata
+
+- **Metadata editor**: GPS and dates for one file or many, lossless rotation and
+  non-destructive crop.
+- Hierarchical tags are **import-only**: a tag you type is never split on "/", and an
+  imported path keeps a "/" inside a name.
+- **Library sync** writes what only the database holds into the files and rebuilds the
+  database from the files.
+
+### Phones (CIM Family app)
+
+- **Three ways to connect**, each on or off: the home network by IP address (found again
+  when the router gives the server a new address), your own address that works from
+  anywhere (a domain), and indirect (gateways and the DHT, no address needed). Gateways
+  can be added on the phone.
+- **Quick pairing**: a small QR code (the phone's normal camera opens the app with it),
+  then matching words on both screens. The phone's key always reaches the server, so
+  "file chunk 0 failed to authenticate" after a reinstall can't happen with new pairings;
+  the app now says plainly when its key doesn't match and to pair again.
+- Remote access without port forwarding (end-to-end encrypted), DHT bootstrapping, and
+  a sealed v2 phone API (streaming, offline media, books, music).
+- Phones act as the user account that paired them.
+
+### Administration and security
+
+- **Folder ownership and ACLs**: per-folder owners and access lists, an audit log, and
+  pushing permissions to Windows / NFSv4 file systems.
+- **Integrity checks**: missing, changed and corrupted files, wrong size metadata and
+  broken sidecars, reported in Review.
+- **Database backups**: verified periodic copies while the server is idle, with
+  restore from Settings.
+- **FTP / FTPS server** with the app's accounts.
+- **Encoding** is a core module: lossless or lossy, quality, effort, video codec and
+  bitrate for what uploads are stored as.
+- The storage quota default is an admin setting (Settings > Users).
+- The interface is translatable: every string is in `locales/` and the modules' own
+  `locales/` folders.
+
+### For module authors
+
+- Modules follow `modules/README.md` throughout: no imports inside functions (optional
+  packages are probed at the top with `optional_import`), no plugin imports core files
+  (everything comes through `host`), settings are written with `host.set_config`.
+- The core never requires an optional module. Gallery-dl's settings, the Dupes and
+  Fetch header buttons, the editor's Similar button and the people review section now
+  come from their modules: the header has a `header_tools` extension area, and
+  `host.add_route(..., poll=True)` marks polled endpoints.
+- New `host.core.module_loaded(id)` and `host.core.capability_denials()`; the metadata
+  module publishes `metadata_readers`, and its `exif` / `xmp` services gained the JXL
+  and sidecar helpers other modules used to import directly.

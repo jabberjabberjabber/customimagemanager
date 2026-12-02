@@ -16,6 +16,7 @@ import re
 import shutil
 import threading
 import time
+from types import SimpleNamespace
 
 from flask import jsonify, request
 
@@ -1154,12 +1155,9 @@ def register(host):
 
     # -- fixing --------------------------------------------------------------------
     def _xmp_export():
-        """! @brief The metadata module's sidecar helpers, or None when it is off."""
-        try:
-            from modules.metadata import xmp_export
-            return xmp_export
-        except Exception:
-            return None
+        """! @brief The metadata module's sidecar helpers ({"repair_sidecar"}), or None when it is off."""
+        svc = host.get_service("xmp")
+        return SimpleNamespace(repair_sidecar=svc["repair_sidecar"]) if svc and "repair_sidecar" in svc else None
 
     def _db_fields(rel):
         """! @brief The DB-held tags / description / albums of a file (what a rebuilt

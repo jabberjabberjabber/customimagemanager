@@ -319,9 +319,9 @@ def register(host):
             host.logger.warning(f"personal_iqa style/comp: {e}")
         raw = {}
         if fp:
+            exif_svc = host.get_service("exif") or {}
             try:
-                from modules.metadata.exif_import import _read_raw_exif
-                raw = _read_raw_exif(fp)[0] or {}
+                raw = (exif_svc["read_raw"](fp)[0] or {}) if "read_raw" in exif_svc else {}
             except Exception:
                 pass
             try:

@@ -29,9 +29,13 @@ import os
 import re
 import shutil
 import threading
-import time
 
 from flask import jsonify, request, send_file
+
+from optional_deps import optional_import
+
+# class names / ONNX export of a .pt need ultralytics (pip_optional: sharing works without)
+YOLO, _HAVE_YOLO = optional_import("ultralytics", attr="YOLO", quiet=True)
 
 MANIFEST = {
     "id":          "model_share",
@@ -83,9 +87,7 @@ def register(host):
                 return list(d.get("classes") or [])
         except (OSError, ValueError):
             pass
-        try:
-            from ultralytics import YOLO
-        except Exception:
+        if not _HAVE_YOLO:
             return []
         try:
             names = YOLO(path).names
@@ -181,9 +183,7 @@ def register(host):
         """! @brief Path of the model in `fmt`, exporting (and caching) it on first use."""
         if fmt == "pt":
             return m["path"], m["file"] if m["source"] != "trained" else f"{m['name']}.pt"
-        try:
-            from ultralytics import YOLO
-        except Exception:
+        if not _HAVE_YOLO:
             raise RuntimeError(f"exporting to {fmt} needs ultralytics on the server")
         stem = os.path.splitext(m["path"])[0]
         out = stem + FORMATS[fmt]

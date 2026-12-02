@@ -39,6 +39,7 @@ from flask import jsonify
 
 import model_registry
 from common import wait_for_space
+from flask import request
 
 MANIFEST = {
     "id":          "kobold",
@@ -334,7 +335,6 @@ def register(host):
         return jsonify({"success": True, **_status()})
 
     def api_download():
-        from flask import request
         variant = (request.json or {}).get("variant") or (request.json or {}).get("option") or next(iter(_BUILDS))
         if variant not in _BUILDS:
             return jsonify({"success": False, "error": "unknown build"})

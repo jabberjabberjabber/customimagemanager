@@ -21,9 +21,9 @@ originals (icloudpd output) works too.
 import hashlib
 import os
 import threading
-import time
 
 from modules.fetch.importing import Importer, deliver, map_meta, resolve_in_root, run_export_folder
+from optional_deps import optional_import
 
 from . import icloud, icloud_sync
 
@@ -39,13 +39,13 @@ MANIFEST = {
 }
 
 
+PyiCloudService, _HAVE_PYICLOUD = optional_import("pyicloud", attr="PyiCloudService")
+_pyicloud_exc, _ = optional_import("pyicloud.exceptions")
+
+
 def _pyicloud():
-    try:
-        from pyicloud import PyiCloudService
-        from pyicloud import exceptions as E
-        return PyiCloudService, E
-    except Exception:
-        return None, None
+    """! @brief (PyiCloudService, pyicloud.exceptions), or (None, None) without pyicloud."""
+    return (PyiCloudService, _pyicloud_exc) if _HAVE_PYICLOUD else (None, None)
 
 
 def register(host):

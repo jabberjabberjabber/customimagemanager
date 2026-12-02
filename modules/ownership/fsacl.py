@@ -58,6 +58,22 @@ import time
 
 from . import acl
 
+# Platform libraries, loaded once here. pywin32 exists only on Windows and is loaded by
+# name, not declared in the manifest, so the loader never tries to pip-install it
+# elsewhere (status() says when it is missing on Windows); pwd only exists on Unix.
+win32security = ntsecuritycon = win32api = None
+if os.name == "nt":
+    try:
+        win32security = importlib.import_module("win32security")
+        ntsecuritycon = importlib.import_module("ntsecuritycon")
+        win32api = importlib.import_module("win32api")
+    except ImportError:
+        pass
+try:
+    import pwd
+except ImportError:
+    pwd = None
+
 INFRA_SERVICE = "SERVICE@"      # internal principals, never stored
 INFRA_ADMINS = "ADMINS@"
 INFRA_SYSTEM = "SYSTEM@"
@@ -180,9 +196,9 @@ class WindowsBackend(Backend):
         self._sid_cache = {}
 
     def _w(self):
-        # pywin32 exists only on Windows: loaded by name, not declared in the manifest,
-        # so the loader never tries to pip-install it elsewhere (status() says so on Windows)
-        return importlib.import_module("win32security"), importlib.import_module("ntsecuritycon")
+        if win32security is None or ntsecuritycon is None:
+            raise ImportError("pywin32 is not installed")
+        return win32security, ntsecuritycon
 
     def available(self):
         if os.name != "nt":
@@ -206,7 +222,8 @@ class WindowsBackend(Backend):
     def _privileges(self, *names):
         ws, _ = self._w()
         try:
-            win32api = importlib.import_module("win32api")
+            if win32api is None:
+                raise ImportError("pywin32 is not installed")
             tok = ws.OpenProcessToken(win32api.GetCurrentProcess(),
                                       ws.TOKEN_ADJUST_PRIVILEGES | ws.TOKEN_QUERY)
             ws.AdjustTokenPrivileges(tok, False, [(ws.LookupPrivilegeValue(None, n), ws.SE_PRIVILEGE_ENABLED)
@@ -358,7 +375,6 @@ class Nfs4Backend(Backend):
             out.append({"type": t, "host": principal, "mask": mask, "flags": flags, "group": is_group})
         owner = None
         try:
-            import pwd
             owner = pwd.getpwuid(os.stat(path).st_uid).pw_name
         except Exception:
             pass
@@ -501,11 +517,10 @@ class HostAcl:
             return s
         if kind == "windows":
             try:
-                return importlib.import_module("win32api").GetUserNameEx(2)      # NameSamCompatible: DOMAIN\\user
+                return win32api.GetUserNameEx(2)      # NameSamCompatible: DOMAIN\\user
             except Exception:
                 return os.environ.get("USERNAME", "")
         try:
-            import pwd
             return self._account(pwd.getpwuid(os.getuid()).pw_name, kind)
         except Exception:
             return ""
@@ -615,7 +630,6 @@ class HostAcl:
         if r is None:
             return None
         try:
-            import pwd
             return pwd.getpwnam(r["username"]).pw_uid
         except Exception:
             return None

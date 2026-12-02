@@ -469,7 +469,7 @@ def _face_process_one(job) -> None:
         err = (_faces() or {}).get("face_model_error", lambda: "")() or "model/detector unavailable"
         HOST.set_status(f"Face scan: stalled ({err}) - retrying, check Settings.")
         return
-    _face_setup_backoff["until"] = 0.0   # setup worked → clear any prior backoff
+    _face_setup_backoff["until"] = 0.0   # setup worked -> clear any prior backoff
     failed = 0
     try:
         failed = _face_detect_batch(rels)

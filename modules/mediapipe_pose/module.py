@@ -21,17 +21,16 @@ import numpy as np
 from optional_deps import optional_import
 import model_registry
 import common
+from modules.model_broker import NoProviderError
 
 mp, _HAVE_MP = optional_import("mediapipe")
 # HolisticLandmarker is missing from older mediapipe builds (0.10.32 has only the
 # pose landmarker): the Holistic pick is unavailable there, not a load failure
-_HAVE_HOLISTIC = False
-if _HAVE_MP:
-    try:
-        from mediapipe.tasks.python import vision as _mp_vision
-        _HAVE_HOLISTIC = hasattr(_mp_vision, "HolisticLandmarker")
-    except Exception:
-        _HAVE_HOLISTIC = False
+# the Tasks API pieces (None without mediapipe; the module is off then)
+_mp_image_mod, _ = optional_import("mediapipe.tasks.python.vision.core.image", quiet=True)
+_BaseOptions, _ = optional_import("mediapipe.tasks.python.core.base_options", attr="BaseOptions", quiet=True)
+_vision, _ = optional_import("mediapipe.tasks.python.vision", quiet=True)
+_HAVE_HOLISTIC = _vision is not None and hasattr(_vision, "HolisticLandmarker")
 
 MANIFEST = {
     "id":          "mediapipe_pose",
@@ -57,8 +56,7 @@ def _task(url):
 
 
 def _mp_image(crop_bgr):
-    from mediapipe.tasks.python.vision.core.image import Image, ImageFormat
-    return Image(ImageFormat.SRGB, np.ascontiguousarray(crop_bgr[:, :, ::-1]))
+    return _mp_image_mod.Image(_mp_image_mod.ImageFormat.SRGB, np.ascontiguousarray(crop_bgr[:, :, ::-1]))
 
 
 def _lm(landmarks, n):
@@ -69,8 +67,7 @@ def _lm(landmarks, n):
 
 
 def _build(kind, size):
-    from mediapipe.tasks.python.core.base_options import BaseOptions
-    from mediapipe.tasks.python import vision
+    BaseOptions, vision = _BaseOptions, _vision
     if kind == "holistic":
         opts = vision.HolisticLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=_task(_HOLISTIC_URL)),
@@ -168,7 +165,6 @@ def _people(img_bgr, kind, size, persons):
 
 
 def register(host):
-    from modules.model_broker import NoProviderError
 
     def _persons():
         try:
@@ -189,8 +185,8 @@ def register(host):
     coco_setting = {"key": "mp_pose_coco", "label": "Downsample to COCO 17 / 133", "kind": "toggle"}
 
     def _tokens(keypoints):
-        from modules.pose import skeleton
-        return skeleton.tokens(to_coco(keypoints))
+        coco = host.get_service("pose.coco_tokens")       # the pose module's, when it is on
+        return coco(to_coco(keypoints)) if coco else None
     host.provide_service("pose.tokens.mp_blazepose", _tokens)
     host.provide_service("pose.tokens.mp_holistic", _tokens)
 

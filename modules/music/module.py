@@ -34,7 +34,6 @@ import threading
 import time
 
 import random
-import re
 
 import numpy as np
 from urllib.parse import quote
@@ -1366,7 +1365,7 @@ def register(host):
     def _seasonal(rows, embs_by_path, embed_text):
         """! @brief {rel_path: {season id}}: word match on the tags, plus (opt-in) the
         audio model's own text tower."""
-        semantic = None
+        semantic_fn = None
         cutoff = float(host.config.get("music_radio_seasonal_cutoff") or 0)
         if cutoff > 0 and embed_text is not None and embs_by_path:
             paths = list(embs_by_path)
@@ -1378,7 +1377,8 @@ def register(host):
                     return ()
                 q = q / (np.linalg.norm(q) + 1e-9)
                 return [paths[int(i)] for i in np.flatnonzero(M @ q >= cutoff)]
-        return seas.classify([dict(r) for r in rows], _seasons(), semantic)
+            semantic_fn = semantic
+        return seas.classify([dict(r) for r in rows], _seasons(), semantic_fn)
 
     def _place_after_gap(order, dur, item, min_gap, after_idx, embs_by_path):
         """! @brief Insert `item` into `order` at the smoothest spot at least `min_gap`
@@ -1463,8 +1463,8 @@ def register(host):
         for p in keep:
             groups.setdefault(skey(p), []).append(p)
         chosen = set()
-        for g in groups.values():
-            fresh = [p for p in g if p not in recent] or g
+        for grp in groups.values():
+            fresh = [p for p in grp if p not in recent] or grp
             chosen.add(fresh[rng.randrange(len(fresh))] if len(fresh) > 1 else fresh[0])
         n_rated = len(keep)
         versions_skipped = n_rated - len(chosen)

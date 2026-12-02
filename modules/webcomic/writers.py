@@ -21,6 +21,10 @@ import uuid
 import zipfile
 from urllib.parse import urljoin, urlparse
 
+from optional_deps import optional_import
+
+BeautifulSoup, _HAVE_BS4 = optional_import("bs4", attr="BeautifulSoup")
+
 IMG_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
            "image/webp": ".webp", "image/avif": ".avif", "image/jxl": ".jxl"}
 
@@ -178,7 +182,6 @@ _CSS = """body{margin:0;padding:0;text-align:center}
 
 def _to_xhtml(fragment):
     """! @brief An HTML fragment as well-formed XHTML (bs4 'xml' round trip)."""
-    from bs4 import BeautifulSoup
     soup = BeautifulSoup(fragment, "html.parser")
     for t in soup.find_all(True):
         for a in list(t.attrs):
@@ -218,7 +221,6 @@ class EpubWriter:
         @param content_html  the page's kept HTML (urls still remote)
         @param assets        {remote url: (bytes, ext)} for every image it references
         """
-        from bs4 import BeautifulSoup
         g = self._gdir(group_key)
         os.makedirs(os.path.join(g, "img"), exist_ok=True)
         meta_p = os.path.join(g, "group.json")

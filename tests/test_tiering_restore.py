@@ -61,7 +61,7 @@ def test_object_store_restore(app, client, upload, tmp_path):
         plan = client.post("/api/tiers/recover", json={}).get_json()
         assert [m["rel_path"] for m in plan["matched"]] == [lost] and plan["matched"][0]["how"] == "mtime"
         assert not os.path.lexists(llink)                    # a plan changes nothing
-        os.utime(lobj, (time.time() - 9999, time.time() - 9999))   # mtime gone too → thumbnail hash
+        os.utime(lobj, (time.time() - 9999, time.time() - 9999))   # mtime gone too -> thumbnail hash
         plan = client.post("/api/tiers/recover", json={}).get_json()
         assert plan["matched"][0]["how"] == "thumbnail"
         done = client.post("/api/tiers/recover", json={"apply": True}).get_json()

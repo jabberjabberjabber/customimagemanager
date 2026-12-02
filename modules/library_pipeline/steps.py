@@ -24,7 +24,6 @@ grouping and naming behave as before. A saved library/1 graph (the old
 library_pipeline_graph setting) becomes this pipeline's step list once
 (graph_to_steps); a run asked with a library/1 graph runs its steps the same way.
 """
-import json
 
 from . import engine
 

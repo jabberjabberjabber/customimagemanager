@@ -10,10 +10,16 @@ import os
 import re
 import struct
 import unicodedata
+import base64
 import numpy as np
 from optional_deps import optional_import
 
 MutagenFile, HAVE_MUTAGEN = optional_import("mutagen", attr="File")
+# cover art frames (used only on a file mutagen opened)
+Picture, _ = optional_import("mutagen.flac", attr="Picture", quiet=True)
+MP4Cover, _ = optional_import("mutagen.mp4", attr="MP4Cover", quiet=True)
+MP4FreeForm, _ = optional_import("mutagen.mp4", attr="MP4FreeForm", quiet=True)
+APIC, _ = optional_import("mutagen.id3", attr="APIC", quiet=True)
 librosa, HAVE_LIBROSA = optional_import("librosa")
 KMeans, HAVE_SKLEARN = optional_import("sklearn.cluster", attr="KMeans", quiet=True)
 
@@ -210,8 +216,6 @@ def _embedded_cover(abs_path: str):
                     pics.append((3, bytes(c)))
             elif ks.lower() == "metadata_block_picture":      # Ogg / Opus
                 try:
-                    import base64
-                    from mutagen.flac import Picture
                     for b in (v if isinstance(v, list) else [v]):
                         p = Picture(base64.b64decode(b))
                         pics.append((p.type, p.data))
@@ -309,7 +313,6 @@ COVER_EXTS = {".mp3", ".flac", ".m4a", ".m4p", ".ogg", ".oga", ".opus", ".aiff",
 
 def _picture(jpeg: bytes, desc: str):
     """! @brief A FLAC / Vorbis front-cover picture block holding `jpeg`."""
-    from mutagen.flac import Picture
     p = Picture()
     p.type, p.mime, p.desc, p.data = 3, "image/jpeg", desc, jpeg
     return p
@@ -340,22 +343,18 @@ def write_cover(abs_path: str, jpeg: bytes, replace_generated: bool = False) -> 
                     mf.add_picture(p)
             mf.add_picture(_picture(jpeg, GEN_COVER_DESC))
         elif type(tags).__name__ == "MP4Tags":                          # MP4 / M4A
-            from mutagen.mp4 import MP4Cover, MP4FreeForm
             tags["covr"] = [MP4Cover(jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
             tags[GEN_COVER_ATOM] = [MP4FreeForm(GEN_COVER_DESC.encode())]
         elif hasattr(tags, "getall"):                                   # ID3: MP3 / AIFF / WAV
-            from mutagen.id3 import APIC
             if replace_generated:
                 for k in [k for k in tags.keys() if k.startswith("APIC")]:
                     if getattr(tags[k], "desc", "") == GEN_COVER_DESC:
                         del tags[k]
             tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc=GEN_COVER_DESC, data=jpeg))
         else:                                                           # Ogg Vorbis / Opus
-            import base64
             key = "metadata_block_picture"
             old = list(tags.get(key, [])) if replace_generated else []
             kept = []
-            from mutagen.flac import Picture
             for b in old:
                 try:
                     if Picture(base64.b64decode(b)).desc != GEN_COVER_DESC:
@@ -387,8 +386,6 @@ def generated_cover(abs_path: str) -> bool:
             return GEN_COVER_ATOM in tags
         if hasattr(tags, "getall"):
             return any(getattr(p, "desc", "") == GEN_COVER_DESC for p in tags.getall("APIC"))
-        import base64
-        from mutagen.flac import Picture
         for b in tags.get("metadata_block_picture", []) or []:
             try:
                 if Picture(base64.b64decode(b)).desc == GEN_COVER_DESC:

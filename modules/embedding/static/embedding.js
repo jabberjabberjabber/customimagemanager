@@ -91,6 +91,9 @@
     registerControlButton("gallery_bulk", {label: T('embed_selected'), onclick: "bulkEmbed()", feature: "ai.embedding",
       variant: "secondary", cls: "embedding-bulk-btn",
       title: T('embed_selected_title')});
+    // the editor's Similar button: images rank the image space, other kinds go to their module
+    registerControlButton("editor_actions", {label: T('similar'), onclick: "findSimilarToCurrent()",
+      variant: "secondary", title: T('similar_title')});
   }
   if (document.readyState === "loading")
     window.addEventListener("DOMContentLoaded", buildButtons);

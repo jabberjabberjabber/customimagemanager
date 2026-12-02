@@ -14,6 +14,7 @@ also writes modules/dedup_cnn/pretrained/ for committing.
 """
 import os
 
+import shutil
 from flask import request, jsonify
 
 from . import build as bd
@@ -153,7 +154,6 @@ def register(host):
 
     def api_activate():
         """! @brief Make an already-trained size the live one (copies models/dup_cnn_<size>.pt over dup_cnn.pt)."""
-        import shutil
         d = request.get_json(force=True, silent=True) or {}
         z = str(d.get("size") or "")
         src = os.path.join(host.core.models_dir, f"dup_cnn_{z}.pt")

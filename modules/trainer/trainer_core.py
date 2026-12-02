@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 
+from concurrent.futures import ThreadPoolExecutor
+import re
 import cv2
 import requests
 import yaml
@@ -23,7 +25,6 @@ from . import training_select as ts
 from . import training_validate as tv
 from . import training_augment as ta
 import common
-import media_types
 
 HOST = None
 _db = state = MEDIA_DIR = MODELS_DIR = get_safe_path = read_jxl = read_metadata = None
@@ -228,7 +229,6 @@ def _list_runs(set_name):
     """! @brief Every training run of this set, oldest first: the legacy unnumbered
     set_<safe> run (n=0) and each set_<safe>_train_<n>. Each carries its
     cim_run.json (what it was trained on) and validation.json (last score)."""
-    import re
     safe = _set_safe(set_name)
     pat = re.compile(r"^set_" + re.escape(safe) + r"(?:_train_(\d+))?$")
     out = []
@@ -535,7 +535,6 @@ def trainer_select():
 def trainer_rename():
     """! @brief Rename a set: DB rows, its isolated folder (work_paths follow), and
     its training-run folders, so validation still finds its models."""
-    import re
     d = request.json or {}
     old = (d.get("set") or "").strip()
     new = (d.get("name") or "").strip()
@@ -596,7 +595,6 @@ _JOBS_LOCK = threading.Lock()
 
 
 def _label_from_prompt(prompt):
-    import re
     p = re.sub(r"^\s*(please\s+)?(find|locate|detect|box|mark|identify|show)\s+"
                r"(me\s+)?((the|all|every|each|any)\s+(of\s+the\s+)?)?", "", prompt, flags=re.I)
     p = re.sub(r"[.?!]+$", "", p).strip()
@@ -642,7 +640,6 @@ def _autolabel_one(job, rel):
 
 
 def _autolabel_worker(job_id):
-    from concurrent.futures import ThreadPoolExecutor
     job = _JOBS[job_id]
 
     def one(rel):
@@ -990,7 +987,7 @@ def trainer_validate():
         fp = get_safe_path(MEDIA_DIR, rp)
         if not fp or not os.path.exists(fp):
             continue
-        if not media_types.is_image(fp):           # stills only (any format); skip video members
+        if not HOST.media.is_image(fp):           # stills only (any format); skip video members
             continue
         img = read_jxl(fp)
         if img is None:
@@ -1179,7 +1176,7 @@ def train():
         if not abs_path:
             continue
         base = os.path.splitext(abs_path)[0]
-        if not os.path.exists(abs_path) or not media_types.is_image(abs_path):
+        if not os.path.exists(abs_path) or not HOST.media.is_image(abs_path):
             skipped_video += 1                     # stills in any format; video members skipped
             continue
         regions = (read_metadata(abs_path) or {}).get("regions", []) or []

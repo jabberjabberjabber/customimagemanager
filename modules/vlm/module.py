@@ -145,6 +145,9 @@ def register(host):
     host.provide_service("ai_actions", {"apply": actions.apply, "list": lambda: host.config.get("oai_actions", [])})
 
     host.provide_service("llm", {"call": client.call, "request": client.request,
+                                 # an endpoint and a model are set (the AI actions tab)
+                                 "configured": lambda: bool(host.config.get("oai_endpoint") and
+                                                            host.config.get("oai_model")),
                                  "encode_image": client.encode_image, "v1_base": client.v1_base,
                                  "chat_url": client.chat_url, "clamp_box": client.clamp_box,
                                  "list_models": client.list_models,

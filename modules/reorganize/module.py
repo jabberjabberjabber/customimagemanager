@@ -25,6 +25,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 
 from flask import jsonify, request
 
@@ -392,39 +393,125 @@ def register(host):
             rels = rels[:limit]
         return rels
 
+    # -- library sidecars ------------------------------------------------------------
+    # A library's template places its items (music: tracks and music videos; movies /
+    # TV: videos; books: books). Everything else in a library folder - cover art,
+    # folder.jpg, artist pictures, .cue / .log / .nfo / .lrc - is a sidecar: it follows
+    # the items beside it instead of being rendered on its own (an image has no artist
+    # or album, so the template sent every folder.jpg to "Unknown artist/Unknown album").
+    #   song sidecar    the same name as an item ("01 Song.lrc")      -> beside that item
+    #   album sidecar   in a folder of items ("folder.jpg", ".cue")   -> where those items go
+    #   artist sidecar  items only in its subfolders ("artist.jpg")   -> the items' new parent
+    # A file with no items around it stays where it is.
+    def _item_kinds(sid):
+        """! @brief The media kinds a section's template places; its other files are sidecars."""
+        kinds = set((host.library_sections().get(sid) or {}).get("kinds") or ())
+        items = kinds - {"image"}
+        if len(items) > 1:
+            items -= {"book"}             # a booklet / liner notes in music, a script in movies
+        return items or kinds
+
+    def _is_item(rel, sid):
+        return host.media.kind(rel) in _item_kinds(sid)
+
+    def _dir_items(db, folder, sid, override, cache):
+        """! @brief {rel: template target (or rel when left alone)} of the items directly
+        in `folder`, read from disk (selected or not: a sidecar follows all of them)."""
+        if folder in cache:
+            return cache[folder]
+        out = {}
+        ap = host.safe_path(host.media_dir, folder) if folder else None
+        try:
+            names = sorted(os.listdir(ap)) if ap else []
+        except OSError:
+            names = []
+        for n in names:
+            rel = f"{folder}/{n}"
+            p = os.path.join(ap, n)
+            if n.startswith(".") or not os.path.isfile(p) or not _is_item(rel, sid):
+                continue
+            try:
+                out[rel] = target_for(db, rel, p, override) or rel
+            except Exception:
+                out[rel] = rel
+        cache[folder] = out
+        return out
+
+    def _subfolders(folder):
+        ap = host.safe_path(host.media_dir, folder) if folder else None
+        try:
+            return [n for n in sorted(os.listdir(ap)) if not n.startswith(".") and os.path.isdir(os.path.join(ap, n))]
+        except (OSError, TypeError):
+            return []
+
+    def _sidecar_target(db, rel, sid, root, override, cache, final):
+        """! @brief (target, what) of a library sidecar: what is "song", "album", "artist",
+        "with_item" (the core moves it with its item already), or "" (nothing to follow)."""
+        folder, name = rel.rsplit("/", 1) if "/" in rel else ("", rel)
+        items = _dir_items(db, folder, sid, override, cache)
+        for it, t in items.items():
+            stem = os.path.splitext(it.rsplit("/", 1)[-1])[0]
+            if name.startswith(stem + "."):
+                rest = name[len(stem):]
+                ap = host.safe_path(host.media_dir, it)
+                if ap and rest.lower() in {e.lower() for e in host.media.related_exts(ap)}:
+                    return rel, "with_item"
+                t = final.get(it, t)
+                tdir, tname = t.rsplit("/", 1) if "/" in t else ("", t)
+                return f"{tdir}/{os.path.splitext(tname)[0]}{rest}".strip("/"), "song"
+        if items:
+            dirs = Counter(t.rsplit("/", 1)[0] if "/" in t else "" for t in items.values())
+            return f"{dirs.most_common(1)[0][0]}/{name}".strip("/"), "album"
+        parents = Counter()
+        for sub in _subfolders(folder):
+            for t in _dir_items(db, f"{folder}/{sub}", sid, override, cache).values():
+                d = t.rsplit("/", 1)[0] if "/" in t else ""
+                parent = d.rsplit("/", 1)[0] if "/" in d else ""
+                if parent and parent != root and parent.startswith(root + "/"):
+                    parents[parent] += 1
+        if parents:
+            return f"{parents.most_common(1)[0][0]}/{name}", "artist"
+        return "", ""
+
+    def _unindexed_sidecars(rels):
+        """! @brief Files in the selected library folders that no table lists (.cue, .log,
+        .nfo, .lrc...): a selection never names them, so they are added here."""
+        known = {r.lower() for r in rels}
+        out = []
+        for folder in dict.fromkeys(r.rsplit("/", 1)[0] for r in rels if "/" in r):
+            sid, _root = _library_of(folder + "/x")
+            if sid == PHOTOS:
+                continue
+            ap = host.safe_path(host.media_dir, folder)
+            try:
+                names = sorted(os.listdir(ap)) if ap else []
+            except OSError:
+                continue
+            for n in names:
+                rel = f"{folder}/{n}"
+                if n.startswith(".") or rel.lower() in known or not os.path.isfile(os.path.join(ap, n)):
+                    continue
+                if _is_item(rel, sid) or host.db().execute(
+                        "SELECT 1 FROM files WHERE rel_path=?", (rel,)).fetchone():
+                    continue
+                out.append(rel)
+                known.add(rel.lower())
+        return out
+
     def plan(rels, override=None):
         """! @brief [{from, to, changed, reason?}] for a list of files: targets rendered,
-        skips explained, collisions suffixed so no two files share a target."""
+        library sidecars following their items, skips explained, collisions suffixed so
+        no two files share a target."""
         db = host.db()
+        rels = list(rels) + _unindexed_sidecars(rels)
         out, claimed = [], set()
-        for rel in rels:
-            entry = {"from": rel, "to": rel, "changed": False}
-            abs_path = host.safe_path(host.media_dir, rel)
-            if not abs_path or not os.path.exists(abs_path):
-                entry["reason"] = "missing"
-                out.append(entry); continue
-            why = _skipped(rel)
-            if why:
-                entry["reason"] = why
-                out.append(entry); continue
-            try:
-                target = target_for(db, rel, abs_path, override)
-            except Exception as e:
-                entry["reason"] = f"template error: {e}"
-                out.append(entry); continue
-            if target and _library_of(rel)[0] == PHOTOS and _library_of(target)[0] != PHOTOS:
-                # a per-kind template must not move files into a library (Music/ is the
-                # music library, whatever its case): those are the library's own files
-                entry["reason"] = f"template points into the {_library_of(target)[0]} library"
-                out.append(entry); continue
-            if not target:
-                lib = _library_of(rel)[0]
-                entry["reason"] = "library not organized" if lib != PHOTOS else "empty template"
-                out.append(entry); continue
+        cache, final, sidecars = {}, {}, []
+
+        def claim(entry, rel, target):
             if target.lower() == rel.lower():
-                entry["reason"] = "already in place"
+                entry["reason"] = entry.get("reason") or "already in place"
                 claimed.add(target.lower())
-                out.append(entry); continue
+                return
             base, n = target, 1
             while (target.lower() in claimed
                    or (target.lower() != rel.lower() and os.path.exists(
@@ -435,7 +522,54 @@ def register(host):
                 entry["reason"] = "collision"
             claimed.add(target.lower())
             entry.update(to=target, changed=True)
+
+        for rel in rels:
+            entry = {"from": rel, "to": rel, "changed": False}
+            abs_path = host.safe_path(host.media_dir, rel)
+            if not abs_path or not os.path.exists(abs_path):
+                entry["reason"] = "missing"
+                out.append(entry); continue
+            why = _skipped(rel)
+            if why:
+                entry["reason"] = why
+                out.append(entry); continue
+            lib, _root = _library_of(rel)
+            if lib != PHOTOS and not _is_item(rel, lib):
+                sidecars.append(entry)              # placed once the items' targets are known
+                out.append(entry); continue
+            try:
+                target = target_for(db, rel, abs_path, override)
+            except Exception as e:
+                entry["reason"] = f"template error: {e}"
+                out.append(entry); continue
+            if target and lib == PHOTOS and _library_of(target)[0] != PHOTOS:
+                # a per-kind template must not move files into a library (Music/ is the
+                # music library, whatever its case): those are the library's own files
+                entry["reason"] = f"template points into the {_library_of(target)[0]} library"
+                out.append(entry); continue
+            if not target:
+                entry["reason"] = "library not organized" if lib != PHOTOS else "empty template"
+                out.append(entry); continue
+            claim(entry, rel, target)
+            final[rel] = entry["to"]
             out.append(entry)
+
+        for entry in sidecars:
+            rel = entry["from"]
+            lib, root = _library_of(rel)
+            if not _library_template(lib, override).strip():
+                entry["reason"] = "library not organized"
+                continue
+            target, what = _sidecar_target(db, rel, lib, root, override, cache, final)
+            if what == "with_item":
+                entry["reason"] = "moves with its item"
+            elif not target:
+                entry["reason"] = "nothing beside it to follow"
+            else:
+                entry["sidecar"] = what
+                entry["reason"] = {"song": "follows its file", "album": "follows its folder",
+                                   "artist": "follows the folders below it"}[what]
+                claim(entry, rel, target)
         return out
 
     # -- the job ---------------------------------------------------------------------
@@ -475,11 +609,16 @@ def register(host):
         host.set_status(f"Reorganize: 0 / {len(rels)}")
         emptied = []
         try:
-            for i in range(0, len(rels), BATCH):
+            # the whole plan first: a library sidecar follows its items from where they
+            # are now, so no item may move before every target is known
+            entries = plan(rels)
+            with lock:
+                job["total"] = len(entries)
+            for i in range(0, len(entries), BATCH):
                 if job["cancel"]:
                     break
                 db = host.db()
-                for entry in plan(rels[i:i + BATCH]):
+                for entry in entries[i:i + BATCH]:
                     if job["cancel"]:
                         break
                     with lock:

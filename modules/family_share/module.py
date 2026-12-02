@@ -44,15 +44,17 @@ caps, ranged frames and an allowlisted proxy to the web API (music, tv,
 movies, books), all run as the phone's account.
 """
 
+import base64
+import hmac
+import io
 import json
 import os
 import secrets
+import socket
 import tempfile
 import threading
 import time
 import uuid
-
-import hmac
 from urllib.parse import quote, unquote
 
 from flask import g, has_request_context, jsonify, request, send_file
@@ -100,8 +102,6 @@ def _qr_data_url(text):
     if not HAVE_QRCODE:
         return None, 0
     try:
-        import base64
-        import io
         buf = io.BytesIO()
         q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=QR_BOX, border=4)
         q.add_data(text)
@@ -165,16 +165,12 @@ def proxy_allowed(sub, method):
     return False
 
 
-def _module_loaded(module_id):
+def _module_loaded(host, module_id):
     """! @brief Is this plugin registered on this server (core when module_id is None)?"""
     if module_id is None:
         return True
-    try:
-        from modules import registry
-    except Exception:
-        return False
-    lm = registry._plugins.get(module_id)
-    return bool(lm is not None and lm.registered)
+    check = getattr(host.core, "module_loaded", None)
+    return bool(check and check(module_id))
 
 
 def _backoff(attempts):
@@ -1580,12 +1576,9 @@ def register(host):
     # -- phone API v2 (PHONE_API.md): caps, ranged frames, sealed API proxy ---
     def _feature_on(key):
         """! @brief The account holds read on `key` and this machine doesn't deny it."""
-        try:
-            import capabilities
-            if capabilities.capability_denials().get(key) is False:
-                return False
-        except Exception:
-            pass
+        denials = getattr(host.core, "capability_denials", None)
+        if denials is not None and denials().get(key) is False:
+            return False
         return _may(key)
 
     def inbound_caps():
@@ -1596,7 +1589,7 @@ def register(host):
             return _denied()
         if _phones_only(peer):
             return _phones_only(peer)
-        mods = {k: bool(_module_loaded(mid) and _feature_on(feat)) for k, mid, feat in CAPS_MODULES}
+        mods = {k: bool(_module_loaded(host, mid) and _feature_on(feat)) for k, mid, feat in CAPS_MODULES}
         u = g.get("user") or {}
         name = u.get("username", "") if u.get("id") else ""
         body = {"ok": True, "api": PHONE_API, "chunk": crypto.CHUNK, "modules": mods,
@@ -1943,7 +1936,6 @@ def register(host):
     def _lan_url():
         """! @brief This server as the browser reached it, or (from localhost) its LAN
         address on the same port: what a device on the same network dials."""
-        import socket
         if not has_request_context():
             return ""
         scheme = request.scheme or "http"

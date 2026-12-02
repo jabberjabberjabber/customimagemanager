@@ -24,6 +24,7 @@ from optional_deps import optional_import
 cv2, _HAVE_CV2 = optional_import("cv2")
 
 from . import dedup_core as core
+from . import media_sig
 import common
 
 # Bound from manager in register(); declared so the function bodies resolve.
@@ -273,8 +274,7 @@ def _naive_ctx_scorer():
 # then the scorer registry per kind (anim: HEURDU, video: HEURDUV -> legacy
 # clip CNN, audio: HEARDU) with the naive temporal / audio score as the
 # fallback. A video whose signature cannot be computed (no ffmpeg) stays on
-# the old poster-frame image path.
-from . import media_sig, seq_align
+# the old poster-frame image path. (media_sig: imported at the top)
 
 
 class LazyCtx(dict):
@@ -748,12 +748,12 @@ def _embedded_fields(path):
     across EXIF / IPTC / XMP (schema-mapped and unknown alike). Readers come
     from the metadata module; missing ones are skipped."""
     out = {}
-    for label, mod_name, fn_name, coll_key in (("EXIF", "exif_import", "read_exif", "groups"),
-                                               ("IPTC", "iptc_import", "read_iptc", "records"),
-                                               ("XMP",  "xmp_import",  "read_xmp",  "namespaces")):
+    readers = (_HOST.get_service("metadata_readers") if _HOST is not None else None) or {}
+    for label, key, coll_key in (("EXIF", "exif", "groups"), ("IPTC", "iptc", "records"), ("XMP", "xmp", "namespaces")):
+        if key not in readers:
+            continue
         try:
-            mod = __import__(mod_name)
-            data = getattr(mod, fn_name)(path) or {}
+            data = readers[key](path) or {}
         except Exception:
             continue
         for coll in data.get(coll_key, []) or []:
@@ -1345,7 +1345,6 @@ def _dedup_run(force):
             _scorers.clear_errors()
         fallbacks = set()                         # scorer ids that answered instead of model_id
         exclusions = core.load_exclusion_set()
-        from .module import CONFIRM_THRESHOLD
 
         def verify(group_row_indices):
             group_row_indices.sort(
@@ -1435,7 +1434,7 @@ def _dedup_run(force):
             # pixels are identical are pinned to 1.0 (images only; cheap next
             # to the decode that already happened).
             for (p, q), pr in list(probs.items()):
-                if pr >= CONFIRM_THRESHOLD and not mem[p][2] and not mem[q][2]:
+                if pr >= core.CONFIRM_THRESHOLD and not mem[p][2] and not mem[q][2]:
                     a_, b_ = mem[p][1], mem[q][1]
                     if a_.shape == b_.shape and np.array_equal(a_, b_):
                         probs[(p, q)] = 1.0

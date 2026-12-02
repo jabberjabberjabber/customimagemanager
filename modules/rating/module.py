@@ -87,6 +87,14 @@ def register(host):
             v in [p["id"] for p in host.broker.providers_for("iqa")] else v
     host.add_config_key("iqa_model", default="brisque",
                         on_change=_on_iqa_model)
+
+    def _adopt_saved_pick():
+        """! @brief A config from before the broker kept model picks has the IQA choice
+        only in iqa_model: carry it over once every provider has registered."""
+        pick = host.config.get("iqa_model")
+        if pick and host.broker.selected_id("iqa") is None and host.broker.select("iqa", pick)[0]:
+            host.persist_model_selection()
+    host.on_startup(_adopt_saved_pick)
     def _to_stars(q, blank=False):
         """! @brief Normalized quality (0..1, higher=better) -> 0..5 half-stars.
 
@@ -305,10 +313,8 @@ def register(host):
         if not filenames:
             return jsonify({"success": True, "scored": 0, "total": 0,
                             "note": tr("msg.nothing")})
-        total = len(filenames); host.config["discover_cancel"] = False; scored = 0
+        total = len(filenames); scored = 0
         for i, fn in enumerate(filenames):
-            if host.config.get("discover_cancel"):
-                break
             fp = host.safe_path(host.media_dir, fn)
             if not fp or not os.path.exists(fp):
                 continue
@@ -363,11 +369,9 @@ def register(host):
             return jsonify({"success": False, "error": tr("msg.none_eligible")})
         bb = body.get("brisque_bad"); qb = body.get("quality_bad")
         write_flags = bool(body.get("flag_junk", True)) and not body.get("dry_run")
-        total = len(filenames); host.config["discover_cancel"] = False
+        total = len(filenames)
         bad, scored = [], 0
         for i, fn in enumerate(filenames):
-            if host.config.get("discover_cancel"):
-                break
             fp = host.safe_path(host.media_dir, fn)
             if not fp or not os.path.exists(fp):
                 continue

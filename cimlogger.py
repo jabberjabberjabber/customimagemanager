@@ -16,6 +16,7 @@ import functools
 import faulthandler
 import logging
 from logging.handlers import RotatingFileHandler
+from flask import g, request, has_request_context
 
 os.makedirs("logs", exist_ok=True)
 
@@ -103,7 +104,6 @@ def _current_actor():
             request. Never raises.
     """
     try:
-        from flask import g, request, has_request_context
         if not has_request_context():
             return "system", "", ""
         u = g.get("user") if g else None
@@ -144,7 +144,6 @@ def audited(action, *fields):
         def wrap(*a, **k):
             resp = fn(*a, **k)
             try:
-                from flask import request
                 body = request.get_json(silent=True) or {}
                 parts = []
                 for f in fields:

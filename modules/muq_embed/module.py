@@ -17,6 +17,7 @@ Tracks are embedded as the mean over `muq_window` s crops from the middle
 import contextlib
 import threading
 
+import inspect
 import numpy as np
 
 import model_registry
@@ -26,6 +27,10 @@ from optional_deps import optional_import
 torch, _HAVE_TORCH = optional_import("torch")
 librosa, _HAVE_LIBROSA = optional_import("librosa")
 MuQMuLan, _HAVE_MULAN = optional_import("muq", attr="MuQMuLan", quiet=True)
+# compat shims for newer transformers (MuQ's own deps; absent = nothing to patch)
+EasyDict, _ = optional_import("easydict", attr="EasyDict", quiet=True)
+Wav2Vec2ConformerEncoder, _ = optional_import(
+    "transformers.models.wav2vec2_conformer.modeling_wav2vec2_conformer", attr="Wav2Vec2ConformerEncoder", quiet=True)
 MuQ, _HAVE_MUQ = optional_import("muq", attr="MuQ", quiet=True)
 
 AVAILABLE = bool(_HAVE_TORCH and _HAVE_LIBROSA and _HAVE_MULAN and _HAVE_MUQ)
@@ -62,9 +67,7 @@ def _easydict_attn_compat():
     EasyDicts made while this is active get "eager" (EasyDict copies class attributes
     into each instance), so the model's config keeps it after the block; other
     EasyDicts in the process are left alone."""
-    try:
-        from easydict import EasyDict
-    except ImportError:
+    if EasyDict is None:
         yield
         return
     with _compat_lock:
@@ -84,11 +87,7 @@ def _hidden_states_compat(model):
     layer). Where the encoder's forward has no output_hidden_states of its own, wrap
     it: the input of every layer plus the final layer-norm output are collected with
     hooks, as transformers 4 returned them. A no-op on transformers 4."""
-    import inspect
-    try:
-        from transformers.models.wav2vec2_conformer.modeling_wav2vec2_conformer import \
-            Wav2Vec2ConformerEncoder
-    except ImportError:
+    if Wav2Vec2ConformerEncoder is None:
         return model
     for enc in model.modules():
         if not isinstance(enc, Wav2Vec2ConformerEncoder) or getattr(enc, "_cim_hs", False):

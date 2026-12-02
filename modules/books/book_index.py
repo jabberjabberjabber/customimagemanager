@@ -80,7 +80,6 @@ import html as _html
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 
-import media_types as _mt
 
 import numpy as np
 import base64 as _b64
@@ -123,7 +122,7 @@ UNAMBIGUOUS_BOOK_EXTS = {
 #    directory context, so they must NOT be accepted blind on upload - only the
 #    MEDIA_DIR walk, which can see that context, may classify them.
 KIND_AMBIGUOUS_BOOK_EXTS = {
-    '.pdf',      # book | comic | scanned junk    → sniffable ('%PDF-'), kind TBD
+    '.pdf',      # book | comic | scanned junk    -> sniffable ('%PDF-'), kind TBD
     '.doc',      # book | any OLE2 compound file
 }
 SIGNATURE_AMBIGUOUS_BOOK_EXTS = {
@@ -1991,7 +1990,7 @@ def _extract_via_calibre(abs_path: str, fmt: str) -> ExtractResult:
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, 'out.epub')
         try:
-            cmd, env = _mt.calibre_command('ebook-convert', abs_path, out)   # away from the app's lxml
+            cmd, env = _media.calibre_command('ebook-convert', abs_path, out)   # away from the app's lxml
             p = subprocess.run(cmd, capture_output=True, timeout=900, env=env)
         except subprocess.TimeoutExpired:
             return ExtractResult('failed', error='ebook-convert timed out (>15 min)')

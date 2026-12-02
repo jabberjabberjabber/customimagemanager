@@ -52,10 +52,15 @@ cv2, _HAVE_CV2 = optional_import("cv2")
 
 from . import seq_align
 
-try:
-    import media_types as mt
-except Exception:                       # pragma: no cover - app always has it
-    mt = None
+## @brief The app's media-type registry (host.media), set by the dedup module's register();
+## None until then (kind checks answer False, animated JXL is not decoded).
+mt = None
+
+
+def bind(media):
+    """! @brief Use the app's media-type registry (host.media)."""
+    global mt
+    mt = media
 
 ANIM_MAX_FRAMES = 30          # <= this many source frames: HEURDU (animation); more: HEURDUV (video)
 VIDEO_FPS = 1.0               # video sampling rate for signatures / naive / HEURDUV

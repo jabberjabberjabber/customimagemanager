@@ -290,6 +290,10 @@
       "regroup_name_ph": "new person's name (optional)",
       "regroup_go": "Split into {n}",
       "regroup_done": "Split off {n} new person(s)"
+    },
+    "review": {
+      "one_sided": "one-sided {line} link (fix it in People)",
+      "one_sided_title": "Relationships linked on one side only | {n}"
     }
   },
   "msg": {

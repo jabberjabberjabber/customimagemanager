@@ -70,6 +70,7 @@ rasterize(), so a sidecar written by one reads back under the other. Force a
 backend with mask_to_svg_paths(..., backend="cv2"|"vtracer") for testing.
 """
 
+import re
 import numpy as np
 
 try:
@@ -178,7 +179,6 @@ def _normalize_vtracer_svg(svg, W, H):
     transform="translate(tx,ty)" that positions the shape in the image; we must
     add that offset back before normalizing, or every shape lands in the corner.
     Multiple <path> elements are concatenated into one `d`. Returns ''."""
-    import re
     out = []
     for tag in re.findall(r'<path\b[^>]*>', svg or ""):
         dm = re.search(r'\bd="([^"]+)"', tag)
@@ -200,7 +200,6 @@ def _renorm_d(d, W, H, tx=0.0, ty=0.0):
     """! @brief Renormalize one object-local pixel-space `d` string to [0,1] against
     (W,H), adding the path's (tx,ty) translate offset first, and re-rounding to
     the compact 4-decimal form the cv2 backend uses. Handles M/L/C/Z."""
-    import re
     tokens = re.findall(r'[MLCSQTZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?', d)
     out = []
     i, n = 0, len(tokens)
@@ -345,7 +344,6 @@ def svg_d_to_points(d):
     Béziers (vtracer backend), flattening curves to polylines. Returns []."""
     if not d:
         return []
-    import re
     tokens = re.findall(r'[MLCZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?', d)
     loops, cur = [], []
     i, n = 0, len(tokens)

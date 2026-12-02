@@ -25,9 +25,6 @@ import time
 
 from flask import g, jsonify, request
 
-import features
-from cimlogger import audit
-
 MANIFEST = {
     "id":          "api_keys",
     "name":        "API keys",
@@ -38,6 +35,11 @@ MANIFEST = {
     "pip":         [],
     "assets":      ["api_keys.js"],
 }
+
+## @brief The core's permission catalog and audit log (host.core.features / host.core.audit),
+## set in register().
+features = None
+audit = None
 
 PREFIX = "cim"
 SCOPES = ("all", "personal")
@@ -60,6 +62,8 @@ def _public(r):
 
 
 def register(host):
+    global features, audit
+    features, audit = host.core.features, host.core.audit
     host.add_table("""
         CREATE TABLE IF NOT EXISTS auth_api_keys (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,

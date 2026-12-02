@@ -82,7 +82,7 @@ function makeViewer(prefix, opts) {
   function regionsFor() { return isMain ? currentRegions : self.regions; }
   function regionsVisible() {
     const t = P('toggle_regions');
-    return t ? t.checked : true;    // review viewer has no toggle → always on
+    return t ? t.checked : true;    // review viewer has no toggle -> always on
   }
   function activeIdx() { return isMain ? activeRegionIdx : -1; }
 
@@ -172,7 +172,7 @@ function makeViewer(prefix, opts) {
   function applyMediaLayout(w, h) {
     const reg = isMain ? document.getElementById('editor_region') : null;
     if (!reg) return;
-    const vertical = !(w && h) || h >= w; // portrait/square/unknown → side-by-side
+    const vertical = !(w && h) || h >= w; // portrait/square/unknown -> side-by-side
     reg.classList.toggle('vertical', vertical);
     reg.classList.toggle('horizontal', !vertical);
   }

@@ -43,6 +43,7 @@ import html as _h
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as _xesc
 
+import base64
 from optional_deps import optional_import
 
 fitz, _HAVE_FITZ = optional_import("pymupdf", quiet=True)   # PyMuPDF (new name)
@@ -645,7 +646,6 @@ def _cover_opf_folder(path, jpeg):
 
 
 def _cover_fb2(path, jpeg):
-    import base64
     XL = "http://www.w3.org/1999/xlink"
     ET.register_namespace("", FB2_NS)
     ET.register_namespace("l", XL)
@@ -734,7 +734,6 @@ def replace_generated_cover(abs_path, fmt, jpeg):
         _atomic_replace(img, lambda tmp: open(tmp, "wb").write(jpeg))
         return True
     if fmt == "fb2":
-        import base64
         ET.register_namespace("", FB2_NS)
         ET.register_namespace("l", "http://www.w3.org/1999/xlink")
         tree = ET.parse(abs_path)

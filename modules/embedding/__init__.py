@@ -25,14 +25,16 @@ import threading
 import time
 from collections import Counter, OrderedDict
 
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from flask import request, jsonify
 
-import media_types
 
 import object_grouping as og
 from modules.model_broker import NoProviderError
 from optional_deps import optional_import
+
+_torch, _HAVE_TORCH = optional_import("torch", quiet=True)    # the local CNN embedder needs it
 
 
 class _PartialFailure(RuntimeError):
@@ -426,7 +428,7 @@ def register(host):
         "embed", "cnn", label="Local CNN", family="torchvision", sizes=_CNN_ARCHS,
         loader=lambda: _cnn_handle(_cnn_choice()),
         transform=None,
-        available=lambda: __import__("optional_deps").optional_import("torch")[1],
+        available=lambda: _HAVE_TORCH,
         reason="pip install torch torchvision", cost_mb=300)
     def _stage_embeddings_with(db, file_list, loader, embed_fn, model_tag,
                                mtime_of=None, force=False, progress=None,
@@ -570,7 +572,6 @@ def register(host):
     def _decoder():
         with _decode_pool_lock:
             if _decode_pool["ex"] is None:
-                from concurrent.futures import ThreadPoolExecutor
                 _decode_pool["ex"] = ThreadPoolExecutor(max_workers=8, thread_name_prefix="embed-decode")
             return _decode_pool["ex"]
 
@@ -946,7 +947,7 @@ def register(host):
             if r is None:
                 continue                          # vector for a file no longer indexed
             entries.append({"kind": "image", "filename": n,
-                            "tags": __import__("json").loads(r["tags"] or "[]"),
+                            "tags": json.loads(r["tags"] or "[]"),
                             "description": r["description"] or "",
                             "width": r["width"] or 0, "height": r["height"] or 0,
                             "score": round(sc, 4)})
@@ -1371,7 +1372,7 @@ def register(host):
         fp, err = host.core.resolve_media(filename)
         if err:
             return err
-        kind = media_types.kind(filename)
+        kind = host.media.kind(filename)
         finder = _similar_finders.get(kind) if kind not in ("image", "video") else None
         if finder is not None:
             hits, entries, err = finder(filename, top_k)
@@ -1393,7 +1394,7 @@ def register(host):
     # Provide embedding functions for other modules
     _iter_embeddings_ordered.current_tag = _embed_tag       # trainer: which space to sample from
     host.provide_service("embedding", {
-        "embed_image": lambda img: _handle()(img),      # whatever Models → Embeddings picked
+        "embed_image": lambda img: _handle()(img),      # whatever Models -> Embeddings picked
         "search_by_vector": _search_by_vector,
         "search_by_image": _search_by_image,
         "stage_embeddings_with": _stage_embeddings_with,

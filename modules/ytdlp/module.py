@@ -523,7 +523,7 @@ def register(host):
                         host.logger.warning(f"ytdlp on_file failed for {path}: {e}")
                 yield path, meta
         finally:
-            stop.set()                        # generator closed → abort the job
+            stop.set()                        # generator closed -> abort the job
         err = err_box.get("err") or (errors[-1] if errors else None)
         if err and not n:
             raise RuntimeError(str(err)[:300])

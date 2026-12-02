@@ -97,7 +97,7 @@
     <!-- Auto-label: type what to find, the vision LLM boxes it on every image in
          the set. No saved AI action needed. Repeat per component. -->
     <details id="tr_auto" class="border-t border-gray-700 pt-2" data-feature="ai.trainer.keep" open>
-      <summary class="text-xs font-bold text-emerald-300 cursor-pointer select-none">{{ t('trainer.ui.pane.al_title') }}</summary>
+      <summary class="text-xs font-bold text-green-300 cursor-pointer select-none">{{ t('trainer.ui.pane.al_title') }}</summary>
       <div class="space-y-2 mt-2">
         <input id="tr_al_prompt" type="text" placeholder='{{ t('trainer.ui.pane.al_prompt_ph') }}'
           onkeydown="if(event.key==='Enter')trAutoLabel()" oninput="trAlPromptInput()"
@@ -118,16 +118,16 @@
           </select>
           <label class="flex items-center gap-1 text-xs text-gray-300 whitespace-nowrap"
                  title="{{ t('trainer.ui.pane.al_confirm_tip') }}">
-            <input id="tr_al_confirm" type="checkbox" checked class="accent-emerald-500"> {{ t('trainer.ui.pane.al_confirm') }}</label>
+            <input id="tr_al_confirm" type="checkbox" checked class="accent-green-500"> {{ t('trainer.ui.pane.al_confirm') }}</label>
         </div>
         <div class="flex gap-2">
           <button id="tr_al_go" onclick="trAutoLabel()"
-            class="flex-1 bg-emerald-700 hover:bg-emerald-600 py-1.5 rounded font-bold text-sm">{{ t('trainer.ui.pane.al_go') }}</button>
+            class="flex-1 bg-green-700 hover:bg-green-600 py-1.5 rounded font-bold text-sm">{{ t('trainer.ui.pane.al_go') }}</button>
           <button id="tr_al_stop" onclick="trAutoLabelCancel()"
             class="hidden bg-red-800 hover:bg-red-700 px-3 py-1.5 rounded text-sm">{{ t('common.stop') }}</button>
         </div>
         <div id="tr_al_progress" class="hidden">
-          <div class="h-1.5 bg-gray-700 rounded overflow-hidden"><div id="tr_al_bar" class="h-full bg-emerald-500" style="width:0%"></div></div>
+          <div class="h-1.5 bg-gray-700 rounded overflow-hidden"><div id="tr_al_bar" class="h-full bg-green-500" style="width:0%"></div></div>
           <p id="tr_al_text" class="text-xs text-gray-400 mt-1"></p>
         </div>
         <div id="tr_al_summary" class="space-y-1 max-h-40 overflow-y-auto"></div>

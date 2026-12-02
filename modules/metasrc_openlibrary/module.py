@@ -32,7 +32,7 @@ def register(host):
                                    "identifiers": {"openlibrary": d["key"].rsplit("/", 1)[-1]}}})
         return out
 
-    def detail(key):                       # works/OL...W → description
+    def detail(key):                       # works/OL...W -> description
         w = reg.http_json(f"{_API}{key}.json")
         desc = w.get("description", "")
         return {"description": desc.get("value", "") if isinstance(desc, dict) else desc}

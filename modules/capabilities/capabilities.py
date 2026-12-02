@@ -8,7 +8,6 @@ CIM_FORCE_CAPS=a,b forces capabilities on, for UI testing.
 """
 
 import importlib.util
-import os
 import functools
 
 

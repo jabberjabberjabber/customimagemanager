@@ -25,6 +25,11 @@ import shutil
 import subprocess
 import threading
 import time
+import tempfile
+import json
+
+import numpy as np
+from PIL import Image, ImageFile
 
 ## @brief Level names by upper bound of the damage fraction, mildest first.
 LEVELS = (("ok", 0.0), ("minor", 0.01), ("moderate", 0.10), ("major", 0.50), ("severe", 0.9999),
@@ -83,7 +88,6 @@ def result(damage, detail, **extra):
 def trailing_uniform_rows(arr):
     """! @brief Rows at the bottom of an HxW(xC) array that are one flat colour, the same
     colour as the last row (what a decoder leaves where the data ran out)."""
-    import numpy as np
     a = np.asarray(arr)
     if a.ndim == 2:
         a = a[:, :, None]
@@ -108,7 +112,6 @@ GREY_TAIL_MIN_ROWS = 8
 def grey_tail(arr):
     """! @brief (rows, height) of the flat mid-grey (128) band at the bottom of a decoded
     image, rows 0 when there is none (or it is thinner than one JPEG block row)."""
-    import numpy as np
     a = np.asarray(arr)
     if a.ndim == 3 and a.shape[2] == 4:
         a = a[:, :, :3]
@@ -134,7 +137,6 @@ def jxl_partial_ok(path, timeout=120):
     when djxl is not installed."""
     if shutil.which("djxl") is None:
         return None
-    import tempfile
     fd, out = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     try:
@@ -164,7 +166,6 @@ def _failed_check(e):
     """! @brief The exception says the check failed, not the file: out of memory, a
     decompression-bomb guard, a read error from the disk, the file vanishing."""
     try:
-        from PIL import Image
         bomb = (Image.DecompressionBombError,)
     except Exception:
         bomb = ()
@@ -178,7 +179,6 @@ def jxl_strict_ok(path, timeout=300):
     installed / was cut off (None)."""
     if shutil.which("djxl") is None:
         return None
-    import tempfile
     fd, out = tempfile.mkstemp(suffix=".ppm")
     os.close(fd)
     try:
@@ -227,7 +227,6 @@ def image_damage(path, read_image=None, can_decode=True):
                 return result(1.0, "does not decode (djxl fails on it)")
         return invalid("the reader returned no image; it cannot tell whether the file or the "
                        "reader is at fault" + (" (%s)" % err[:160] if err else ""))
-    from PIL import Image, ImageFile
     try:
         with Image.open(path) as im:
             im.load()
@@ -238,7 +237,6 @@ def image_damage(path, read_image=None, can_decode=True):
                     im.seek(i)
                     im.load()
         if first is not None and first.mode == "RGB":
-            import numpy as np
             return _grey_result(np.asarray(first))
         return result(0.0, "")
     except Exception as first_err:
@@ -259,7 +257,6 @@ def image_damage(path, read_image=None, can_decode=True):
             return result(1.0, "does not decode: %s" % (str(e)[:200] or strict_err[:200]))
         finally:
             ImageFile.LOAD_TRUNCATED_IMAGES = old
-    import numpy as np
     rows = trailing_uniform_rows(np.asarray(arr))
     rows = max(1, rows)
     return result(rows / float(max(1, h)), "%d of %d rows lost (%s)" % (rows, h, strict_err[:160]),
@@ -484,7 +481,6 @@ def audio_only(path):
     """
     if shutil.which("ffprobe") is None:
         return None
-    import json
     try:
         p = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                             "stream=index,codec_type,codec_name:stream_disposition=attached_pic",
