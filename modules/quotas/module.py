@@ -115,8 +115,9 @@ def register(host):
                            scopes=("user", "group"),
                            help="Files under the account's personal tree count; admins are never limited.")
     host.add_config_key("quota_default_gb", default=0, validate=_valid_gb)
+    # an admin setting for every account: in Settings -> Users, beside each account's own quota
     host.add_settings_field(key="quota_default_gb", label="Default storage quota (GB)", kind="number",
-                            pane="module", help="For accounts and groups with no quota of their own; 0 = unlimited.")
+                            pane="users", help="For accounts and groups with no quota of their own; 0 = unlimited.")
     host.add_table(_DDL, kind="cache")  # usage counters, rebuilt by a rescan
     host.add_asset("quotas.js")
 

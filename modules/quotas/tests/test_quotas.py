@@ -164,3 +164,11 @@ def test_usage_limits_and_listing(app, client, upload, accounts, host, default_q
     assert rows[USER]["limit_bytes"] == 5 << 30 and rows[USER]["percent"] is not None
     assert rows[ADMIN]["is_admin"] and rows[ADMIN]["limit_bytes"] is None
     _set_quota(client, alice["id"], "")
+
+
+def test_default_quota_is_an_admin_setting_in_users(client, app):
+    """The default storage quota applies to every account: it sits in Settings -> Users
+    (an admin tab), not among the module's own settings; saving it needs settings.users."""
+    f = next(f for f in client.get("/api/modules").get_json()["settings_fields"] if f["key"] == "quota_default_gb")
+    assert f["pane"] == "users"
+    assert app._settings_tab_for_key("quota_default_gb") == "users"

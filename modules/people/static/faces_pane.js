@@ -8,7 +8,6 @@ let _faceClusters = [];
 // Texts: modules/people/locales (people.ui.faces.*).
 const _facesT = (k, p) => _t('people.ui.faces.' + k, p);
 const _facesH = (k, p) => escapeHtml(_facesT(k, p));
-let _faceShowDrawn = false;   // list drawn-looking clusters the server folded away
 let _faceShowHidden = false;  // list people hidden from people lists (Hide on a card)
 
 /** @brief Hand the chips in scope to the shared thumbnail loader (CIMLazy in globals.js),
@@ -208,51 +207,49 @@ function _renderFaceCluster(c) {
   return `
       <div id="fcluster_${c.id}" class="bg-gray-800 rounded border ${c.confirmed
           ? 'border-green-700' : 'border-gray-700'} p-2${c.hidden ? ' opacity-60' : ''}" data-name="${(c.name||'').replace(/"/g,'&quot;')}">
-        <div class="flex items-center gap-2 mb-2">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2">
           <button onclick="toggleClusterFav(${c.id})" data-fav="${c.favorite ? 1 : 0}"
             title="${escapeHtml(_t(c.favorite ? 'people.ui.person.fav_on' : 'people.ui.person.fav_off'))}"
             class="text-base leading-none ${c.favorite ? 'text-amber-400' : 'text-gray-500 hover:text-amber-300'}">${c.favorite ? '★' : '☆'}</button>
           <input value="${(c.name || '').replace(/"/g, '&quot;')}"
                  placeholder="${_facesH('who')}" id="fname_${c.id}"
                  onkeydown="if(event.key==='Enter')nameCluster(${c.id})"
-                 class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600
+                 class="flex-1 min-w-[10rem] p-1.5 bg-gray-700 rounded border border-gray-600
                         text-sm text-white">
           <span class="text-[10px] text-gray-500">${c.count}</span>
           ${_personAttrs(c)}
           ${!c.name && c.name_hint ? `<button onclick="useNameHint(${c.id})"
               title="${_facesH('hint_title', { n: c.name_hint_n })}"
-              class="text-[10px] bg-emerald-800 hover:bg-emerald-700 px-1.5 py-0.5 rounded">${_facesH('hint_use', { name: (c.name_hint || '').replace(/[<>"&]/g, '') })}</button>` : ''}
-          ${c.drawn >= 0.3 ? `<span title="${_facesH('drawn_title')}"
-              class="text-[10px] ${c.drawn >= 0.55 ? 'text-amber-400' : 'text-gray-500'}">✏ ${c.drawn.toFixed(2)}</span>` : ''}
+              class="text-[10px] bg-emerald-800 hover:bg-emerald-700 px-1.5 py-0.5 rounded whitespace-nowrap">${_facesH('hint_use', { name: (c.name_hint || '').replace(/[<>"&]/g, '') })}</button>` : ''}
           <button onclick="nameCluster(${c.id})"
-            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('name_all')}
           </button>
           <button onclick="mergeInto(${c.id})" title="${_facesH('merge_title')}"
-            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('merge')}
           </button>
           <button onclick="regroupPerson(${c.id})" title="${_facesH('regroup_title')}" data-write-gate="tab.faces"
-            class="text-xs bg-teal-700 hover:bg-teal-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-teal-700 hover:bg-teal-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('regroup')}
           </button>
           <button onclick="openPerson(${c.id})"
-            class="text-xs bg-blue-700 hover:bg-blue-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-blue-700 hover:bg-blue-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('person')}
           </button>
           <button onclick="markClusterUnknown(${c.id})"
             title="${_facesH('mark_unknown_title')}"
-            class="text-xs bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('mark_unknown')}
           </button>
           <button onclick="toggleClusterHidden(${c.id})" data-write-gate="tab.faces"
             title="${_facesH(c.hidden ? 'unhide_title' : 'hide_title')}"
-            class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold">
+            class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH(c.hidden ? 'unhide' : 'hide')}
           </button>
           <button onclick="markClusterNotReal(${c.id})"
             title="${_facesH('not_real_title')}"
-            class="text-xs bg-red-800 hover:bg-red-700 px-2 py-1 rounded font-bold">
+            class="text-xs bg-red-800 hover:bg-red-700 px-2 py-1 rounded font-bold whitespace-nowrap">
             ${_facesH('not_real')}
           </button>
         </div>
@@ -418,7 +415,7 @@ async function loadFaces() {
   // a reload keeps the old list until the new one is in, so the scroll position survives
   if (!el.children.length) el.innerHTML = '<div class="text-xs text-gray-500 p-2">' + escapeHtml(_t('common.loading')) + '</div>';
   try {
-    const qs = [_faceShowDrawn ? 'show_drawn=1' : '', _faceShowHidden ? 'show_hidden=1' : ''].filter(Boolean).join('&');
+    const qs = _faceShowHidden ? 'show_hidden=1' : '';
     const r = await fetch('/api/faces/clusters' + (qs ? '?' + qs : ''));
     const d = await r.json();
     _faceClusters = d.clusters || [];
@@ -434,16 +431,6 @@ async function loadFaces() {
     if (badge) badge.textContent = _faceClusters.length || '';
     document.getElementById('faces_status').textContent =
       _facesT('status', { n: _faceClusters.length, u: d.unclustered });
-    const dbar = document.getElementById('faces_drawn_bar');
-    if (dbar) {
-      const n = d.drawn_hidden || 0;
-      dbar.classList.toggle('hidden', !n && !_faceShowDrawn);
-      dbar.innerHTML = _faceShowDrawn
-        ? `${_facesH('drawn_showing')} <a href="#" onclick="toggleDrawnClusters();return false" class="underline">${_facesH('drawn_hide')}</a>`
-        : `${_facesH('drawn_hidden', { n })} `
-          + `<a href="#" onclick="toggleDrawnClusters();return false" class="underline">${_facesH('drawn_show')}</a>`;
-    }
-
     const hbar = document.getElementById('faces_hidden_bar');
     if (hbar) {
       const n = d.hidden_people || 0;
@@ -674,11 +661,6 @@ async function changeFacePerson(id, rel) {
   if (from && to !== from) _dropFaceLocal(id, msg);
   else if (!to && !from) keepScroll('faces_list', loadFaces);
   else document.getElementById('faces_status').textContent = msg;
-}
-
-function toggleDrawnClusters() {
-  _faceShowDrawn = !_faceShowDrawn;
-  keepScroll('faces_list', loadFaces);
 }
 
 async function markClusterNotReal(cid) {

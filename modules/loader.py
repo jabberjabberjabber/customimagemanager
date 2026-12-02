@@ -165,8 +165,26 @@ def _dep_installed(dep):
     return any(_one_installed(a) for a in _alternatives(dep))
 
 
+## @brief Packages whose automatic install (pip) failed: this process's, plus the last
+## start-time check's (module_deps.py runs in its own process before the app and
+## leaves them in FAILED_FILE).
+FAILED_INSTALLS = set()
+FAILED_FILE = os.path.join("logs", "module_deps_failed.json")
+
+
+def _failed_installs():
+    try:
+        with open(FAILED_FILE, encoding="utf-8") as fh:
+            return FAILED_INSTALLS | set(json.load(fh) or [])
+    except (OSError, ValueError, TypeError):
+        return set(FAILED_INSTALLS)
+
+
 def _missing_message(dep, what="pip dependency"):
-    """! @brief One line on a dep that isn't installed (or is too old), with the fix."""
+    """! @brief One line on a dep that isn't installed (or is too old), with the fix: the
+    Python the app runs on and the command for it. A `pip install` typed in a shell
+    often lands in another Python (the system's, another venv), which is why a package
+    can be "installed" and still missing here."""
     alts = _alternatives(dep)
     olds = [f"{_dist_name(a)} {_installed_version(a)}" for a in alts
             if _SPEC_RE.search(_split_dep(a)[0].split("@")[0]) and _installed_version(a)]
@@ -174,6 +192,23 @@ def _missing_message(dep, what="pip dependency"):
     if all(_protected(_dist_name(a)) for a in alts):
         msg += "; it is part of the core install: rerun ./install.sh (or ./update.sh)"
     return msg
+
+
+def _install_hint(dep):
+    """! @brief What to add to a "not installed" line a person reads (the Modules tab, the
+    start-up warning): whether the automatic install failed, and the Python the app
+    runs on with the command for it. A `pip install` typed in a shell often lands in
+    another Python (the system's, another venv), which is why a package can be
+    "installed" and still missing here."""
+    alts = _alternatives(dep)
+    if all(_protected(_dist_name(a)) for a in alts):
+        return ""
+    spec = _split_dep(alts[0])[0].strip()
+    out = ""
+    if any(_canon(_dist_name(a)) in _failed_installs() for a in alts):
+        out += "; the app's automatic install of it failed (pip's output is in the console)"
+    return out + (f"; the app runs on {sys.executable}: install it there with "
+                  f"\"{sys.executable}\" -m pip install \"{spec}\"")
 
 
 def _dep_problem(dep):
@@ -322,6 +357,7 @@ def _pip(pkgs, logger):
     importlib.invalidate_caches()
     if not ok:
         logger.warning("pip install failed for: %s" % " ".join(pkgs))
+        FAILED_INSTALLS.update(_canon(_dist_name(p)) for p in pkgs)
     return ok
 
 
@@ -563,6 +599,13 @@ class ModuleRegistry:
                 got = _pip_install(need, log)
                 if got:
                     done[pid] = got
+        # what failed this time, for the app's "not installed" messages (a success clears it)
+        try:
+            os.makedirs(os.path.dirname(FAILED_FILE), exist_ok=True)
+            with open(FAILED_FILE, "w", encoding="utf-8") as fh:
+                json.dump(sorted(FAILED_INSTALLS), fh)
+        except OSError:
+            pass
         return done
 
     def current_state(self):
@@ -619,7 +662,7 @@ class ModuleRegistry:
             if lm.registered:
                 continue
             # 1. required deps, checked before any of the module's code runs
-            why = next((_missing_message(d) for d in lm.manifest.get("pip", [])
+            why = next((_missing_message(d) + _install_hint(d) for d in lm.manifest.get("pip", [])
                         if not _dep_installed(d)), None)
             # 2. its code
             if not why and not self._import(lm):

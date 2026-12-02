@@ -44,6 +44,7 @@ from flask import g, request, jsonify, send_file, has_request_context, redirect
 from modules.model_broker import NoProviderError
 from . import music_lib as ml
 from . import music_import
+from . import seasons as seas
 
 MANIFEST = {
     "id":          "music",
@@ -1285,25 +1286,45 @@ def register(host):
 
     # -- radio: a route through the whole library, round after round -------
     # One round = every eligible track once, ordered as a smooth walk through
-    # embedding space (music_lib.route_playlist). Seasonal tracks stay out;
+    # embedding space (music_lib.route_playlist). Seasonal tracks play only in their
+    # season (seasons.py), or in their season's own radio;
     # low-rated tracks sit some rounds out; loved tracks may come round twice,
     # never within `music_radio_min_gap_hours` of playback. Each round starts
     # where the last one ended, so the walk keeps going instead of jumping.
     host.add_config_key("music_radio_min_gap_hours", default=4.0,
                         validate=lambda v: max(0.0, min(72.0, float(v if v not in (None, "") else 4.0))))
-    host.add_config_key("music_radio_seasonal_terms",
-                        default="christmas, xmas, noel, holiday, halloween, easter, hanukkah, "
-                                "valentine, new year, thanksgiving, carol, jingle",
+    # the one list of seasonal terms from before seasons: read once, into a season
+    host.add_config_key("music_radio_seasonal_terms", default=seas.OLD_TERMS_DEFAULT,
                         validate=lambda v: str(v or ""))
+    host.add_config_key("music_radio_seasons", default=[dict(x) for x in seas.DEFAULT_SEASONS],
+                        validate=seas.clean)
     host.add_config_key("music_radio_seasonal_cutoff", default=0.0,
                         validate=lambda v: max(0.0, min(1.0, float(v if v not in (None, "") else 0.0))))
     host.add_config_key("music_radio_min_stars", default=0,
                         validate=lambda v: max(0, min(5, int(v or 0))))
     host.add_settings_field(key="music_radio_min_gap_hours", label="Radio: hours of playback before a track may repeat",
                             kind="number", pane="module", help="Applies to repeats within and across rounds.")
-    host.add_settings_field(key="music_radio_seasonal_terms", label="Radio: seasonal terms to leave out",
-                            kind="text", pane="module",
-                            help="Comma-separated. Matched against title / album / genre / tags / comment.")
+    host.add_settings_field(key="music_radio_seasons", label="Radio: seasons", kind="rows", pane="module",
+                            columns=[{"key": "name", "label": "Season", "placeholder": "Winter"},
+                                     {"key": "terms", "label": "Songs with these words", "placeholder": "snow, winter"},
+                                     {"key": "start", "label": "From (MM-DD)", "placeholder": "12-01", "optional": True},
+                                     {"key": "end", "label": "To (MM-DD)", "placeholder": "02-28", "optional": True}],
+                            help="A season's songs play in the radio only between its dates (and in its own "
+                                 "radio any time). Words match the title, album, genre, tags or comment. Seasons "
+                                 "may overlap: a song in several plays only while all of them are on. No dates = "
+                                 "only in its own radio.")
+
+    def _migrate_seasonal_terms():
+        """! @brief A changed "seasonal terms" list (before seasons) becomes a season of its
+        own without dates: those songs stayed out of the radio, and still do."""
+        old = (host.config.get("music_radio_seasonal_terms") or "").strip()
+        cur = list(host.config.get("music_radio_seasons") or [])
+        if not old or old == seas.OLD_TERMS_DEFAULT or any(x.get("id") == "legacy" for x in cur):
+            return
+        cur.append({"id": "legacy", "name": "Seasonal (the old list)", "terms": old, "start": "", "end": ""})
+        host.set_config("music_radio_seasons", cur)
+        host.set_config("music_radio_seasonal_terms", seas.OLD_TERMS_DEFAULT)
+    host.on_startup(_migrate_seasonal_terms)
     host.add_settings_field(key="music_radio_seasonal_cutoff", label="Radio: semantic seasonal cutoff",
                             kind="number", pane="module",
                             help="0 = off (try 0.3).")
@@ -1339,29 +1360,25 @@ def register(host):
         except Exception:
             return {}
 
+    def _seasons():
+        return list(host.config.get("music_radio_seasons") or [])
+
     def _seasonal(rows, embs_by_path, embed_text):
-        """! @brief rel_paths to leave out: term match on the tags, plus (opt-in) the
+        """! @brief {rel_path: {season id}}: word match on the tags, plus (opt-in) the
         audio model's own text tower."""
-        terms = [t.strip().lower() for t in (host.config.get("music_radio_seasonal_terms") or "").split(",") if t.strip()]
-        out = set()
-        if terms:
-            rx = re.compile("|".join(re.escape(t) for t in terms))
-            for r in rows:
-                hay = " ".join(str(r[k] or "") for k in ("title", "album", "genre", "tags", "comment")).lower()
-                if rx.search(hay):
-                    out.add(r["rel_path"])
+        semantic = None
         cutoff = float(host.config.get("music_radio_seasonal_cutoff") or 0)
-        if cutoff > 0 and embed_text is not None and terms and embs_by_path:
+        if cutoff > 0 and embed_text is not None and embs_by_path:
             paths = list(embs_by_path)
             M = ml.normalize_matrix(np.vstack([embs_by_path[p] for p in paths]), zscore=_zscore())
-            for t in terms:
+
+            def semantic(t):
                 q = embed_text(t)
                 if q is None or q.shape[0] != M.shape[1]:
-                    continue
+                    return ()
                 q = q / (np.linalg.norm(q) + 1e-9)
-                for i in np.flatnonzero(M @ q >= cutoff):
-                    out.add(paths[int(i)])
-        return out
+                return [paths[int(i)] for i in np.flatnonzero(M @ q >= cutoff)]
+        return seas.classify([dict(r) for r in rows], _seasons(), semantic)
 
     def _place_after_gap(order, dur, item, min_gap, after_idx, embs_by_path):
         """! @brief Insert `item` into `order` at the smoothest spot at least `min_gap`
@@ -1388,8 +1405,9 @@ def register(host):
         order.insert(j + 1, item)
         return j + 1
 
-    def radio_round(seed=None):
-        """! @brief Build the next round. Returns (songs, info, error)."""
+    def radio_round(seed=None, season=None):
+        """! @brief Build the next round: the normal radio (a seasonal song only in its
+        season), or `season`'s own radio (only its songs). Returns (songs, info, error)."""
         _, space, embed_text = _try_audio_handle()
         if not space:
             return [], {}, tr("msg.no_model")
@@ -1405,7 +1423,14 @@ def register(host):
         rng = random.Random(seed)
         stars = _stars()
         min_stars = int(host.config.get("music_radio_min_stars") or 0)
-        skip = _seasonal(list(rows.values()), embs_by_path, embed_text)
+        tagged = _seasonal(list(rows.values()), embs_by_path, embed_text)
+        if season:
+            if not any(x["id"] == season for x in _seasons()):
+                return [], {}, tr("msg.no_season")
+            skip = {p for p in paths if season not in tagged.get(p, ())}
+        else:
+            on = {x["id"] for x in _seasons() if seas.active(x)}
+            skip = {p for p, ids in tagged.items() if not seas.in_normal_radio(ids, on)}
         keep, twice = [], []
         for p in paths:
             if p in skip:
@@ -1484,7 +1509,9 @@ def register(host):
         _radio_set("current", order)
         total = sum(dur.get(p, 240.0) for p in order)
         info = {"round": n_round, "tracks": len(order), "hours": round(total / 3600.0, 1),
-                "seasonal_skipped": len(skip & set(paths)), "rating_skipped": len(paths) - len(skip & set(paths)) - n_rated,
+                "season": next((x["name"] for x in _seasons() if x["id"] == season), "") if season else "",
+                "seasonal_skipped": 0 if season else len(skip & set(paths)),
+                "rating_skipped": len(paths) - len(skip & set(paths)) - n_rated,
                 "repeats": repeats, "versions_skipped": versions_skipped, "space": space}
         return songs_for_ordered(order), info, None
 
@@ -1494,9 +1521,21 @@ def register(host):
         by = {s_["rel_path"]: s_ for s_ in songs_for(list(dict.fromkeys(order)))}
         return [dict(by[p]) for p in order if p in by]
 
+    def radio_seasons():
+        """! @brief The seasons for the radio picker: {id, name, start, end, on (today), songs}
+        (songs counted by their words only: no model is loaded for this)."""
+        w, wp = where()
+        rows = [dict(r) for r in db().execute(
+            f"SELECT rel_path, title, album, genre, tags, comment FROM music{w}", wp)]
+        tagged = seas.classify(rows, _seasons())
+        out = []
+        for x in _seasons():
+            out.append({**x, "on": seas.active(x), "songs": sum(1 for ids in tagged.values() if x["id"] in ids)})
+        return jsonify({"success": True, "seasons": out})
+
     def radio_next():
         d = request.json or {}
-        songs, info, err = radio_round(seed=d.get("seed"))
+        songs, info, err = radio_round(seed=d.get("seed"), season=(d.get("season") or None))
         if err:
             return jsonify({"success": False, "error": err})
         return jsonify({"success": True, "songs": songs, "info": info})
@@ -1653,6 +1692,7 @@ def register(host):
         ("/api/music/shuffle", shuffle, ["POST"], R), ("/api/music/similar", similar, ["POST"], R),
         ("/api/music/radio/next", radio_next, ["POST"], R), ("/api/music/radio/played", radio_played, ["POST"], R),
         ("/api/music/radio/status", radio_status, ["GET"], R),
+        ("/api/music/radio/seasons", radio_seasons, ["GET"], R),
     ):
         host.add_route(rule, fn, methods=methods, feature="tab.music", level=level)
 

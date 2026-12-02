@@ -1,12 +1,17 @@
-"""! @file
+r"""! @file
 @brief Hierarchical keywords: read the keyword paths a file carries (Lightroom
 lr:hierarchicalSubject "A|B|C", digiKam:TagsList "A/B/C", MWG mwg-kw:Hierarchy
 structs) and the path helpers the tag tree uses. Pure functions, no app state.
 
-Storage rule: a tag set from the app as a path ("places/usa/nc" or
-"places|usa|nc") keeps its LEAF in dc:subject (the flat tags list, search,
-tag:) and its FULL PATH in lr:hierarchicalSubject. Inside the app a path is
-always written with "/" between segments.
+Hierarchies come from import only: the keyword paths a file carries (written by
+Lightroom, digiKam, other MWG tools) or a move in the tag browser. A tag typed in
+the app is one tag whatever it holds: "AC/DC" and "24/7" are tags, not paths.
+
+The app's path form (tag_tree.path, tagpath:, the tag browser) joins segments with
+"/" and escapes a "/" or "\" inside a segment with a backslash, so a Lightroom
+keyword "Music|AC/DC" is the node AC/DC under Music ("Music/AC\/DC"), never three
+levels. A typed path may also use Lightroom's "|" between segments (then "/" is
+just a character): tagpath:"Music|AC/DC".
 """
 
 ## @brief The raw-XMP keys a hierarchy is read from.
@@ -44,15 +49,37 @@ def digikam_segments(text):
     return segments(text, ("/", "\\"))
 
 
-def is_path_tag(tag):
-    """! @brief True when a tag typed in the app is a path (two or more segments by "/" or "|")."""
-    t = str(tag or "")
-    return ("/" in t or "|" in t) and len(segments(t)) >= 2
+def esc(seg):
+    """! @brief One segment in the app's path form: "/" and "\" escaped."""
+    return str(seg).replace("\\", "\\\\").replace("/", "\\/")
 
 
 def join(segs):
-    """! @brief The app's form of a path: segments joined with "/"."""
-    return "/".join(segs)
+    """! @brief The app's form of a path: escaped segments joined with "/"."""
+    return "/".join(esc(s) for s in segs)
+
+
+def split(path):
+    """! @brief The segments of a path in the app's form (undoes join)."""
+    out, cur, i, s = [], [], 0, str(path or "")
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s):
+            cur.append(s[i + 1]); i += 2
+            continue
+        if c == "/":
+            out.append("".join(cur)); cur = []
+        else:
+            cur.append(c)
+        i += 1
+    out.append("".join(cur))
+    return [p.strip() for p in out if p.strip()]
+
+
+def leaf(path):
+    """! @brief The last segment of a path in the app's form."""
+    segs = split(path)
+    return segs[-1] if segs else ""
 
 
 def to_lr(segs):
@@ -61,8 +88,12 @@ def to_lr(segs):
 
 
 def norm_path(text):
-    """! @brief A user-typed path ("a/b", "a|b", " a / b ") in the app's form, or ""."""
-    return join(segments(text))
+    r"""! @brief A typed path in the app's form, or "": "a/b" (the app's form, "\/" a
+    slash inside a segment) or Lightroom's "a|b" (then "/" is part of a segment)."""
+    t = str(text or "").strip()
+    if "|" in t and "\\" not in t:
+        return join(lr_segments(t))
+    return join(split(t))
 
 
 def mwg_paths(raw):
@@ -121,16 +152,15 @@ def paths_from_xmp(raw):
 
 
 def under(path, node):
-    """! @brief True when `path` is `node` or below it (both in "/" form, case-insensitive)."""
-    p, n = path.lower(), node.lower().strip("/")
-    return p == n or p.startswith(n + "/")
+    """! @brief True when `path` is `node` or below it (app forms, case-insensitive)."""
+    p, n = [x.lower() for x in split(path)], [x.lower() for x in split(node)]
+    return bool(n) and p[:len(n)] == n
 
 
 def moved(path, src, dst):
-    """! @brief `path` with its `src` prefix replaced by `dst` ("/" forms, `dst` the
+    """! @brief `path` with its `src` prefix replaced by `dst` (app forms, `dst` the
     node's new full path), or None when it is not under `src`.
     """
     if not under(path, src):
         return None
-    rest = path[len(src.strip("/")):].lstrip("/")
-    return dst.strip("/") + ("/" + rest if rest else "")
+    return join(split(dst) + split(path)[len(split(src)):])

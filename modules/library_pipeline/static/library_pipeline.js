@@ -6,10 +6,11 @@
  * applied: every proposed album / tag / move / per-photo run with its dates,
  * places, people and sample thumbnails, ticked entries applied with one click.
  *
- * Editing it: a "Library" graph registered with the pipeline graph editor
- * (pipeline_graph.js) in Settings -> Pipeline, with the same plan panel under
- * the canvas (Preview there runs the graph on screen, unsaved changes included).
- * Without the graph editor the panel still mounts at the end of the Pipeline tab.
+ * Editing it: it is the "library" task pipeline (modules/task_pipeline), drawn on
+ * the pipeline graph editor in Settings -> Pipeline with the other task pipelines;
+ * this module's plan panel sits under that canvas (TaskPipelinePanels.library), and
+ * Preview there runs the graph on screen, unsaved changes included. Without the
+ * graph editor the panel still mounts at the end of the Pipeline tab.
  */
 (function () {
   "use strict";
@@ -32,17 +33,8 @@
     return r.json().catch(() => ({ success: false, error: "HTTP " + r.status }));
   }
 
-  const source = {
-    id: "library", label: T("library"),
-    hint: T("hint"),
-    async load() {
-      const d = await fetch("/api/library_pipeline/graph").then(r => r.json());
-      if (!d.success) throw new Error(d.error || _t("errors.load_failed"));
-      return { graph: d.graph, catalog: d.catalog };
-    },
-    save: graph => window.postSettings({ library_pipeline_graph: graph }),
-    panel: (el, api) => mountPanel(el, api),
-  };
+  /** @brief The graph editor's id of this pipeline (a task pipeline). */
+  const SOURCE = "task:library";
 
   // -- the run panel ---------------------------------------------------------------
   /** @brief Build the panel into `el`; `api` is the graph editor (for the graph on screen). */
@@ -87,7 +79,7 @@
 
   async function preview() {
     const body = {};
-    if (S.api && S.api.current() === "library" && S.api.graph()) body.graph = S.api.graph();
+    if (S.api && S.api.current && S.api.current() === SOURCE && S.api.graph()) body.graph = S.api.graph();
     const d = await post("/api/library_pipeline/run", body);
     if (!d.success) { toast(d.error || T("start_failed")); return; }
     S.picked = new Set();
@@ -167,7 +159,8 @@
   }
 
   // -- registration ----------------------------------------------------------------------
-  (window.CIMPipelineGraphSources = window.CIMPipelineGraphSources || []).push(source);
+  // the plan panel under the "library" task pipeline's canvas
+  (window.TaskPipelinePanels = window.TaskPipelinePanels || {}).library = (el, api) => mountPanel(el, api);
 
   // No graph editor (pipeline_graph off): the panel goes at the end of the Pipeline tab.
   document.addEventListener("module-settings-tab", ev => {
@@ -186,9 +179,9 @@
     }, 0);
   });
 
-  /** @brief Open Settings -> Pipeline on the Library graph (the gallery's "Organise library" entry). */
+  /** @brief Open Settings -> Pipeline on the library task pipeline (the gallery's "Organise library" entry). */
   async function open() {
-    if (window.CIMPipelineGraph) window.CIMPipelineGraph.select("library");
+    if (window.CIMPipelineGraph) window.CIMPipelineGraph.select(SOURCE);
     if (typeof openSettings === "function") await openSettings("module_pipeline");
     const tab = document.querySelector('.settings-tab[data-settings-tab="module_pipeline"]');
     if (tab) tab.click();
@@ -243,5 +236,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", registerButtons);
   else registerButtons();
 
-  window.CIMLibraryPipeline = { refresh, source, open, runLibrary, runSelection, reviewSection };
+  window.CIMLibraryPipeline = { refresh, mountPanel, open, runLibrary, runSelection, reviewSection };
 })();

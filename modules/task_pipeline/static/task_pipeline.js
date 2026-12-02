@@ -50,6 +50,14 @@
           ${d.customised ? "" : `disabled title="${H("is_default")}"`}>${H("reset")}</button>
         <span class="text-[10px] text-gray-500">${d.customised ? H("changed") : H("default_graph")}</span>
       </div>`;
+    // a module's own panel for its pipeline (the library pipeline's plan), under ours
+    const extra = (window.TaskPipelinePanels || {})[p.id];
+    if (typeof extra === "function") {
+      const box = document.createElement("div");
+      box.className = "mt-2";
+      el.appendChild(box);
+      try { extra(box, api); } catch (e) { console.error("task pipeline panel " + p.id, e); }
+    }
     const b = el.querySelector("[data-tp-reset]");
     b.addEventListener("click", async () => {
       if (!confirm(T("reset_confirm", { label: p.label }))) return;

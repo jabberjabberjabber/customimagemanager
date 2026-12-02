@@ -1,5 +1,5 @@
-// Frontend test for modules/library_pipeline: the Library graph source registers with
-// the graph editor, and the plan panel previews, lists and applies a plan.
+// Frontend test for modules/library_pipeline: its plan panel is the "library" task
+// pipeline's panel, and it previews, lists and applies a plan.
 const { page, test, assert, skipUnless } = require("cim");
 const skip = skipUnless("library_pipeline");
 
@@ -10,13 +10,13 @@ const PLAN = { id: 7, status: "planned", finished: 1717400000, log: ["Trips: 1 g
          { id: 1, op: "move", name: "Lisbon with Ana", folder: "2024/Lisbon", files: ["a.jpg"], samples: ["a.jpg"],
            blocked: "moving files is off", facts: { count: 1 } }] };
 
-test("registers the Library graph and the plan panel previews and applies", { skip }, async () => {
+test("the plan panel (under the library task pipeline) previews and applies", { skip }, async () => {
   const b = page({ modules: ["library_pipeline"] });
   assert.deepEqual(b.errors, []);
   const LP = b.window.CIMLibraryPipeline;
-  assert.ok(LP && LP.source.id === "library", "source exposed");
-  const queue = b.window.CIMPipelineGraphSources;
-  assert.ok(queue, "source queued for the graph editor");
+  assert.ok(LP && LP.mountPanel, "panel exposed");
+  assert.equal(typeof b.window.TaskPipelinePanels.library, "function", "registered as the library task pipeline's panel");
+  assert.ok(!(b.window.CIMPipelineGraphSources || []).some(s => s.id === "library"), "no separate library graph any more");
 
   b.api.on("/api/library_pipeline/status", { success: true, llm: true, auto: "off", allow_moves: false,
     state: { running: false, run_id: 7, phase: "", progress: "" }, run: PLAN });
@@ -26,7 +26,7 @@ test("registers the Library graph and the plan panel previews and applies", { sk
 
   const el = b.document.createElement("div");
   b.document.body.appendChild(el);
-  LP.source.panel(el, null);
+  b.window.TaskPipelinePanels.library(el, null);
   await b.tick(20);
   const text = el.textContent;
   assert.match(text, /Lisbon with Ana/);

@@ -67,6 +67,10 @@ def register(host):
         "register_step": register_step,
         "register_pipeline": register_pipeline,
         "run": run,
+        # a run of this graph instead of the saved one (an editor's unsaved graph, a
+        # converted older graph): same evaluator, the other pipelines' graphs as saved
+        "run_with": lambda pid, items, graph, env=None: engine.run(
+            pid, items, {**overrides(), pid: graph}, env=env, log=host.logger.error),
         "graph": lambda pid: engine.graph(pid, overrides()),
         "definition": lambda pid: engine.definition(pid, overrides()),
         "step_enabled": lambda pid, sid: engine.step_enabled(pid, sid, overrides()),

@@ -15,9 +15,24 @@
   const toast = m => (typeof showToast === "function") ? showToast(m) : console.log(m);
   const T = (k, p) => _t("metadata.ui.tags." + k, p);
 
+  /** @brief A node path (the server's form: "/" between levels, "\/" a slash inside a
+   *  name) as a search value: a name holding "/" goes in Lightroom's form, "a|AC/DC". */
+  function tokenPath(path) {
+    if (!path.includes("\\")) return path;
+    const segs = []; let cur = "";
+    for (let i = 0; i < path.length; i++) {
+      const c = path[i];
+      if (c === "\\" && i + 1 < path.length) { cur += path[++i]; continue; }
+      if (c === "/") { segs.push(cur); cur = ""; } else cur += c;
+    }
+    segs.push(cur);
+    return segs.length > 1 ? segs.join("|") : path;     // one level: "AC\/DC" as it is
+  }
+
   /** @brief The search with every tagpath: token replaced by one for `path`. */
   function searchFor(path) {
-    const tok = /[\s"]/.test(path) ? `tagpath:"${path.replace(/"/g, "")}"` : `tagpath:${path}`;
+    const v = tokenPath(path);
+    const tok = /[\s"|]/.test(v) ? `tagpath:"${v.replace(/"/g, "")}"` : `tagpath:${v}`;
     const prev = (S.ctx.q || "").match(/(?:[^\s"]+|"[^"]*"?)+/g) || [];
     return prev.filter(t => !/^-?tagpath:/i.test(t)).concat(tok).join(" ");
   }

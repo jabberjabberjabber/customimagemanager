@@ -162,7 +162,7 @@ def _row_ids(table: str, rel: str, boxes: list) -> list:
 
 def _store_faces(rel: str, img, fboxes: list, infos: list, mode: str) -> list:
     """! @brief Cache one image's embedded faces: vector, geometry, landmarks, detector
-    confidence, gender / age and the drawn score; a vector near a rejected
+    confidence and gender / age; a vector near a rejected
     cluster is tombstoned on arrival. Confirmed names are untouched.
     @return the face_regions id per box (None where no vector was stored)."""
     fs = _faces() or {}
@@ -171,10 +171,7 @@ def _store_faces(rel: str, img, fboxes: list, infos: list, mode: str) -> list:
     for i, b in enumerate(fboxes):
         info = infos[i] if i < len(infos) else {}
         v = info.get("vec")
-        drawn = b.get("_drawn")
-        if drawn is None and fs.get("drawn_score"):
-            drawn = float(fs["drawn_score"](img, b))
-        e = {"drawn": drawn}
+        e = {}
         if info.get("shape") is not None:
             e["shape"] = np.asarray(info["shape"], np.float32).tobytes()
         if b.get("kps"):
@@ -1256,23 +1253,14 @@ def api_face_clusters():
     the least-certain / most-distinct faces to the bottom of each group, making the
     one or two wrongly-merged faces easy to spot and deny."""
     clusters, singles = _cluster_summary(
-        "face_regions", "AVG(COALESCE(drawn,0))",
+        "face_regions", "",
         "id,rel_path,cx,cy,w,h,cluster_id", "faces",
         lambda r: {"id": r[0], "rel": r[1], "cx": r[2], "cy": r[3],
                    "w": r[4], "h": r[5]},
-        extra_to_fields=lambda row: {"drawn": round(float(row[5] or 0.0), 3)},
         flag_filter="COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0",
         sample_limit=60)
     _attach_name_hints(clusters)
     _attach_attributes(clusters)
-    # Drawn-looking clusters are folded away (not deleted) so the threshold can
-    # be tuned after the fact; ?show_drawn=1 lists them too.
-    hide_at = float(state.get("face_hide_drawn") if state.get("face_hide_drawn") is not None else 0.55)
-    drawn_hidden = 0
-    if hide_at < 1.0 and request.args.get("show_drawn", "") not in ("1", "true"):
-        keep = [c for c in clusters if c["name"] or c["drawn"] < hide_at]
-        drawn_hidden = len(clusters) - len(keep)
-        clusters = keep
     dists = _cluster_outlier_dists([c["id"] for c in clusters])
     if dists:
         for c in clusters:
@@ -1296,7 +1284,7 @@ def api_face_clusters():
     # Per-viewer favourites lead; hidden people only with ?show_hidden=1.
     clusters, hidden_n = _people_filter_sort(_annotate(clusters, cluster_key="id"))
     return jsonify({"clusters": clusters, "unclustered": singles,
-                    "unknown": unknown_n, "drawn_hidden": drawn_hidden,
+                    "unknown": unknown_n,
                     "hidden_people": hidden_n,
                     "bodies": _body_on(),
                     "identity": bool(_faces() and _faces()["have_identity_embedder"]())})

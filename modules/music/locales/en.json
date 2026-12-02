@@ -8,10 +8,6 @@
       "label": "Radio: hours of playback before a track may repeat",
       "help": "Applies to repeats within and across rounds."
     },
-    "music_radio_seasonal_terms": {
-      "label": "Radio: seasonal terms to leave out",
-      "help": "Comma-separated. Matched against title / album / genre / tags / comment."
-    },
     "music_radio_seasonal_cutoff": {
       "label": "Radio: semantic seasonal cutoff",
       "help": "0 = off (try 0.3)."
@@ -31,6 +27,16 @@
     "music_organize_on_upload": {
       "label": "Organize uploaded songs into the music library",
       "help": "Move each song to music/<artist>/<album>/ by its tags. upload.py --organize-music / --no-organize-music decide per upload."
+    },
+    "music_radio_seasons": {
+      "label": "Radio: seasons",
+      "help": "A season's songs play in the radio only between its dates (and in its own radio any time). Words match the title, album, genre, tags or comment. Seasons may overlap: a song in several plays only while all of them are on. No dates = only in its own radio.",
+      "columns": {
+        "name": "Season",
+        "terms": "Songs with these words",
+        "start": "From (MM-DD)",
+        "end": "To (MM-DD)"
+      }
     }
   },
   "ui": {
@@ -152,7 +158,12 @@
       "round": "Radio round {round}",
       "off": "Radio off - the current queue keeps playing to its end.",
       "button": "Radio",
-      "badge": "RADIO"
+      "badge": "RADIO",
+      "normal": "Radio: every season that's on",
+      "season_option": "{name} radio ({n} songs)",
+      "season_on": "in season",
+      "season_label": "{season} radio round {round} | {tracks} tracks | {hours} h",
+      "pick_title": "Which radio: the normal one (a seasonal song only in its season), or one season's songs"
     },
     "auto_similar_on": "Next track picked by similarity to the one playing.",
     "auto_similar_off": "Auto-similar off.",
@@ -194,7 +205,7 @@
       "prev": "Previous (or restart)",
       "play_pause": "Play / pause (Space)",
       "auto_similar": "When a track ends, play the most similar unplayed track instead of the next in the queue",
-      "radio": "Play the whole library as one route through embedding space, round after round. Seasonal tracks are skipped, low-rated ones play less often, loved ones may repeat.",
+      "radio": "Play the whole library as one route through embedding space, round after round. A seasonal song plays only in its season (Settings > Music > Radio: seasons); pick a season for its own radio. Low-rated tracks play less often, loved ones may repeat.",
       "mute": "Mute",
       "volume": "Volume"
     },
@@ -268,7 +279,8 @@
     "no_playlist": "no such playlist",
     "name_required": "name required",
     "items_list": "items must be a list of rel_paths",
-    "too_many_items": "at most {n} items"
+    "too_many_items": "at most {n} items",
+    "no_season": "No such season."
   },
   "left_tabs": {
     "music": "Music"

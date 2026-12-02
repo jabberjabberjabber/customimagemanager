@@ -330,11 +330,55 @@ def test_preview_apply_and_rerun_updates(lp, client, upload):
     assert host.db().execute("SELECT COUNT(*) FROM albums WHERE name LIKE 'LP test%'").fetchone()[0] == 1
 
 
-def test_graph_setting_validates(lp, client):
+def test_it_is_a_task_pipeline(lp, client):
+    """The library pipeline is the "library" task pipeline: its steps are in the task
+    pipelines' editor, and /graph answers that pipeline's graph."""
     d = client.get("/api/library_pipeline/graph").get_json()
-    assert d["success"] and engine.is_graph(d["graph"]) and "group_trips" in d["catalog"]
+    assert d["success"] and d["pipeline"] == "library" and d["graph"]["schema"] == "task/1"
+    types = [n["type"] for n in d["graph"]["nodes"]]
+    assert {"library.files", "library.trips", "library.judge", "library.albums"} <= set(types)
+    listed = {p["id"] for p in client.get("/api/task_pipelines").get_json()["pipelines"]}
+    assert "library" in listed
+    # the older library/1 setting still refuses junk (it is read once, to migrate)
     r = client.post("/api/update_settings", json={"library_pipeline_graph": {"nodes": []}}).get_json()
     assert "library_pipeline_graph" in (r.get("errors") or {}) or r.get("success") is False
+
+
+def test_a_library_graph_becomes_steps():
+    from modules.library_pipeline import steps
+    s = steps.graph_to_steps(engine.DEFAULT_GRAPH)["steps"]
+    assert [x["step"] for x in s] == ["library.files", "library.filter", "library.trips", "library.merge",
+                                      "library.filter_groups", "library.judge", "library.name", "library.albums"]
+    assert s[2]["options"] == {"gap_hours": 36, "min_files": 8}
+    assert "rule" in s[5]["options"]
+    # no start node: the library step is added first
+    s = steps.graph_to_steps({"schema": engine.SCHEMA, "nodes": [{"id": "t", "type": "group_trips"}]})["steps"]
+    assert [x["step"] for x in s] == ["library.files", "library.trips"]
+
+
+def test_the_default_pipeline_plans_through_the_task_pipeline(lp, client, upload):
+    """No graph handed in: the saved (default) "library" task pipeline runs; without an
+    LLM the judge keeps every group and the template names it."""
+    host = lp
+    rels = [upload(seed=4400 + i, name="dflt%d.png" % i, folder="lp_dflt") for i in range(9)]
+    for i, rel in enumerate(rels):
+        _date(host, rel, T(20, 8 + i))
+    saved = host.config.get("task_pipelines") or {}
+    tasks = dict(saved)
+    tasks["library"] = {"steps": [{"step": "library.files", "options": {"folder": "lp_dflt"}},
+                                  {"step": "library.trips", "options": {"min_files": 5}},
+                                  {"step": "library.judge"}, {"step": "library.name"},
+                                  {"step": "library.albums"}]}
+    host.set_config("task_pipelines", tasks, save=False)
+    try:
+        r = client.post("/api/library_pipeline/run", json={}).get_json()
+        run = _wait(client, r["run_id"])
+        assert run["status"] == "planned", run["log"]
+        assert len(run["plan"]) == 1 and run["plan"][0]["op"] == "album" and run["plan"][0]["id"] == 0
+        assert sorted(run["plan"][0]["files"]) == sorted(rels)
+        assert any("Trips: 1 groups" in x for x in run["log"]), run["log"]
+    finally:
+        host.set_config("task_pipelines", saved, save=False)
 
 
 def test_run_limited_to_selection(lp, client, upload):

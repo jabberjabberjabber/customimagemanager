@@ -49,13 +49,15 @@ def _bind(host):
 
 def _run_panels(img_bgr) -> list:
     """!
-    @brief Detect comic panels via a configured panel model (OBB or box).
-    @return Center-form boxes; [] if no model configured.
+    @brief Comic panels from the model picked under Models -> Comic panels (YOLO weights);
+    [] for the built-in contour pick or when nothing is usable (the callers then run
+    the contour method themselves).
+    @return Center-form boxes.
     """
-    pm = (state.get("panel_model") or "").strip()
-    if not pm:
+    try:
+        return HOST.request_model("detect.panels")(img_bgr) or []
+    except Exception:
         return []
-    return _detect_obb_or_box(img_bgr, pm, as_obb=True)
 
 
 def _compose_description(analysis, existing=""):

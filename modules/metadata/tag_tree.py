@@ -6,16 +6,16 @@ step.
 Where a hierarchy lives (see hierarchy.py): the flat tags (dc:subject, the files
 row, tag:, free-text search) hold each keyword's LEAF; the full path is kept in
 lr:hierarchicalSubject ("A|B|C"), and read as well from digiKam:TagsList
-("A/B/C") and mwg-kw:Hierarchy. A tag typed in the app as a path ("places/usa/nc"
-or "places|usa|nc") is split on save: "nc" stays in the flat tags and
-"places|usa|nc" goes to lr:hierarchicalSubject. Removing a flat tag drops the
+("A/B/C") and mwg-kw:Hierarchy. Hierarchies come from import only (those keyword
+paths) or a move in the tag browser: a tag typed in the app is one flat tag, "/"
+and all ("AC/DC", "24/7"). Removing a flat tag drops the
 Lightroom / digiKam paths that end in it (mwg-kw is never written, so a leaf
 it holds comes back on the next read). A rename that touches an mwg-kw path
 moves that file's mwg-kw paths into lr:hierarchicalSubject.
 
 tag_tree(path, rel_path) is a mirrored index: one row per keyword path of a file
-("/"-joined), plus one single-segment row per confirmed flat tag that names no
-node of its paths. Rebuilt per file on file.indexed /
+(hierarchy.join: "/" between segments, a "/" inside one escaped), plus one
+single-segment row per confirmed flat tag that names no node of its paths. Rebuilt per file on file.indexed /
 file.metadata_changed and on a sync pull.
 
 Routes
@@ -32,6 +32,9 @@ from flask import jsonify, request
 
 from . import hierarchy, xmp_import
 
+## @brief The tag_tree path format; a different saved one rebuilds the index at start
+## (2: escaped segments, flat tags never split).
+TREE_FORMAT = 2
 ## @brief Renames touching more files than this run as a background job.
 RENAME_INLINE_MAX = 25
 _LR_TOKEN = "lr:hierarchicalSubject"
@@ -71,33 +74,14 @@ def file_paths(tags, raw):
         if p.lower() not in seen:
             seen.add(p.lower()); out.append(p)
     for t in _confirmed(tags):
-        p = hierarchy.norm_path(t)
-        if not p or (len(hierarchy.segments(t)) == 1 and p.lower() in leaves):
+        # a flat tag is one node, whatever characters it holds
+        name = t.strip()
+        if not name or name.lower() in leaves:
             continue
+        p = hierarchy.join([name])
         if p.lower() not in seen:
             seen.add(p.lower()); out.append(p)
     return out
-
-
-def split_path_tags(tags, lr):
-    """! @brief Tags typed as paths -> (new tags with leaves, new lr list); unchanged
-    inputs come back equal. Suggestions ('?a/b') are left alone.
-    """
-    new_tags, new_lr = [], list(lr)
-    have = {_tag_name(t).lower() for t in tags if not hierarchy.is_path_tag(_tag_name(t))}
-    lr_keys = {hierarchy.join(hierarchy.lr_segments(x)).lower() for x in lr}
-    for t in tags:
-        if str(t).startswith("?") or not hierarchy.is_path_tag(t):
-            new_tags.append(t)
-            continue
-        segs = hierarchy.segments(t)
-        if hierarchy.join(segs).lower() not in lr_keys:
-            lr_keys.add(hierarchy.join(segs).lower())
-            new_lr.append(hierarchy.to_lr(segs))
-        if segs[-1].lower() not in have:
-            have.add(segs[-1].lower())
-            new_tags.append(segs[-1])
-    return new_tags, new_lr
 
 
 def prune_paths(tags, lr, dk):
@@ -127,8 +111,8 @@ def rename_in_file(tags, raw, src, dst):
                 res.append(x)
                 continue
             changed = True
-            leaf_moves.append((p.rsplit("/", 1)[-1], np.rsplit("/", 1)[-1]))
-            res.append(fmt(hierarchy.segments(np, ("/",))))
+            leaf_moves.append((hierarchy.leaf(p), hierarchy.leaf(np)))
+            res.append(fmt(hierarchy.split(np)))
         return res, changed
 
     new_lr, lr_changed = move_list(lr, hierarchy.lr_segments, hierarchy.to_lr)
@@ -139,20 +123,20 @@ def rename_in_file(tags, raw, src, dst):
         for p in mwg:
             np = hierarchy.moved(p, src, dst) or p
             if np != p:
-                leaf_moves.append((p.rsplit("/", 1)[-1], np.rsplit("/", 1)[-1]))
+                leaf_moves.append((hierarchy.leaf(p), hierarchy.leaf(np)))
             if np.lower() not in keys:
                 keys.add(np.lower())
-                new_lr.append(hierarchy.to_lr(np.split("/")))
+                new_lr.append(hierarchy.to_lr(hierarchy.split(np)))
         lr_changed = True
         out["drop_mwg"] = True
 
     new_tags = list(tags)
     # a flat tag that is the node itself (a single-segment node)
-    if "/" not in src.strip("/"):
+    if len(hierarchy.split(src)) == 1:
         for i, t in enumerate(list(new_tags)):
-            if str(t).startswith("?") or _tag_name(t).lower() != src.strip("/").lower():
+            if str(t).startswith("?") or _tag_name(t).lower() != hierarchy.leaf(src).lower():
                 continue
-            segs = dst.strip("/").split("/")
+            segs = hierarchy.split(dst)
             new_tags[i] = segs[-1]
             if len(segs) > 1:
                 keys = {hierarchy.join(hierarchy.lr_segments(x)).lower() for x in new_lr}
@@ -160,8 +144,8 @@ def rename_in_file(tags, raw, src, dst):
                     new_lr.append(hierarchy.to_lr(segs))
                     lr_changed = True
     # leaves that changed name follow in the flat tags
-    remaining = {hierarchy.join(hierarchy.lr_segments(x)).rsplit("/", 1)[-1].lower() for x in new_lr}
-    remaining |= {hierarchy.join(hierarchy.digikam_segments(x)).rsplit("/", 1)[-1].lower() for x in new_dk}
+    remaining = {(hierarchy.lr_segments(x) or [""])[-1].lower() for x in new_lr}
+    remaining |= {(hierarchy.digikam_segments(x) or [""])[-1].lower() for x in new_dk}
     for old_leaf, new_leaf in leaf_moves:
         if old_leaf == new_leaf:
             continue
@@ -206,12 +190,7 @@ def register(host):
         CREATE INDEX IF NOT EXISTS idx_tag_tree_rel ON tag_tree(rel_path);
     """, kind="mirrored")  # rebuilt from dc:subject + lr / digiKam / mwg-kw paths
 
-    host.add_config_key("tag_path_split", default=True,
-                        validate=lambda v: str(v).lower() in ("1", "true", "yes", "on"))
-    host.add_settings_field(key="tag_path_split", label="Split path tags (a/b/c) into a hierarchy",
-                            kind="toggle", pane="module",
-                            help="A tag typed as places/usa/nc keeps 'nc' in the tags and "
-                                 "stores the path in lr:hierarchicalSubject.")
+    host.add_config_key("tag_tree_format", default=0, validate=int)
 
     def _row_tags(rel):
         row = host.db().execute("SELECT tags FROM files WHERE rel_path=?", (rel,)).fetchone()
@@ -239,23 +218,21 @@ def register(host):
         return paths
 
     def normalize(rel_path, fp):
-        """! @brief After a tag change: split path tags, prune paths whose leaf went away."""
+        """! @brief After a tag change: prune the keyword paths whose leaf went away (a tag
+        typed in the app is never split: hierarchies come from import)."""
         if not fp:
             return
         tags, raw = _row_tags(rel_path), _raw(fp)
         lr, dk = _list(raw.get(hierarchy.LR_KEY)), _list(raw.get(hierarchy.DIGIKAM_KEY))
-        new_tags, new_lr = (split_path_tags(tags, lr) if host.config.get("tag_path_split", True)
-                            else (tags, lr))
-        new_lr, new_dk = prune_paths(new_tags, new_lr, dk)
-        if new_tags == tags and new_lr == lr and new_dk == dk:
+        new_lr, new_dk = prune_paths(tags, lr, dk)
+        if new_lr == lr and new_dk == dk:
             return
         xmp = {}
         if new_lr != lr:
             xmp[_LR_TOKEN] = new_lr or None
         if new_dk != dk:
             xmp[_DK_TOKEN] = new_dk or None
-        host.update_file(rel_path, set={"tags": new_tags} if new_tags != tags else None,
-                         xmp=xmp or None)
+        host.update_file(rel_path, xmp=xmp)
 
     def on_changed(rel_path, abs_path=None, fields=()):
         if "tags" in (fields or ()):
@@ -285,6 +262,13 @@ def register(host):
 
     def _backfill():
         db = host.db()
+        if int(host.config.get("tag_tree_format") or 0) != TREE_FORMAT:
+            # paths from before escaping (a flat "AC/DC" was the path AC > DC): rebuild
+            def _rebuild():
+                rebuild()
+                host.set_config("tag_tree_format", TREE_FORMAT)
+            threading.Thread(target=_rebuild, daemon=True, name="tag_tree_format").start()
+            return
         if db.execute("SELECT 1 FROM tag_tree LIMIT 1").fetchone():
             return
         if db.execute("SELECT 1 FROM files WHERE tags IS NOT NULL AND tags NOT IN ('', '[]') "
@@ -297,6 +281,8 @@ def register(host):
         p = hierarchy.norm_path(str(value or "").strip().strip('"'))
         if not p:
             return "", []
+        # the node or below it: path = node, or starts with "node/" (an escaped "\/"
+        # inside a segment never matches that "/")
         return ("SELECT rel_path FROM tag_tree WHERE path = ? COLLATE NOCASE "
                 "OR substr(path, 1, ?) = ? COLLATE NOCASE"), [p, len(p) + 1, p + "/"]
 
@@ -310,7 +296,8 @@ def register(host):
 
     host.register_search_type("tagpath:", search,
         help='tagpath:<a/b> - files tagged with that tag-tree node or anything below it '
-             '(tagpath:places/usa matches places/usa/nc); quote a path with spaces: tagpath:"new york"')
+             '(tagpath:places/usa matches places/usa/nc); quote a path with spaces: tagpath:"new york"; '
+             'a "/" inside a name: tagpath:"music|AC/DC" (Lightroom\'s "|" between levels)')
     host.register_search_type("-tagpath:", search_not,
         help="-tagpath:<a/b> - files with no tag at or below that tag-tree node")
 
@@ -337,13 +324,13 @@ def register(host):
         nodes, roots, files = {}, [], set()
         for r in rows:
             files.add(r["rel_path"])
-            segs = r["path"].split("/")
+            segs = hierarchy.split(r["path"])
             parent = None
             for i in range(1, len(segs) + 1):
-                key = "/".join(segs[:i]).lower()
+                key = hierarchy.join(segs[:i]).lower()
                 n = nodes.get(key)
                 if n is None:
-                    n = nodes[key] = {"name": segs[i - 1], "path": "/".join(segs[:i]),
+                    n = nodes[key] = {"name": segs[i - 1], "path": hierarchy.join(segs[:i]),
                                       "files": set(), "children": []}
                     (parent["children"] if parent else roots).append(n)
                 n["files"].add(r["rel_path"])

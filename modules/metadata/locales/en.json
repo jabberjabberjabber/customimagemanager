@@ -123,12 +123,7 @@
       "filter": "Filter tags"
     }
   },
-  "fields": {
-    "tag_path_split": {
-      "label": "Split path tags (a/b/c) into a hierarchy",
-      "help": "A tag typed as places/usa/nc keeps 'nc' in the tags and stores the path in lr:hierarchicalSubject."
-    }
-  },
+  "fields": {},
   "msg": {
     "patch_object": "patch must be an object",
     "write_unsupported": "{kind} write not supported",

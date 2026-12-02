@@ -17,7 +17,7 @@ straight to recognition, which then aligns without detecting the face again.
 
 An item is a dict:
     rel, abs, img (BGR)                       set by load
-    faces   [{cx,cy,w,h,conf,kps?,_drawn}]    detect faces / landmarks
+    faces   [{cx,cy,w,h,conf,kps?}]           detect faces / landmarks
     persons [{cx,cy,w,h,conf,_reid?,_face_box?}]  detect people
     extra   [region dicts]                    background regions
     face_info [{vec, shape, gender, p_male, age}]  face identity / gender-age (per face)
@@ -159,7 +159,7 @@ def step_load(items, o, env):
 
 def step_detect_faces(items, o, env):
     """! @brief Face boxes (+ 5 landmarks from SCRFD / YuNet), batched when the
-    backend can, drawn-face filtered by the faces module."""
+    backend can, size-filtered by the faces module."""
     if env.get("faces") is False:
         return
     conf = float(o.get("conf") or 0)
@@ -321,7 +321,7 @@ def step_save(items, o, env):
     rescan), face / body rows into the cache with landmarks, gender and age."""
     for it in items:
         rel, img = it["rel"], it["img"]
-        found = ([_region(f, "face") | {"_drawn": f.get("_drawn")} for f in it["faces"]] +
+        found = ([_region(f, "face") for f in it["faces"]] +
                  it["extra"] + [_region(p, "person") for p in it["persons"]])
         if not found:
             continue

@@ -72,6 +72,23 @@ def available():
     return bool(_HAVE_RGC and os.path.isfile(_GEOCODE_GZ))
 
 
+def why_unavailable():
+    """! @brief Why place names are off ("" when they work): not installed for the app's
+    Python, installed but failing to import (its numpy / scipy), or its data file gone."""
+    if available():
+        return ""
+    if _HAVE_RGC:
+        return f"reverse_geocode's data file is missing ({_GEOCODE_GZ})"
+    import importlib.util
+    import sys
+    import optional_deps
+    if importlib.util.find_spec("reverse_geocode") is None:
+        return (f"reverse_geocode is not installed for the app's Python ({sys.executable}); "
+                f"install it with \"{sys.executable}\" -m pip install reverse_geocode")
+    return ("reverse_geocode is installed but fails to import: "
+            + optional_deps.ERRORS.get("reverse_geocode", "unknown error"))
+
+
 @functools.lru_cache(maxsize=1)
 def country_table():
     """! @brief {alpha-2 code: name} from reverse_geocode's countries.csv ({} without it).

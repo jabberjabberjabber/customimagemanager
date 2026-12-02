@@ -183,24 +183,22 @@ def register(host):
                         validate=lambda v: max(0.0, min(1.0, float(v or 0))))
     host.add_config_key("appearance_eps", default=0.35,
                         validate=lambda v: max(0.0, min(1.0, float(v or 0.35))))
-    host.add_settings_field(key="appearance_eps", label="Appearance split (eps)",
+    host.add_settings_field(key="appearance_eps", label="Life-era grouping distance",
                             kind="number", pane="module",
-                            help="Groups a person's photos into life-eras by face-embedding "
-                                 "drift; lower = more, tighter eras.")
-    host.add_settings_field(key="face_cluster_eps", label="Face cluster distance (0 = auto)",
-                            kind="number", pane="module")
-    host.add_config_key("face_hide_drawn", default=0.55,
-                        validate=lambda v: max(0.0, min(1.0, float(v if v not in (None, "") else 0.55))))
-    host.add_settings_field(key="face_hide_drawn", label="Hide drawn-looking clusters above (0-1, 1 = never)",
-                            kind="number", pane="module")
+                            help="A person's photos split into eras (childhood, teens, adult...) where their face changes about this much. Lower = more, shorter eras.")
+    host.add_settings_field(key="face_cluster_eps", label="Face grouping distance (0 = automatic)",
+                            kind="number", pane="module",
+                            help="How different two faces may look and still be grouped as one person. Lower keeps look-alikes apart; higher pulls in more photos of the same person. 0 works it out from your library.")
     host.add_config_key("person_gender_min_share", default=0.8,
                         validate=lambda v: max(0.5, min(1.0, float(v if v not in (None, "") else 0.8))))
-    host.add_settings_field(key="person_gender_min_share", label="Show a person's gender when this share of faces agrees (0.5-1)",
-                            kind="number", pane="module")
+    host.add_settings_field(key="person_gender_min_share", label="Auto-tag gender: agreement (0.5-1)",
+                            kind="number", pane="module",
+                            help="A person gets a gender when at least this share of their faces agree (0.8 = 80%).")
     host.add_config_key("person_gender_min_faces", default=3,
                         validate=lambda v: max(1, int(float(v or 3))))
-    host.add_settings_field(key="person_gender_min_faces", label="...and at least this many confident faces",
-                            kind="number", pane="module")
+    host.add_settings_field(key="person_gender_min_faces", label="Auto-tag gender: minimum faces",
+                            kind="number", pane="module",
+                            help="...and at least this many of their faces were read confidently.")
     def _detach_later(new=None, old=None):
         threading.Thread(target=pc.detach_excluded_faces, daemon=True, name="people-exclude").start()
     host.add_config_key("face_skip_artwork", default=True, validate=bool, on_change=_detach_later)
@@ -213,16 +211,16 @@ def register(host):
                                                      if f.strip()))
     host.add_settings_field(key="face_skip_folders", label="Keep these folders out of People",
                             kind="textarea", pane="module",
-                            help="* works.")
+                            help="One folder per line; * matches anything (Screenshots, */wallpapers).")
     host.add_config_key("face_skip_ai_generated", default=False, validate=bool)
-    host.add_settings_field(key="face_skip_ai_generated", label="Skip face scan on AI-generated images",
+    host.add_settings_field(key="face_skip_ai_generated", label="Skip the face scan on AI-generated images",
                             kind="toggle", pane="module",
                             help="Images whose metadata marks them AI-generated get no face/body scan.")
     host.add_config_key("face_skip_tags", default="",
                         validate=lambda v: ", ".join(t.strip() for t in str(v or "").split(",") if t.strip()))
-    host.add_settings_field(key="face_skip_tags", label="Skip face scan on images tagged (comma list)",
+    host.add_settings_field(key="face_skip_tags", label="Skip the face scan on images tagged",
                             kind="text", pane="module",
-                            help="e.g. anime, illustration, drawing, cartoon, statue, doll, render")
+                            help="A comma list, e.g. anime, illustration, statue, doll, render.")
     host.register_feature("tab.faces", "People tab (read=view, write=edit clusters)",
                           section="gallery_tabs", section_label="Gallery tabs", default="read")
 

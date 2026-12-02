@@ -1,14 +1,13 @@
 """! @file
 @brief Faces module - face detection, identity embedding (ArcFace/insightface),
-3D face shape, and the drawn-face gate.
+and 3D face shape.
 ======================================================================
 Model picks (Settings -> Models):
   detect.faces   YOLO face weights from the face registry (sizes n/s/m/l,
                  custom .pt; run by the yolo module), plus two providers
                  here that also give 5 landmarks per face: SCRFD (the
                  recognition pack's own detector) and YuNet (OpenCV). Every handle
-                 applies this module's post-filter (min 32 px, optional
-                 drawn-face rejection).
+                 applies this module's post-filter (min 32 px).
   detect.persons cheetah: insightface 2.x person packages run on the app's own
                  runtime (onnxruntime providers or torch): body boxes with their
                  ReID vector and the face bound to each
@@ -17,8 +16,8 @@ Model picks (Settings -> Models):
                  as types of one provider, plus the cv2 appearance fallback.
   face.shape     3D face-shape estimators (deep3d / insight3d / landmarks3d).
 
-Everything the people machinery in the core still needs (embedding, drawn
-scoring, clustering, shape aggregation, model errors) is exposed as the
+Everything the people machinery in the core still needs (embedding,
+clustering, shape aggregation, model errors) is exposed as the
 "faces" service so the core never imports this package.
 """
 from flask import jsonify
@@ -32,8 +31,7 @@ MANIFEST = {
     "id":          "faces",
     "name":        "Faces (detect, identify, shape)",
     "version":     "1.0.0",
-    "description": "Face detection, identity embeddings, gender / age, 3D face shape and the drawn-"
-                   "face filter.",
+    "description": "Face detection, identity embeddings, gender / age and 3D face shape.",
     "core":        False,
     "requires":    [],
     "pip":         ["insightface"],  # recognition is insightface; YOLO face detectors need ultralytics
@@ -48,15 +46,10 @@ def register(host):
     core = host.core
 
     # -- settings this module owns -----------------------------------------
-    host.add_config_key("face_reject_drawn", default=True, validate=bool)
-    host.add_config_key("face_drawn_thresh", default=facelib.DRAWN_THRESH,
-                        validate=lambda v: max(0.0, min(1.0, float(v))))
+    # (the drawn / cartoon pixel check is gone: it judged flat colours, so dolls,
+    # statues, stuffed toys and 3D renders passed and flat-lit real faces didn't.
+    # A cluster marked "Not a real person" in People keeps its look-alikes out.)
     host.add_config_key("face_weights", default="")
-    host.add_settings_field(key="face_reject_drawn", label="Reject drawn/cartoon faces",
-                            kind="toggle", pane="module",
-                            help="Illustrated faces never cluster to a stable identity.")
-    host.add_settings_field(key="face_drawn_thresh", label="Drawn-face threshold (0-1)",
-                            kind="number", pane="module")
 
     # -- capabilities ------------------------------------------------------
     host.declare_capability(
@@ -83,25 +76,13 @@ def register(host):
     def _detector_path():
         return facelib.ensure_face_detector(registry.resolve_detector_id(_detector_id()))
 
-    _FRAME = {"cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}
 
     def _filter(img_bgr, boxes):
-        """! @brief Drop sub-32px boxes and (optionally) drawn faces; label the rest.
-        Every kept box carries `_drawn` = max(crop score, whole-frame score):
-        an illustration is far easier to recognise at frame level than inside
-        a small face crop, and the people module stores the score so the tab
-        can hide / retune without a rescan."""
+        """! @brief Drop sub-32px boxes; label the rest."""
         H, W = img_bgr.shape[:2]
-        reject = bool(host.config.get("face_reject_drawn"))
-        thresh = float(host.config.get("face_drawn_thresh") or facelib.DRAWN_THRESH)
-        out, frame = [], None
+        out = []
         for b in boxes:
             if b["w"] * W < 32 or b["h"] * H < 32:
-                continue
-            if frame is None:
-                frame = facelib.drawn_score(img_bgr, _FRAME)
-            b["_drawn"] = max(facelib.drawn_score(img_bgr, b), frame)
-            if reject and thresh < 1.0 and b["_drawn"] >= thresh:
                 continue
             b["class_name"] = "face"
             out.append(b)
@@ -114,20 +95,22 @@ def register(host):
     # recognition aligns on them without detecting the face a second time.
     host.add_config_key("cheetah_pack", default="cheetah_s",
                         validate=lambda v: v if v in cheetah.PACKS else "cheetah_s")
-    host.add_settings_field(key="cheetah_pack", label="Cheetah package (insightface 2.x people)",
-                            kind="select", pane="module",
-                            options=[{"value": "cheetah_s", "label": "cheetah_s (small, ~29 MB)"},
-                                     {"value": "cheetah_l", "label": "cheetah_l (large)"}],
-                            help="Person detector + body ReID behind the cheetah providers and the "
-                                 "person pipeline's cheetah backend.")
     host.add_config_key("cheetah_runtime", default="auto",
                         validate=lambda v: v if v in cheetah.RUNTIMES else "auto")
-    host.add_settings_field(key="cheetah_runtime", label="Cheetah runtime",
-                            kind="select", pane="module",
-                            options=[{"value": "auto", "label": "Auto (torch on AMD / ROCm, else onnxruntime)"},
-                                     {"value": "onnx", "label": "onnxruntime (the app's providers: MIGraphX / CUDA / CPU)"},
-                                     {"value": "torch", "label": "torch (needs onnx2torch; the app's torch device)"}],
-                            help="Use the app's runtime instead of insightface's (CPU / CUDA only).")
+    # Cheetah's package and runtime are the provider's own settings (Models -> People
+    # detection -> Cheetah), not this module's: they pick a model
+    _cheetah_settings = [
+        {"key": "cheetah_pack", "label": "Package", "kind": "select",
+         "options": [{"value": "cheetah_s", "label": "cheetah_s (small, ~29 MB)"},
+                     {"value": "cheetah_l", "label": "cheetah_l (large)"}],
+         "help": "Person detector + body ReID behind the cheetah providers and the "
+                 "person pipeline's cheetah backend."},
+        {"key": "cheetah_runtime", "label": "Runtime", "kind": "select",
+         "options": [{"value": "auto", "label": "Auto (torch on AMD / ROCm, else onnxruntime)"},
+                     {"value": "onnx", "label": "onnxruntime (the app's providers: MIGraphX / CUDA / CPU)"},
+                     {"value": "torch", "label": "torch (needs onnx2torch; the app's torch device)"}],
+         "help": "Use the app's runtime instead of insightface's (CPU / CUDA only)."},
+    ]
 
     def _cheetah_faces(img):
         """! @brief Faces for cheetah's face-body binding when no face list is handed in:
@@ -200,10 +183,10 @@ def register(host):
 
     host.provide_model(
         "detect.persons", "cheetah", label="Cheetah people (insightface 2.x)", family="insightface",
-        speed="balanced",
-        note="Person boxes from insightface's cheetah package (run on the app's own runtime, "
-             "Settings: Cheetah runtime); each box carries its body ReID vector and the face "
-             "bound to it, so body identity needs no second model.",
+        speed="balanced", settings=_cheetah_settings,
+        note="Person boxes from insightface's cheetah package (run on the app's own runtime); "
+             "each box carries its body ReID vector and the face bound to it, so body "
+             "identity needs no second model.",
         loader=_cheetah_persons_loader, transform=None,
         available=cheetah.available, reason=cheetah.reason, cost_mb=400, gpu=model_registry.on_gpu())
 
@@ -305,9 +288,6 @@ def register(host):
         "recognition_model": facelib.recognition_model,
         "face_model_error": facelib.face_model_error,
         "device_desc": facelib.device_desc,
-        "is_drawn": facelib.is_drawn,
-        "drawn_score": facelib.drawn_score,
-        "DRAWN_THRESH": facelib.DRAWN_THRESH,
         "DEFAULT_EPS": facelib.DEFAULT_EPS,
         "cluster": facelib.cluster,
         "face_shape": facelib.face_shape,

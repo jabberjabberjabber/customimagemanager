@@ -62,7 +62,7 @@
     "open_on_map": "Open on the map"
   },
   "msg": {
-    "no_reverse_geocode": "Place names are unavailable: reverse_geocode is not installed.",
+    "no_reverse_geocode": "Place names are unavailable: {why}",
     "filename_required": "filename required"
   }
 }

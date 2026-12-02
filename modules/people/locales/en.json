@@ -5,20 +5,20 @@
   },
   "fields": {
     "appearance_eps": {
-      "label": "Appearance split (eps)",
-      "help": "Groups a person's photos into life-eras by face-embedding drift; lower = more, tighter eras."
+      "label": "Life-era grouping distance",
+      "help": "A person's photos split into eras (childhood, teens, adult...) where their face changes about this much. Lower = more, shorter eras."
     },
     "face_cluster_eps": {
-      "label": "Face cluster distance (0 = auto)"
-    },
-    "face_hide_drawn": {
-      "label": "Hide drawn-looking clusters above (0-1, 1 = never)"
+      "label": "Face grouping distance (0 = automatic)",
+      "help": "How different two faces may look and still be grouped as one person. Lower keeps look-alikes apart; higher pulls in more photos of the same person. 0 works it out from your library."
     },
     "person_gender_min_share": {
-      "label": "Show a person's gender when this share of faces agrees (0.5-1)"
+      "label": "Auto-tag gender: agreement (0.5-1)",
+      "help": "A person gets a gender when at least this share of their faces agree (0.8 = 80%)."
     },
     "person_gender_min_faces": {
-      "label": "...and at least this many confident faces"
+      "label": "Auto-tag gender: minimum faces",
+      "help": "...and at least this many of their faces were read confidently."
     },
     "face_skip_artwork": {
       "label": "Keep covers and posters out of People",
@@ -26,15 +26,15 @@
     },
     "face_skip_folders": {
       "label": "Keep these folders out of People",
-      "help": "* works."
+      "help": "One folder per line; * matches anything (Screenshots, */wallpapers)."
     },
     "face_skip_ai_generated": {
-      "label": "Skip face scan on AI-generated images",
+      "label": "Skip the face scan on AI-generated images",
       "help": "Images whose metadata marks them AI-generated get no face/body scan."
     },
     "face_skip_tags": {
-      "label": "Skip face scan on images tagged (comma list)",
-      "help": "e.g. anime, illustration, drawing, cartoon, statue, doll, render"
+      "label": "Skip the face scan on images tagged",
+      "help": "A comma list, e.g. anime, illustration, statue, doll, render."
     }
   },
   "ui": {
@@ -175,7 +175,6 @@
       "who": "Who is this?",
       "hint_title": "Suggested by the person pipeline from {n} face(s) (tags, description, LLM or a close match to a named person). Click to name them all.",
       "hint_use": "Use \"{name}\"?",
-      "drawn_title": "Average drawn/illustration score (0 photo ... 1 drawing)",
       "name_all": "Name all",
       "merge_title": "Merge another person into this one",
       "merge": "Merge...",
@@ -208,10 +207,6 @@
       "show_more": "Show {n} more ({left} left)",
       "no_identity": "insightface unavailable - clustering by appearance only, so the same person will split across pose/lighting. Install it with: {cmd}",
       "status": "{n} cluster(s) | {u} unclustered",
-      "drawn_showing": "Showing drawn-looking clusters too.",
-      "drawn_hide": "Hide them",
-      "drawn_hidden": "{n} drawn-looking cluster(s) hidden (score >= threshold in Settings → Modules → People).",
-      "drawn_show": "Show",
       "show_hidden": "Show hidden people ({n})",
       "scan_progress": "Scan in progress - {done}/{total} image(s) done.",
       "no_cluster": "{n} face(s) cached but no cluster formed yet. A cluster needs at least 2 similar faces - hit {recluster}, or loosen {eps} in Settings.",

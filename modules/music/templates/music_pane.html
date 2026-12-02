@@ -45,6 +45,10 @@
     <button onclick="toggleRadio()" id="radio_btn_pane"
       title="{{ t('music.ui.tip.radio_pane') }}"
       class="bg-gray-700 hover:bg-gray-600 font-bold px-2 py-1 rounded">{{ t('music.ui.radio.button') }}</button>
+    <select id="radio_season" onchange="musicRadioSeasonPick(this.value)" title="{{ t('music.ui.radio.pick_title') }}"
+      class="bg-gray-700 rounded border border-gray-600 px-1 py-1 max-w-[12rem]">
+      <option value="">{{ t('music.ui.radio.normal') }}</option>
+    </select>
     <span id="music_stat" class="text-gray-400">-</span>
     <!-- now playing: reopens the player when the centre shows something else -->
     <button id="music_np_chip" onclick="musicShowPlayer()" title="{{ t('music.ui.tip.show_player') }}"

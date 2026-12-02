@@ -25,6 +25,7 @@ let musicQueueIdx = -1;
 let musicQueueSource = '';
 let musicRadio = false;       // radio: the library as one route through embedding space
 let musicRadioInfo = null;
+let musicRadioSeason = '';    // '' = the normal radio, else one season's own radio (its id)
 let musicAutoSimilar = false; // when a track ends, pick the next by embedding similarity
 let musicSimilarSeed = '';    // rel_path the current list is "similar to"
 let musicRepeat = 'off';      // off | all | one
@@ -1268,11 +1269,13 @@ function _playOrdered(list, i, source) {
 }
 
 async function radioNextRound(autoplay) {
-  const d = await _musicPost('/api/music/radio/next', {});
+  const d = await _musicPost('/api/music/radio/next', musicRadioSeason ? { season: musicRadioSeason } : {});
   if (!d.success) { showToastM(d.error || _musT('radio.failed')); musicRadio = false; _radioButton(); return; }
   musicRadio = true; musicAutoSimilar = false; musicRadioInfo = d.info; _autoSimilarButton();
   const inf = d.info;
-  const label = _musT('radio.label', { round: inf.round, tracks: inf.tracks, hours: inf.hours }) +
+  const label = (inf.season
+      ? _musT('radio.season_label', { season: inf.season, round: inf.round, tracks: inf.tracks, hours: inf.hours })
+      : _musT('radio.label', { round: inf.round, tracks: inf.tracks, hours: inf.hours })) +
     (inf.repeats ? ' | ' + _musT('radio.repeats', { n: inf.repeats }) : '') +
     (inf.seasonal_skipped ? ' | ' + _musT('radio.seasonal_out', { n: inf.seasonal_skipped }) : '') +
     (inf.rating_skipped ? ' | ' + _musT('radio.sat_out', { n: inf.rating_skipped }) : '') +
@@ -1282,6 +1285,28 @@ async function radioNextRound(autoplay) {
   showToastM(_musT('radio.toast', { round: inf.round, tracks: inf.tracks, hours: inf.hours }));
   if (autoplay !== false) _playOrdered(d.songs, 0, _musT('radio.round', { round: inf.round }));
 }
+/** @brief Fill the radio picker: the normal radio, then each season (its song count,
+ *  "in season" when today is in its range). */
+async function musicRadioSeasons() {
+  const sel = _mq('radio_season'); if (!sel) return;
+  const d = await fetch('/api/music/radio/seasons').then(r => r.json()).catch(() => null);
+  if (!d || !d.success) return;
+  sel.innerHTML = '';
+  const add = (v, txt) => { const o = document.createElement('option'); o.value = v; o.textContent = txt; sel.appendChild(o); };
+  add('', _musT('radio.normal'));
+  for (const s of d.seasons)
+    add(s.id, _musT('radio.season_option', { name: s.name, n: s.songs }) + (s.on ? ' - ' + _musT('radio.season_on') : ''));
+  sel.value = d.seasons.some(s => s.id === musicRadioSeason) ? musicRadioSeason : '';
+  musicRadioSeason = sel.value;
+}
+/** @brief Pick which radio plays; a playing radio switches with its next round, now. */
+function musicRadioSeasonPick(v) {
+  musicRadioSeason = v || '';
+  if (musicRadio) radioNextRound(true);
+}
+window.musicRadioSeasons = musicRadioSeasons;
+window.musicRadioSeasonPick = musicRadioSeasonPick;
+
 function toggleRadio() {
   if (musicRadio) {
     musicRadio = false; musicRadioInfo = null; _radioButton();
@@ -1556,7 +1581,7 @@ window.musicOpenFile = musicOpenFile;
     registerLeftTab({
       id: 'music',
       onShow: () => {
-        musicRefreshStatus();
+        musicRefreshStatus(); musicRadioSeasons();
         _setTab(musicCurrentView); _syncSortUi();
         musicReload();
         // the player is the Music tab's centre, as the reader is the Books tab's

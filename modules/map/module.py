@@ -587,7 +587,7 @@ def register(host):
              'or a US postal code; location:"north carolina" or location:north_carolina; '
              '"Raleigh, NC" narrows down; aliases in Settings -> Map'
              + ("" if places.available() else
-                " (unavailable: reverse_geocode not installed)"))
+                f" (unavailable: {places.why_unavailable()})"))
 
     # -- routes -----------------------------------------------------------
     def _tiles():
@@ -633,7 +633,7 @@ def register(host):
         """! @brief Countries -> regions -> cities with file counts, scoped like the gallery."""
         if not places.available():
             return jsonify({"success": False, "available": False,
-                            "error": tr("msg.no_reverse_geocode")})
+                            "error": tr("msg.no_reverse_geocode", why=places.why_unavailable())})
         sub, params = _scope()
         rows = host.db().execute(
             "SELECT p.cc, p.country, p.continent, p.admin1, p.city, COUNT(*) AS n "

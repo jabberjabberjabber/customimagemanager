@@ -237,7 +237,8 @@
     box.className = "settings-rows";
     const grid = `grid-template-columns: repeat(${cols.length}, minmax(0, 1fr)) 28px`;
     const rows = (Array.isArray(f.value) ? f.value : []).map(r => Object.assign({}, r));
-    const emit = () => save(f.key, rows.filter(r => cols.every(c => String(r[c.key] ?? "").trim())));
+    // a row is kept once every column that isn't optional is filled in
+    const emit = () => save(f.key, rows.filter(r => cols.every(c => c.optional || String(r[c.key] ?? "").trim())));
     function render() {
       box.innerHTML = "";
       const head = document.createElement("div");
@@ -627,7 +628,12 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     _bgProgressTick();
     if (!_bgTimer) _bgTimer = setInterval(_bgProgressTick, 10000);
   }
-  window.moduleFieldEl = fieldEl;
+  // the Modules tab redraws a module's settings whenever a module is selected or switched
+  // on / off; an edit not saved yet (they wait for the modal's Save) must show in the
+  // redrawn widget, or it reads as lost (and a Save then keeps it anyway, unseen)
+  // (only for those: a caller with its own `save`, User settings, keeps its own buffer)
+  window.moduleFieldEl = (f, save, compact) =>
+    fieldEl(!save && f.key in _pendingFields ? Object.assign({}, f, { value: _pendingFields[f.key] }) : f, save, compact);
 
   async function buildSettingsTabs() {
     const tabBar = document.getElementById("module_settings_tabs");

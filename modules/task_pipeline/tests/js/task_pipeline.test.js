@@ -48,3 +48,14 @@ test("saving a task graph posts the setting with only that graph changed", { ski
   assert.deepEqual(Object.keys(p.body.task_pipelines).sort(), ["other", "p"]);
   assert.equal(p.body.task_pipelines.p.nodes.length, 1);
 });
+test("a module's own panel for its pipeline mounts under the task panel", { skip }, async () => {
+  const b = await open();
+  b.run(`window.TaskPipelinePanels = { p: (el, api) => { el.id = "mine"; el.textContent = "plan here"; } }`);
+  b.run("_src.load()");
+  await b.tick(20);
+  b.run(`(()=>{ const el=document.createElement('div'); el.id='tp_panel2'; document.body.appendChild(el);
+               _src.panel(el, null); })()`);
+  const panel = b.document.getElementById("tp_panel2");
+  assert.ok(panel.querySelector("#mine"), "the module's panel is inside");
+  assert.match(panel.textContent, /Reset to default/);
+});

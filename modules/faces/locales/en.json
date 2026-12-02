@@ -1,18 +1,11 @@
 {
   "module": {
     "name": "Faces (detect, identify, shape)",
-    "description": "Face detection, identity embeddings, gender / age, 3D face shape and the drawn-face filter."
+    "description": "Face detection, identity embeddings, gender / age and 3D face shape."
   },
   "fields": {
-    "face_reject_drawn": {
-      "label": "Reject drawn/cartoon faces",
-      "help": "Illustrated faces never cluster to a stable identity."
-    },
-    "face_drawn_thresh": {
-      "label": "Drawn-face threshold (0-1)"
-    },
     "cheetah_pack": {
-      "label": "Cheetah package (insightface 2.x people)",
+      "label": "Package",
       "help": "Person detector + body ReID behind the cheetah providers and the person pipeline's cheetah backend.",
       "options": {
         "cheetah_s": "cheetah_s (small, ~29 MB)",
@@ -20,7 +13,7 @@
       }
     },
     "cheetah_runtime": {
-      "label": "Cheetah runtime",
+      "label": "Runtime",
       "help": "Use the app's runtime instead of insightface's (CPU / CUDA only).",
       "options": {
         "auto": "Auto (torch on AMD / ROCm, else onnxruntime)",
@@ -33,7 +26,7 @@
     "detect_persons": {
       "cheetah": {
         "label": "Cheetah people (insightface 2.x)",
-        "note": "Person boxes from insightface's cheetah package (run on the app's own runtime, Settings: Cheetah runtime); each box carries its body ReID vector and the face bound to it, so body identity needs no second model."
+        "note": "Person boxes from insightface's cheetah package (run on the app's own runtime); each box carries its body ReID vector and the face bound to it, so body identity needs no second model."
       }
     },
     "detect_faces": {

@@ -52,3 +52,19 @@ def test_route_requires_llm(client, upload, app, ungated):
         assert j["success"] is False and "LLM" in j["error"]
     finally:
         app.state["oai_endpoint"] = saved
+
+
+def test_comic_panel_model_is_a_models_tab_choice(client, app):
+    """The comic panel detector is a model pick (Models -> Comic panels: YOLO weights or
+    the built-in contour method), not a free-text path in the module's settings."""
+    caps = {c["id"]: c for c in client.get("/api/models").get_json()["capabilities"]}
+    assert "detect.panels" in caps
+    prov = {p["id"]: p for p in caps["detect.panels"]["providers"]}
+    assert {"yolo-panels", "contour"} <= set(prov)
+    assert [f["key"] for f in prov["yolo-panels"]["settings"]] == ["panel_model"]
+    assert prov["contour"]["available"]
+    fields = {f["key"] for f in client.get("/api/modules").get_json()["settings_fields"]}
+    assert "panel_model" not in fields
+    import numpy as np
+    from modules.pipeline import pipeline_core as pc
+    assert pc._run_panels(np.zeros((64, 64, 3), np.uint8)) == []      # contour: the callers' own CV path

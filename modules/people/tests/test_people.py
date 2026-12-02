@@ -155,7 +155,9 @@ def test_skip_tags_and_ai_generated_skip_the_scan(client, upload, app):
         app.state["face_skip_ai_generated"] = False
 
 
-def test_drawn_clusters_fold_away_and_not_real_remembers_centroid(client, upload, app, ungated):
+def test_not_real_remembers_centroid(client, upload, app, ungated):
+    """Every cluster is listed (the drawn-face pixel check that folded some away is gone);
+    "Not a real person" drops a cluster and keeps its look-alikes out of future scans."""
     import numpy as np
     a, b = upload("drawn_a.png", seed=108), upload("drawn_b.png", seed=109)
     db = app._db()
@@ -164,15 +166,8 @@ def test_drawn_clusters_fold_away_and_not_real_remembers_centroid(client, upload
     photo = _fake_face_rows(db, a, 9101, 3, 0.10, seed=1)
     drawn = _fake_face_rows(db, b, 9102, 3, 0.80, seed=2)
     try:
-        app.state["face_hide_drawn"] = 0.55
         j = client.get("/api/faces/clusters").get_json()
-        ids = {c["id"] for c in j["clusters"]}
-        assert 9101 in ids and 9102 not in ids and j["drawn_hidden"] >= 1
-        j = client.get("/api/faces/clusters?show_drawn=1").get_json()
-        by = {c["id"]: c for c in j["clusters"]}
-        assert 9102 in by and by[9102]["drawn"] == 0.8 and by[9101]["drawn"] == 0.1
-        app.state["face_hide_drawn"] = 1.0
-        assert 9102 in {c["id"] for c in client.get("/api/faces/clusters").get_json()["clusters"]}
+        assert {9101, 9102} <= {c["id"] for c in j["clusters"]} and "drawn_hidden" not in j
 
         j = client.post("/api/faces/not_real_cluster", json={"cluster_id": 9102}).get_json()
         assert j["success"] and j["marked"] == 3 and j["remembered"]
@@ -186,7 +181,6 @@ def test_drawn_clusters_fold_away_and_not_real_remembers_centroid(client, upload
         assert not pc._near_reject(photo, rejects)
         assert pc._reject_centroids("appearance") is None
     finally:
-        app.state["face_hide_drawn"] = 0.55
         db.execute("DELETE FROM face_regions WHERE cluster_id IN (9101, 9102) OR rel_path IN (?,?)", (a, b))
         db.execute("DELETE FROM face_rejects"); db.commit()
 

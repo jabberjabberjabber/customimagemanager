@@ -9,8 +9,7 @@
       "help": "Adds unconfirmed boxes from the personal (trained) box model as the library is scanned."
     },
     "panel_model": {
-      "label": "Comic panel detector (.pt)",
-      "help": "Optional OBB/box weights for the pipeline's panel node."
+      "label": "Weights"
     }
   },
   "tabs": {
@@ -159,5 +158,23 @@
     "pose_fn": "the pose module is off (or has no pose model)",
     "barcodes_fn": "the barcodes module is off",
     "similar_fn": "no image embeddings (the embedding module is off or hasn't embedded the library)"
+  },
+  "capabilities": {
+    "detect_panels": {
+      "label": "Comic panels",
+      "summary": "The frames on a comic / manga page, in reading order, for the comic reader's panel-by-panel view and the smart-tag pipeline's panels node."
+    }
+  },
+  "models": {
+    "detect_panels": {
+      "yolo-panels": {
+        "label": "YOLO panel model",
+        "note": "Your own YOLO weights trained on comic panels (box or oriented box). Better than the contour method on borderless or overlapping panels; none ship with the app."
+      },
+      "contour": {
+        "label": "Built-in contour detection",
+        "note": "No model: finds panels from the gutters between them. Works on classic bordered pages; the comic reader and the pipeline use it whenever no model answers."
+      }
+    }
   }
 }
