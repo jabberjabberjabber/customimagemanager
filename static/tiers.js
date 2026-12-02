@@ -8,7 +8,7 @@ function tierRowHtml(t = {}) {
     <input class="t-path px-1.5 py-0.5 bg-gray-700 rounded border border-gray-600 text-xs text-white font-mono" value="${t.path ?? ''}" placeholder="/mnt/nvme/cim">
     <input class="t-ratio px-1.5 py-0.5 bg-gray-700 rounded border border-gray-600 text-xs text-white" type="number" min="0" step="0.5" value="${t.ratio ?? 0}">
     <input class="t-speed px-1.5 py-0.5 bg-gray-700 rounded border border-gray-600 text-xs text-white" type="number" min="1" value="${t.speed_mbps ?? 100}">
-    <button onclick="this.closest('.tier-row').remove()" class="text-red-400 hover:text-red-300 text-lg leading-none" title="Remove tier">×</button>
+    <button onclick="this.closest('.tier-row').remove()" class="text-red-400 hover:text-red-300 text-lg leading-none" title="${_t('storage.tiers.remove')}">×</button>
   </div>`;
 }
 
@@ -54,7 +54,7 @@ window.applySettingsGates = applySettingsGates;
 // Rail groups: buttons are folded into collapsible groups by their
 // data-settings-group. Collapsed state persists per browser; the group holding
 // the active tab is always open; a group with no visible tab is hidden.
-const SETTINGS_GROUPS = [['you', 'You'], ['server', 'Server'], ['admin', 'Admin'], ['modules', 'Modules']];
+const SETTINGS_GROUPS = ['you', 'server', 'admin', 'modules'].map(g => [g, _t('settings.groups.' + g)]);
 const _SG_KEY = 'cim.settings.collapsed';
 function _sgCollapsed() {
   try { return new Set(JSON.parse(localStorage.getItem(_SG_KEY) || '[]')); } catch (e) { return new Set(); }
@@ -160,7 +160,7 @@ async function loadModulesTab() {
     const { modules } = await fetch('/api/modules').then(r => r.json());
     renderModules(modules || []);
   } catch (e) {
-    mount.innerHTML = '<p class="text-xs text-red-400">Failed to load modules.</p>';
+    mount.innerHTML = `<p class="text-xs text-red-400">${_t('modules.load_failed')}</p>`;
   }
 }
 
@@ -171,10 +171,11 @@ function _moduleNeedsRestart(m) {
 
 /** @brief The short state cell: core / error / restart / on / off. */
 function _moduleState(m) {
-  if (m.core) return '<span class="text-amber-300">core</span>';
-  if (m.error) return '<span class="text-red-400" title="' + escapeHtml(m.error) + '">error</span>';
-  if (_moduleNeedsRestart(m)) return '<span class="text-amber-300">restart</span>';
-  return m.enabled ? '<span class="text-green-400">on</span>' : '<span class="text-gray-500">off</span>';
+  if (m.core) return `<span class="text-amber-300">${_t('modules.state.core')}</span>`;
+  if (m.error) return `<span class="text-red-400" title="${escapeHtml(m.error)}">${_t('modules.state.error')}</span>`;
+  if (_moduleNeedsRestart(m)) return `<span class="text-amber-300">${_t('modules.state.restart')}</span>`;
+  return m.enabled ? `<span class="text-green-400">${_t('modules.state.on')}</span>`
+                   : `<span class="text-gray-500">${_t('modules.state.off')}</span>`;
 }
 
 function renderModules(modules) {
@@ -184,7 +185,7 @@ function renderModules(modules) {
   const fields = window._moduleFields || {};
   const rows = modules.map(m => {
     const locked = m.core ? 'disabled' : '';
-    const gear = (fields[m.id] || []).length ? '<span class="text-gray-500" title="Has settings">&#9881;</span>' : '';
+    const gear = (fields[m.id] || []).length ? `<span class="text-gray-500" title="${_t('modules.has_settings')}">&#9881;</span>` : '';
     return `<tr data-module-row="${escapeHtml(m.id)}" onclick="selectModule('${escapeHtml(m.id)}')"
         class="module-row cursor-pointer border-b border-gray-800 hover:bg-gray-700/40">
       <td class="py-1 pl-1 w-6" onclick="event.stopPropagation()">
@@ -199,7 +200,7 @@ function renderModules(modules) {
   mount.innerHTML = `<table class="w-full text-xs"><tbody>${rows}</tbody></table>`;
   const on = modules.filter(m => m.enabled).length;
   const cnt = document.getElementById('modules_count');
-  if (cnt) cnt.textContent = `${on} of ${modules.length} on`;
+  if (cnt) cnt.textContent = _t('modules.count', { on, total: modules.length });
   const f = document.getElementById('modules_filter');
   if (f && f.value) filterModules(f.value);
   if (_moduleSel && modules.some(m => m.id === _moduleSel)) selectModule(_moduleSel);
@@ -230,13 +231,13 @@ function renderModuleDetail(m) {
   const box = document.getElementById('modules_detail');
   if (!box) return;
   if (!m) {
-    box.innerHTML = '<p class="text-xs text-gray-500">Select a module to see what it does and its settings.</p>';
+    box.innerHTML = `<p class="text-xs text-gray-500">${_t('modules.select')}</p>`;
     return;
   }
   const list = (label, items) => (items && items.length)
     ? `<div class="text-[11px] text-gray-400 mt-1"><span class="text-gray-500">${label}:</span> ${items.map(escapeHtml).join(', ')}</div>` : '';
   const restart = _moduleNeedsRestart(m)
-    ? '<p class="text-[11px] text-amber-300 mt-2">Restart the server to apply the change.</p>' : '';
+    ? `<p class="text-[11px] text-amber-300 mt-2">${_t('modules.restart_needed')}</p>` : '';
   box.innerHTML = `
     <div class="flex items-baseline gap-2 flex-wrap">
       <h3 class="text-sm font-bold text-gray-100">${escapeHtml(m.name)}</h3>
@@ -245,14 +246,14 @@ function renderModuleDetail(m) {
       <code class="text-[10px] text-gray-600 ml-auto">${escapeHtml(m.id)}</code>
     </div>
     <p class="text-xs text-gray-300 mt-2 whitespace-pre-wrap">${escapeHtml(m.description || '')}</p>
-    ${list('Requires', m.requires)}${list('Python packages', m.pip)}${list('Optional packages', m.pip_optional)}
+    ${list(_t('modules.requires'), m.requires)}${list(_t('modules.pip'), m.pip)}${list(_t('modules.pip_optional'), m.pip_optional)}
     ${restart}
     ${m.error ? `<p class="text-[11px] text-red-400 mt-2 font-mono whitespace-pre-wrap">${escapeHtml(m.error)}</p>` : ''}
     <div id="module_detail_settings" data-module-settings="${escapeHtml(m.id)}" class="mt-3 space-y-2"></div>`;
   const fields = (window._moduleFields || {})[m.id] || [];
   const host = box.querySelector('#module_detail_settings');
   if (fields.length && window.moduleFieldEl) {
-    host.insertAdjacentHTML('beforeend', '<div class="text-xs font-bold text-amber-300 border-t border-gray-700 pt-2">Settings</div>');
+    host.insertAdjacentHTML('beforeend', `<div class="text-xs font-bold text-amber-300 border-t border-gray-700 pt-2">${_t('modules.settings')}</div>`);
     for (const f of fields) host.appendChild(moduleFieldEl(f));
   }
   if (window.CIMFeatures) CIMFeatures.apply(box);
@@ -273,7 +274,7 @@ async function toggleModule(id, enabled, el) {
       body: JSON.stringify({ id, enabled }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'toggle failed');
+    if (!res.ok) throw new Error(data.error || _t('modules.toggle_failed'));
     renderModules(data.modules || []);
   } catch (e) {
     // Revert the checkbox and re-enable on failure.
@@ -337,9 +338,9 @@ window.postSettings = async function (values) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values || {}) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok || data.success === false)
-      return { ok: false, error: data.error || ('Settings save failed (' + r.status + ')'), data };
+      return { ok: false, error: data.error || _t('settings.save_failed_status', { status: r.status }), data };
     return { ok: true, data };
-  } catch (e) { return { ok: false, error: 'Settings save failed' }; }
+  } catch (e) { return { ok: false, error: _t('errors.save_failed') }; }
 };
 window.registerSettingsPersist = function (fn, tab) {
   if (typeof fn !== 'function') return;
@@ -349,7 +350,7 @@ window.registerSettingsPersist = function (fn, tab) {
 
 async function saveAllSettings() {
   const btn = document.getElementById('settings_save_btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+  if (btn) { btn.disabled = true; btn.textContent = _t('common.saving'); }
   const steps = [];
   if (typeof persistBranding === 'function')      steps.push({ fn: persistBranding, tab: null });   // gates itself on the branding feature
   if (typeof persistTiersConfig === 'function')   steps.push({ fn: persistTiersConfig, tab: 'storage' });
@@ -358,10 +359,10 @@ async function saveAllSettings() {
   for (const step of steps) {
     if (step.tab && !settingsCanWrite(step.tab)) continue;
     let res;
-    try { res = await step.fn(); } catch (e) { res = { ok: false, error: 'Save failed' }; }
-    if (res && res.ok === false) { failed = res.error || 'Save failed'; break; }
+    try { res = await step.fn(); } catch (e) { res = { ok: false, error: _t('errors.save_failed') }; }
+    if (res && res.ok === false) { failed = res.error || _t('errors.save_failed'); break; }
   }
-  if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+  if (btn) { btn.disabled = false; btn.textContent = _t('common.save'); }
   if (failed) {
     if (window.showToast) showToast(failed);
     return;   // leave the modal open (still frozen) so the user can fix it
@@ -369,7 +370,7 @@ async function saveAllSettings() {
   // Success: unfreeze, refresh the chips from what we just saved, and close.
   window._settingsOpen = false;
   if (typeof fetchState === 'function') fetchState();
-  if (window.showToast) showToast('Settings saved.');
+  if (window.showToast) showToast(_t('settings.saved'));
   document.getElementById('settings_modal').classList.add('hidden');
   stopTiersPoll();
 }
@@ -389,6 +390,8 @@ async function loadStorageTab() {
     { name: 'ssd',  ratio: 50, speed_mbps: 500 },
     { name: 'hdd',  ratio: 45, speed_mbps: 150 }]).forEach(addTierRow);
   refreshTiersStatus();
+  // re-entering the tab must not stack a second interval on top of the first
+  stopTiersPoll();
   _tiersPoll = setInterval(refreshTiersStatus, 4000);
 }
 
@@ -423,11 +426,11 @@ async function persistTiersConfig() {
     let d = null;
     try { d = await r.json(); } catch (_) { d = null; }
     if (!r.ok || !d || !d.success) {
-      const msg = (d && d.error) ? ('Storage: ' + d.error)
-                : ('Storage settings save failed (' + r.status + ')');
+      const msg = (d && d.error) ? _t('storage.save_error', { error: d.error })
+                : _t('storage.save_failed_status', { status: r.status });
       return { ok: false, error: msg };
     }
-  } catch (e) { return { ok: false, error: 'Storage settings save failed (network)' }; }
+  } catch (e) { return { ok: false, error: _t('storage.save_failed_network') }; }
   refreshTiersStatus();
   return { ok: true };
 }
@@ -446,7 +449,7 @@ function fmtGB(b) {
 
 function fmtCount(n) {
   if (n == null) return '-';
-  return n.toLocaleString() + (n === 1 ? ' file' : ' files');
+  return _t(n === 1 ? 'storage.file_count_one' : 'storage.file_count', { n: n.toLocaleString() });
 }
 
 function _statusRow(label, sub, files, bytes, barPct, barColor) {
@@ -466,18 +469,41 @@ function _statusRow(label, sub, files, bytes, barPct, barColor) {
       </div>${bar}</div>`;
 }
 
+let _tiersStatusBusy = false;
 async function refreshTiersStatus() {
   const el = document.getElementById('tiers_status');
   if (!el) return;
-  const r = await fetch('/api/tiers/status').then(r => r.json()).catch(() => null);
-  if (!r?.success) { el.textContent = 'Status unavailable.'; return; }
+  // a slow status call must not queue another request every tick
+  if (_tiersStatusBusy) return;
+  _tiersStatusBusy = true;
+  let r;
+  try {
+    r = await fetch('/api/tiers/status').then(r => r.json()).catch(() => null);
+  } finally {
+    _tiersStatusBusy = false;
+  }
+  const u = (r && r.usage) || {};
+  // the first walk of a big library takes a while: spin beside "Usage" and show what it
+  // has counted so far instead of a blank pane
+  const counting = !!(r?.success && (u.refreshing || u.partial || r.tiers_measuring));
+  const spin = document.getElementById('tiers_spinner');
+  const note = document.getElementById('tiers_spinner_note');
+  if (spin) spin.classList.toggle('hidden', !counting);
+  if (note) {
+    note.classList.toggle('hidden', !counting);
+    note.textContent = _t(u.partial ? 'storage.usage.counting' : 'storage.usage.remeasuring');
+  }
+  if (!r?.success) { el.textContent = _t('storage.usage.unavailable'); return; }
   const run = r.run || {};
-  const worker = `<div class="text-[11px] text-gray-500 mb-2">Worker:
-      <span class="text-amber-400">${run.phase || 'idle'}</span>` +
-    (run.planned ? ` - ${run.done}/${run.planned} moves, ${fmtBytes(run.moved_bytes)} moved` : '') +
-    (run.errors ? `, <span class="text-red-400">${run.errors} errors</span>` : '') + `</div>`;
+  const phase = run.phase || 'idle';
+  const worker = `<div class="text-[11px] text-gray-500 mb-2">${_t('storage.worker.label')}
+      <span class="text-amber-400">${escapeHtml(_t('storage.worker.phase.' + phase, null, phase))}</span>` +
+    (run.planned ? ' - ' + _t('storage.worker.progress', { done: run.done, planned: run.planned, moved: fmtBytes(run.moved_bytes) }) : '') +
+    (run.errors ? `, <span class="text-red-400">${_t('storage.worker.errors', { n: run.errors })}</span>` : '') + `</div>`;
 
-  const tiers = r.tiers || [];
+  // the per-tier plan hasn't finished yet: show the usage walk's running per-tier counts
+  const tiers = (r.tiers && r.tiers.length) ? r.tiers
+    : (r.usage_tiers || []).map(t => ({ name: t.name, actual_bytes: t.bytes, actual_files: t.files, budget_bytes: null }));
   const media = r.media || null;
   const grand = tiers.reduce((a, t) => a + (t.actual_bytes || 0), 0) + (media?.bytes || 0);
   const gfiles = tiers.reduce((a, t) => a + (t.actual_files || 0), 0) + (media?.files || 0);
@@ -488,33 +514,37 @@ async function refreshTiersStatus() {
     // where media/'s bytes are: a number that looks doubled is usually one of these
     for (const p of (media.parts || []).filter(p => p.bytes > 0)) {
       rows += `<div class="flex justify-between items-baseline gap-3 pl-3 text-[11px] text-gray-400">
-          <span>${escapeHtml(p.label)}</span>
+          <span>${escapeHtml(_t('storage.parts.' + p.id, null, p.label))}</span>
           <span class="whitespace-nowrap">${fmtGB(p.bytes)} <span class="text-gray-600 ml-1">${fmtCount(p.files)}</span></span></div>`;
     }
   }
   for (const t of tiers) {
     const pct = t.budget_bytes ? 100 * t.actual_bytes / t.budget_bytes : null;
     const over = pct != null && pct > 100;
-    const sub = `target ${fmtGB(t.budget_bytes)}`;
+    const sub = t.budget_bytes == null ? '' : _t('storage.usage.target', { size: fmtGB(t.budget_bytes) });
     rows += _statusRow(t.name, sub, t.actual_files, t.actual_bytes,
       pct, over ? 'bg-red-500' : 'bg-amber-500');
   }
-  if (!rows) rows = `<div class="text-gray-500 text-[11px] py-1">No tiers configured - all bytes live in media/.</div>`;
+  if (!rows) rows = `<div class="text-gray-500 text-[11px] py-1">${_t('storage.usage.no_tiers')}</div>`;
 
   const total = `<div class="flex justify-between items-baseline pt-2 mt-1 border-t border-gray-700">
-      <span class="text-gray-400 font-medium">Total</span>
+      <span class="text-gray-400 font-medium">${_t('storage.usage.total')}</span>
       <div class="text-right whitespace-nowrap">
         <span class="text-gray-200 font-medium">${fmtGB(grand)}</span>
         <span class="text-[11px] text-gray-500 ml-2">${fmtCount(gfiles)}</span>
       </div></div>`;
 
-  const u = r.usage || {};
+  // the drive line: this app's bytes, the drive's size, the drive's free space
   const cap = Number((document.querySelector('[data-settings-field="library_max_gb"] input') || {}).value || 0);
-  const drive = u.drive ? `<div class="text-[11px] text-gray-500 mt-2 pt-1 border-t border-gray-800">
-      Drive: ${fmtGB(u.drive.used)} used of ${fmtGB(u.drive.total)}, ${fmtGB(u.drive.free)} free -
-      ${fmtGB(u.outside)} of it isn't this app's (other programs and files on the same drive).
-      ${cap > 0 ? `<br>Max total size: ${fmtGB(u.total)} of ${cap} GB${u.total >= cap * 1073741824 ? ' - <span class="text-red-400">reached</span>' : ''}.` : ''}
-      <span class="text-gray-600">Measured ${u.at ? new Date(u.at * 1000).toLocaleTimeString() : '-'}.</span></div>` : '';
+  const lines = [];
+  if (u.drive) lines.push(_t('storage.usage.drive', { used: fmtGB(u.total), total: fmtGB(u.drive.total), free: fmtGB(u.drive.free) }));
+  if (cap > 0) lines.push(_t('storage.usage.limit', { size: cap + ' GB' }) +
+    (u.total >= cap * 1073741824 ? ` <span class="text-red-400">${_t('storage.usage.limit_reached')}</span>` : ''));
+  const when = u.partial ? _t('storage.usage.counting')
+    : (u.refreshing || r.tiers_measuring) ? _t('storage.usage.remeasuring')
+    : u.at ? _t('storage.usage.measured', { when: new Date(u.at * 1000).toLocaleString() }) : '';
+  if (when) lines.push(`<span class="text-gray-600">${when}</span>`);
+  const drive = lines.length ? `<div class="text-[11px] text-gray-500 mt-2 pt-1 border-t border-gray-800">${lines.join('<br>')}</div>` : '';
   el.innerHTML = worker + rows + total + drive;
 }
 
@@ -526,16 +556,16 @@ async function tiersRecover() {
   // Plan first, show it, then apply on confirmation.
   const plan = await fetch('/api/tiers/recover', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                            body: '{}' }).then(r => r.json());
-  if (!plan.success) { alert(plan.error || 'Recovery failed.'); return; }
+  if (!plan.success) { alert(plan.error || _t('storage.recover.failed')); return; }
   const n = plan.matched.length, amb = plan.ambiguous.length, un = plan.unmatched.length;
-  if (!n) { alert(`Nothing to recover.${amb ? ` ${amb} object(s) match several paths.` : ''}${un ? ` ${un} object(s) match nothing.` : ''}`); return; }
+  if (!n) { alert(_t('storage.recover.nothing', { ambiguous: amb, unmatched: un })); return; }
   const lines = plan.matched.slice(0, 20).map(m => `  ${m.rel_path}  (${m.how})`).join('\n');
-  if (!confirm(`Relink ${n} lost object(s) at their original paths?\n\n${lines}${n > 20 ? '\n  ...' : ''}` +
-               `${amb ? `\n\n${amb} ambiguous and ` : '\n\n'}${un} unmatched object(s) stay where they are.`)) return;
+  if (!confirm(_t('storage.recover.confirm', { n, ambiguous: amb, unmatched: un }) +
+               `\n\n${lines}${n > 20 ? '\n  ...' : ''}`)) return;
   const done = await fetch('/api/tiers/recover', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                            body: JSON.stringify({ apply: true }) }).then(r => r.json());
-  alert(done.success ? `Relinked ${(done.relinked || []).length} file(s). They will be re-indexed at their original paths.`
-                     : (done.error || 'Recovery failed.'));
+  alert(done.success ? _t('storage.recover.done', { n: (done.relinked || []).length })
+                     : (done.error || _t('storage.recover.failed')));
   refreshTiersStatus();
 }
 async function tiersCancel() {

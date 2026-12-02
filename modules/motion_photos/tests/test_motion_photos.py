@@ -19,6 +19,15 @@ from modules.motion_photos import detect
 FFMPEG = shutil.which("ffmpeg")
 
 
+def _clip(client, url, **kw):
+    """! @brief GET a clip, read it, close the response: the test client never closes
+    send_file's handle on its own, and Windows cannot move or trash an open file."""
+    r = client.get(url, **kw)
+    r.get_data()
+    r.close()
+    return r
+
+
 def _box(typ, body):
     """! @brief One ISO-BMFF box."""
     return struct.pack(">I", 8 + len(body)) + typ + body
@@ -146,9 +155,9 @@ def test_upload_keeps_video_after_jxl(app, client, host, upload):
     assert row and row["kind"] == "companion"
     assert host.core.file_data(rel, "motion_photos")["kind"] == "companion"
 
-    r = client.get("/api/motion/" + rel)
+    r = _clip(client, "/api/motion/" + rel)
     assert r.status_code == 200 and r.data == vid and r.mimetype == "video/mp4"
-    r = client.get("/api/motion/" + rel, headers={"Range": "bytes=0-99"})
+    r = _clip(client, "/api/motion/" + rel, headers={"Range": "bytes=0-99"})
     assert r.status_code == 206 and r.data == vid[:100]
 
     files = client.get("/api/list?folder=mp_up").get_json()["files"]
@@ -220,18 +229,18 @@ def test_embedded_kept_as_is(app, client, host):
         assert row["duration"] == 1.25
         with open(_media(app, rel), "rb") as fh:
             assert fh.read() == data                       # the original is untouched
-        r = client.get("/api/motion/" + rel)
+        r = _clip(client, "/api/motion/" + rel)
         assert r.status_code == 200 and r.data == vid and r.headers["Accept-Ranges"] == "bytes"
-        r = client.get("/api/motion/" + rel, headers={"Range": "bytes=10-19"})
+        r = _clip(client, "/api/motion/" + rel, headers={"Range": "bytes=10-19"})
         assert r.status_code == 206 and r.data == vid[10:20]
         assert r.headers["Content-Range"] == f"bytes 10-19/{len(vid)}"
-        r = client.get("/api/motion/" + rel, headers={"Range": f"bytes={len(vid) + 5}-"})
+        r = _clip(client, "/api/motion/" + rel, headers={"Range": f"bytes={len(vid) + 5}-"})
         assert r.status_code == 416
         info = client.get("/api/motion_photos/info/" + rel).get_json()
         assert info["motion"] is True and info["kind"] == "embedded"
     finally:
         client.post("/api/delete", json={"filename": rel})
-    assert client.get("/api/motion/mp_keep/nothing.jpg").status_code == 404
+    assert _clip(client, "/api/motion/mp_keep/nothing.jpg").status_code == 404
 
 
 # -- Apple live photos: same stem pairs, MOV hidden, delete cascades ------------
@@ -255,7 +264,7 @@ def test_apple_pair_by_stem(app, client, host, upload):
     files = [f["filename"] for f in client.get("/api/list?folder=mp_live").get_json()["files"]]
     assert still in files and mov_rel not in files       # the MOV is hidden but kept on disk
     assert os.path.exists(_media(app, mov_rel))
-    r = client.get("/api/motion/" + still)
+    r = _clip(client, "/api/motion/" + still)
     assert r.status_code == 200 and r.data == mov
 
     # the setting brings the MOV back into the gallery

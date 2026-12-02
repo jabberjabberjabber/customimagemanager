@@ -82,7 +82,7 @@ function makeViewer(prefix, opts) {
   function regionsFor() { return isMain ? currentRegions : self.regions; }
   function regionsVisible() {
     const t = P('toggle_regions');
-    return t ? t.checked : true;    // review viewer has no toggle → always on
+    return t ? t.checked : true;    // review viewer has no toggle -> always on
   }
   function activeIdx() { return isMain ? activeRegionIdx : -1; }
 
@@ -147,7 +147,7 @@ function makeViewer(prefix, opts) {
         } else if (pinned) {
           // Persistent marker so the pinned face is findable without hovering -
           // in a crowd of blurry boxes this is the one you clicked from People.
-          const label = '\u25B6 this one';
+          const label = '\u25B6 ' + _t('viewer.this_one');
           const lw = ctx.measureText(label).width + 8;
           ctx.fillStyle = col; ctx.fillRect(x, Math.max(0, y - 18), lw, 18);
           ctx.fillStyle = '#fff'; ctx.fillText(label, x + 4, Math.max(13, y - 5));
@@ -172,7 +172,7 @@ function makeViewer(prefix, opts) {
   function applyMediaLayout(w, h) {
     const reg = isMain ? document.getElementById('editor_region') : null;
     if (!reg) return;
-    const vertical = !(w && h) || h >= w; // portrait/square/unknown → side-by-side
+    const vertical = !(w && h) || h >= w; // portrait/square/unknown -> side-by-side
     reg.classList.toggle('vertical', vertical);
     reg.classList.toggle('horizontal', !vertical);
   }
@@ -334,12 +334,12 @@ function makeViewer(prefix, opts) {
           <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:${conf ? '#3B82F6' : '#F59E0B'}"></span>
           <input class="flex-1 min-w-0 bg-transparent ${vis ? 'text-white' : 'text-gray-500'} border-b border-transparent focus:border-gray-500 focus:outline-none"
             value="${_esc(tr.label || '')}" onchange="renameRegion('${tr.id}', this.value)">
-          <span class="text-[9px] text-gray-500 flex-shrink-0" title="keyframes">${tr.keyframes.length}k</span>
-          <button class="px-1 flex-shrink-0 ${here ? 'text-blue-400' : 'text-gray-500'}" title="${here ? 'remove keyframe at current time' : 'add keyframe at current time'}"
+          <span class="text-[9px] text-gray-500 flex-shrink-0" title="${_t('viewer.keyframes')}">${tr.keyframes.length}k</span>
+          <button class="px-1 flex-shrink-0 ${here ? 'text-blue-400' : 'text-gray-500'}" title="${here ? _t('viewer.keyframe_remove') : _t('viewer.keyframe_add')}"
             onclick="vtOverlay.toggleKey('${tr.id}')">${here ? '◆' : '◇'}</button>
-          ${conf ? '<span class="text-[9px] text-blue-400 flex-shrink-0">ok</span>'
-                 : `<button class="text-amber-400 px-1 flex-shrink-0" title="Confirm subject" onclick="confirmRegion('${tr.id}')">✓</button>`}
-          <button class="text-red-400 px-1 flex-shrink-0" title="Delete subject" onclick="deleteRegion('${tr.id}')">✕</button>
+          ${conf ? `<span class="text-[9px] text-blue-400 flex-shrink-0">${_t('viewer.ok')}</span>`
+                 : `<button class="text-amber-400 px-1 flex-shrink-0" title="${_t('viewer.confirm_subject')}" onclick="confirmRegion('${tr.id}')">✓</button>`}
+          <button class="text-red-400 px-1 flex-shrink-0" title="${_t('viewer.delete_subject')}" onclick="deleteRegion('${tr.id}')">✕</button>
         </div>`;
       }).join('');
     }
@@ -409,12 +409,12 @@ function makeViewer(prefix, opts) {
     }
     autoB.onclick = async () => {
       if (!file) return;
-      autoB.disabled = true; const old = autoB.textContent; autoB.textContent = 'Detecting...';
+      autoB.disabled = true; const old = autoB.textContent; autoB.textContent = _t('viewer.detecting');
       try {
         const r = await fetch(`/api/video_detect/${encodeURIComponent(file)}`, { method: 'POST' }).then(r => r.json());
         if (r.success && r.tracks?.length) { doc.tracks = doc.tracks.concat(r.tracks); refresh(); save(); }
-        else alert(r.error || 'No objects detected.');
-      } catch (_) { alert('Auto-detect failed.'); }
+        else alert(r.error || _t('viewer.no_objects'));
+      } catch (_) { alert(_t('viewer.autodetect_failed')); }
       autoB.textContent = old; autoB.disabled = false;
     };
     ['timeupdate', 'loadedmetadata', 'play'].forEach(ev => {
@@ -501,7 +501,7 @@ function makeViewer(prefix, opts) {
         im.src = f.jpeg;
         im.className = 'h-[44px] w-auto rounded cursor-pointer flex-shrink-0 border-2 ' +
           (i === cur ? 'border-blue-500' : 'border-transparent');
-        im.title = `frame ${f.index + 1}`;
+        im.title = _t('viewer.frame', { n: f.index + 1 });
         im.onclick = () => selectFrame(i);
         thumbs.appendChild(im);
       });
@@ -511,7 +511,7 @@ function makeViewer(prefix, opts) {
       if (i < 0 || i >= frames.length) return;
       stopPlay();
       cur = i;
-      posEl.textContent = `frame ${frames[i].index + 1} / ${frames.length}`;
+      posEl.textContent = _t('viewer.frame_of', { n: frames[i].index + 1, total: frames.length });
       // Paint this frame onto the canvas as a still; the box editor takes over.
       // Regions stay in currentRegions; drawCanvas re-renders them over the frame.
       canvas.classList.remove('hidden');
@@ -525,21 +525,21 @@ function makeViewer(prefix, opts) {
     function startPlay() {
       // Swap to the live animated <img> so the browser plays real frames.
       if (!mediaAnim) return;
-      playing = true; playB.textContent = '❚❚ Pause';
+      playing = true; playB.textContent = '❚❚ ' + _t('viewer.pause');
       canvas.classList.add('hidden');
       mediaAnim.classList.remove('hidden');
       mediaAnim.src = `/api/file/${encodeURIComponent(file)}?ts=${Date.now()}`;
     }
     function stopPlay() {
       if (!playing) return;
-      playing = false; playB.textContent = '▶ Play';
+      playing = false; playB.textContent = '▶ ' + _t('viewer.play');
       if (mediaAnim) { mediaAnim.classList.add('hidden'); mediaAnim.removeAttribute('src'); }
       canvas.classList.remove('hidden');
     }
     playB.onclick = () => { playing ? stopPlay() : startPlay(); };
 
     trackB.onclick = async () => {
-      if (!file || !currentRegions.length) { alert('Draw at least one box first.'); return; }
+      if (!file || !currentRegions.length) { alert(_t('viewer.draw_box_first')); return; }
       // Build tracks from currentRegions. A region carries its frame time in
       // ._t (stamped at draw time); regions sharing a class_name are one track.
       const byClass = {};
@@ -555,7 +555,7 @@ function makeViewer(prefix, opts) {
           cx: b.cx, cy: b.cy, w: b.w, h: b.h,
         })),
       }));
-      const old = trackB.textContent; trackB.disabled = true; trackB.textContent = 'Tracking...';
+      const old = trackB.textContent; trackB.disabled = true; trackB.textContent = _t('viewer.tracking');
       try {
         const r = await fetch(`/api/jxl_track/${encodeURIComponent(file)}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -574,9 +574,9 @@ function makeViewer(prefix, opts) {
           drawCanvas();
           if (typeof triggerAutosave === 'function') triggerAutosave();
         } else {
-          alert(r.error || 'Tracking failed.');
+          alert(r.error || _t('viewer.tracking_failed'));
         }
-      } catch (_) { alert('Tracking request failed.'); }
+      } catch (_) { alert(_t('viewer.tracking_failed')); }
       trackB.textContent = old; trackB.disabled = false;
     };
 
@@ -585,11 +585,11 @@ function makeViewer(prefix, opts) {
       async enable(fn) {
         file = fn; frames = []; cur = -1; stopPlay();
         bar.classList.remove('hidden');
-        thumbs.innerHTML = '<span class="text-[10px] text-gray-500 px-2">Loading frames...</span>';
+        thumbs.innerHTML = `<span class="text-[10px] text-gray-500 px-2">${_t('viewer.loading_frames')}</span>`;
         try {
           const r = await fetch(`/api/jxl_frames/${encodeURIComponent(fn)}`).then(r => r.json());
           if (!r.success || !r.frames?.length) {
-            thumbs.innerHTML = '<span class="text-[10px] text-red-400 px-2">Could not load frames.</span>';
+            thumbs.innerHTML = `<span class="text-[10px] text-red-400 px-2">${_t('viewer.frames_failed')}</span>`;
             return;
           }
           // jpeg payloads arrive base64; wrap as data URLs once.
@@ -597,7 +597,7 @@ function makeViewer(prefix, opts) {
           renderThumbs();
           selectFrame(0);
         } catch (_) {
-          thumbs.innerHTML = '<span class="text-[10px] text-red-400 px-2">Frame load error.</span>';
+          thumbs.innerHTML = `<span class="text-[10px] text-red-400 px-2">${_t('viewer.frames_failed')}</span>`;
         }
       },
       disable() {

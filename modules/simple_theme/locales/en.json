@@ -1,0 +1,22 @@
+{
+  "module": {
+    "name": "Layout: Simple",
+    "description": "Timeline and albums fill the screen; pictures open full screen."
+  },
+  "ui": {
+    "prev": "Previous (←)",
+    "next": "Next (→)",
+    "show_details": "Show details",
+    "hide_details": "Hide details",
+    "meta": "Meta",
+    "people": "People in photo",
+    "description": "Description",
+    "tags": "Tags",
+    "albums": "Albums",
+    "close_tip": "Back to the library (Esc)",
+    "unknown_person": "Unknown person",
+    "no_people": "No one tagged",
+    "no_tags": "No tags",
+    "no_albums": "Not in an album"
+  }
+}

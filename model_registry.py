@@ -7,6 +7,9 @@ import gc
 import threading
 import contextlib
 import sys
+import glob as _g
+
+from common import wait_for_space
 
 _TORCH_IMPORT_ERROR = ""
 try:
@@ -14,6 +17,10 @@ try:
 except Exception as _e:
     torch = None
     _TORCH_IMPORT_ERROR = str(_e)
+try:
+    import onnxruntime as ort
+except Exception:            # not installed, or a broken wheel: ONNX models are off
+    ort = None
 
 VRAM_BUDGET_FRAC = 0.85
 
@@ -178,7 +185,6 @@ def log_backend(log):
     # ROCm needs the device nodes present AND openable; a node the container user
     # can't open (not in video/render) looks exactly like having no GPU.
     try:
-        import glob as _g
         def _acc(p):
             return "ok" if os.access(p, os.R_OK | os.W_OK) else "PERMISSION DENIED"
         kfd = "/dev/kfd"
@@ -222,10 +228,11 @@ def log_backend(log):
     except Exception as e:
         emit("gpu: torch probe failed (%s: %s)", type(e).__name__, e)
     try:
-        import onnxruntime as _ort
-        provs = _ort.get_available_providers()
+        if ort is None:
+            raise ImportError("onnxruntime is not installed")
+        provs = ort.get_available_providers()
         want = {"cuda": "CUDAExecutionProvider", "rocm": "MIGraphXExecutionProvider"}.get(backend())
-        emit("gpu: onnxruntime=%s providers=%s", _ort.__version__, provs)
+        emit("gpu: onnxruntime=%s providers=%s", ort.__version__, provs)
         if want and want not in provs:
             log.error("gpu: onnxruntime is missing %s on a %s backend - face "
                       "detection will run on CPU (~100x slower). Install the GPU "
@@ -296,7 +303,6 @@ def onnx_providers():
     else:
         return ["CPUExecutionProvider"]
     try:
-        import onnxruntime as ort
         avail = set(ort.get_available_providers())
         filtered = [p for p in pref if p in avail]
         if "CPUExecutionProvider" not in filtered:
@@ -322,9 +328,7 @@ def standardize_onnx(log=None):
     """
     if _ONNX_STD["installed"]:
         return True
-    try:
-        import onnxruntime as ort
-    except Exception:
+    if ort is None:
         return False
     orig = ort.InferenceSession.__init__
     avail = set(ort.get_available_providers())
@@ -449,9 +453,13 @@ class ModelRegistry:
             return key
 
     def acquire(self, key):
+        """! @brief The model under `key`, loading it first when needed. Inside no_load()
+        a model that isn't resident is not loaded: the answer is None."""
         with self._lock:
             e = self._entries.get(key)
             if e is None:
+                return None
+            if not e["loaded"] and getattr(_NO_LOAD, "on", False):
                 return None
             self._pinned.add(key)
             already = e["loaded"]
@@ -466,7 +474,6 @@ class ModelRegistry:
                     if not loaded:
                         if _file_cost_mb(e.get("model_path")) <= 0:
                             # a first load may download weights
-                            from common import wait_for_space
                             wait_for_space(MODELS_DIR)
                         hook = getattr(self, "_mem_hook", None)
                         res = hook(e["cost_mb"], e["gpu"]) if hook else None
@@ -627,6 +634,23 @@ class ModelRegistry:
                 if victim is None:
                     return
                 self._unload_locked(victim)
+
+## @brief Set by no_load() on the current thread.
+_NO_LOAD = threading.local()
+
+
+@contextlib.contextmanager
+def no_load():
+    """! @brief Within it, this thread's acquire() never loads (nor downloads) a model:
+    a status check can ask "is it ready?" through the normal loaders and gets a
+    model only when one is already resident."""
+    prev = getattr(_NO_LOAD, "on", False)
+    _NO_LOAD.on = True
+    try:
+        yield
+    finally:
+        _NO_LOAD.on = prev
+
 
 REGISTRY = ModelRegistry()
 

@@ -56,7 +56,8 @@ def test_ownership_end_to_end(app, client, upload, accounts, host):
     pub = upload("own_pub.png", seed=11, scope="public")
     assert not pub.startswith("users/")
     with as_(app, alice):
-        mine = upload("own_mine.png", seed=12)              # personal is the default
+        mine = upload("own_mine.png", seed=12, scope="personal")  # uploads default to public now
+        assert upload("own_default.png", seed=19).startswith("own_default")   # ... like this one
         assert mine == "users/own_alice/own_mine.jxl"
         assert os.path.exists(os.path.join("media", mine))
         assert {pub, mine} <= _names(client)
@@ -144,7 +145,8 @@ def test_books_in_a_personal_tree_stay_private(app, client, upload, accounts):
     nowhere (gallery tiles, shelf, authors, status, detail, cover, download)."""
     alice, bob = accounts["own_alice"], accounts["own_bob"]
     with as_(app, alice):
-        j = upload._post({"file": (io.BytesIO(_cbz()), "own_comic.cbz"), "mode": "sync"}, "own_comic.cbz")
+        j = upload._post({"file": (io.BytesIO(_cbz()), "own_comic.cbz"), "mode": "sync", "scope": "personal"},
+                         "own_comic.cbz")
     rel = j["filename"]
     assert rel.startswith("users/own_alice/")
     for _ in range(20):
@@ -168,6 +170,49 @@ def test_books_in_a_personal_tree_stay_private(app, client, upload, accounts):
     assert os.path.exists(os.path.join("media", rel))
     assert any(b["rel_path"] == rel for b in client.get("/api/books/list").get_json()["books"])  # admin
     client.post("/api/books/delete", json={"rel_path": rel})
+
+
+def test_gallery_drops_provider_results_the_viewer_may_not_see(app, client, accounts, monkeypatch):
+    """! @brief The core checks every injected result against the access policies, so a
+    provider that forgets to filter cannot leak another account's files."""
+    alice, bob = accounts["own_alice"], accounts["own_bob"]
+    hidden = "users/own_alice/leak/secret.thing"
+    public = "leak/public.thing"
+
+    def leaky(text, folder, structured=None):
+        return [{"kind": "thing", "rel_path": hidden}, {"kind": "thing", "rel_path": public},
+                {"kind": "thing", "folder": "pub_comic", "cover": "users/own_alice/c.jpg"}]
+    host = app.module_host
+    monkeypatch.setattr(host, "search_providers", list(host.search_providers) + [leaky])
+    with as_(app, bob):
+        names = {f.get("rel_path") or f.get("folder") for f in
+                 client.get("/api/list").get_json()["files"]}
+        assert public in names
+        assert hidden not in names
+        assert "pub_comic" not in names          # its cover is in alice's tree
+    with as_(app, alice):
+        names = {f.get("rel_path") or f.get("folder") for f in
+                 client.get("/api/list").get_json()["files"]}
+        assert hidden in names
+
+
+def test_gallery_leaves_out_results_of_a_feature_the_viewer_lacks(app, client, accounts, monkeypatch):
+    """! @brief A provider registered with feature= gives nothing to a user without read
+    on it (book tiles for someone blocked from the Books tab)."""
+    bob = accounts["own_bob"]
+
+    def books(text, folder, structured=None):
+        return [{"kind": "book", "rel_path": "shelf/a_book.epub"}]
+    host = app.module_host
+    monkeypatch.setattr(host, "search_providers", list(host.search_providers) + [books])
+    monkeypatch.setitem(host.search_provider_features, id(books), "tab.books")
+
+    def names(perms):
+        with signed_in_as(app, {**bob, "is_admin": False,
+                                "features": features.effective_permissions("custom", perms)}):
+            return {f.get("rel_path") for f in client.get("/api/list").get_json()["files"]}
+    assert "shelf/a_book.epub" in names({"tab.books": "read"})
+    assert "shelf/a_book.epub" not in names({"tab.books": "block"})
 
 
 def _jpeg_size(data):
@@ -249,3 +294,27 @@ def test_profile_pictures(app, client, accounts, host):
                 os.remove(os.path.join(pic_dir, f"{u['id']}.jpg"))
             except OSError:
                 pass
+
+def test_an_ownerless_album_says_so_and_sharing_claims_it(app, client, accounts):
+    """An album from before ownership (or made by a sync) had no badge and no share
+    button, while owned ones did, with nothing saying why. It now reports itself as
+    unowned (public, shareable by anyone who can edit it) and sharing it claims it."""
+    db = app._db()
+    db.execute("DELETE FROM album_owners WHERE album='own_legacy'")
+    db.execute("INSERT OR REPLACE INTO albums(name, description, cover, created) VALUES ('own_legacy','','',0)")
+    db.commit()
+    try:
+        alice = accounts["own_alice"]
+        with as_(app, alice):
+            a = _albums(client)["own_legacy"]
+            assert a.get("unowned") is True and a["level"] == "owner" and a["shares"] == []
+            r = client.post("/api/albums/share", json={"album": "own_legacy", "visibility": "private"})
+            assert r.status_code == 200, r.get_json()
+            a = _albums(client)["own_legacy"]
+            assert not a.get("unowned") and a["owner"] == "own_alice" and a["visibility"] == "private"
+        with as_(app, accounts["own_bob"]):
+            assert "own_legacy" not in _albums(client)        # now alice's private album
+    finally:
+        db.execute("DELETE FROM album_owners WHERE album='own_legacy'")
+        db.execute("DELETE FROM albums WHERE name='own_legacy'")
+        db.commit()

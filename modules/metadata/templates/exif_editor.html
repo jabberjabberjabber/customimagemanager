@@ -9,20 +9,20 @@
 <div id="exif-editor" class="exif-editor" data-filename="">
   <header class="exif-head">
     <div class="exif-head-left">
-      <h2 class="exif-title">EXIF Metadata</h2>
-      <span id="exif-source" class="exif-source" title="File the EXIF data was read from"></span>
+      <h2 class="exif-title">{{ t('metadata.ui.exif.title') }}</h2>
+      <span id="exif-source" class="exif-source" title="{{ t('metadata.ui.exif.source_title') }}"></span>
     </div>
     <div class="exif-head-right">
       <label class="exif-toggle">
         <input type="checkbox" id="exif-show-empty">
-        <span>Show empty fields</span>
+        <span>{{ t('metadata.ui.show_empty') }}</span>
       </label>
       <label class="exif-toggle">
         <input type="checkbox" id="exif-show-unmapped">
-        <span>Show unmapped groups</span>
+        <span>{{ t('metadata.ui.exif.show_unmapped') }}</span>
       </label>
-      <button id="exif-reload" class="exif-btn" type="button">Reload</button>
-      <button id="exif-save" class="exif-btn exif-btn-primary" type="button" disabled>Save changes</button>
+      <button id="exif-reload" class="exif-btn" type="button">{{ t('metadata.ui.reload') }}</button>
+      <button id="exif-save" class="exif-btn exif-btn-primary" type="button" disabled>{{ t('metadata.ui.save_changes') }}</button>
       <span id="exif-status" class="exif-status"></span>
     </div>
   </header>
@@ -31,7 +31,7 @@
 
   <!-- Groups render here. -->
   <div id="exif-groups" class="exif-groups">
-    <div class="exif-empty">No file loaded. Call <code>exifEditor.load(filename)</code>.</div>
+    <div class="exif-empty">{{ t('metadata.ui.no_file') }} <code>exifEditor.load(filename)</code>.</div>
   </div>
 
   <!-- Row template cloned per field. -->

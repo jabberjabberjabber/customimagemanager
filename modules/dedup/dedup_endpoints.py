@@ -24,6 +24,7 @@ from optional_deps import optional_import
 cv2, _HAVE_CV2 = optional_import("cv2")
 
 from . import dedup_core as core
+from . import media_sig
 import common
 
 # Bound from manager in register(); declared so the function bodies resolve.
@@ -39,6 +40,12 @@ _HOST = _db = state = MEDIA_DIR = get_safe_path = read_jxl = _to_bgr = mt = None
 thread_manager = _index_file = _enumerate_library = _getmtime_loose = tiering = None
 _thumb_drop = _delete_file_row = _purge_file_everywhere = audit = access_logger = None
 _db_release_pool = read_metadata = update_file = None
+
+
+def tr(key, **params):
+    """! @brief This module's text `key` ("dedup.<key>" in locales/) in the request's
+    language."""
+    return _HOST.core.t("dedup." + key, None, **params)
 
 
 def _bind(host):
@@ -267,8 +274,7 @@ def _naive_ctx_scorer():
 # then the scorer registry per kind (anim: HEURDU, video: HEURDUV -> legacy
 # clip CNN, audio: HEARDU) with the naive temporal / audio score as the
 # fallback. A video whose signature cannot be computed (no ffmpeg) stays on
-# the old poster-frame image path.
-from . import media_sig, seq_align
+# the old poster-frame image path. (media_sig: imported at the top)
 
 
 class LazyCtx(dict):
@@ -653,18 +659,18 @@ def dedup_exclude():
     file  = request.json.get("file", "")
     db_id = request.json.get("db_id")
     if not file or not db_id:
-        return jsonify({"success": False, "error": "Missing file or db_id"})
+        return jsonify({"success": False, "error": tr("msg.missing_file")})
 
     row = _db().execute(
         "SELECT members, scores FROM dedup_groups WHERE id=?", (db_id,)
     ).fetchone()
     if not row:
-        return jsonify({"success": False, "error": "Group not found"})
+        return jsonify({"success": False, "error": tr("msg.group_not_found")})
 
     members = json.loads(row["members"])
     scores  = json.loads(row["scores"] or "[]")
     if file not in members:
-        return jsonify({"success": False, "error": "File not in group"})
+        return jsonify({"success": False, "error": tr("msg.not_in_group")})
 
     # Record exclusion with every other member
     others = [m for m in members if m != file]
@@ -742,12 +748,12 @@ def _embedded_fields(path):
     across EXIF / IPTC / XMP (schema-mapped and unknown alike). Readers come
     from the metadata module; missing ones are skipped."""
     out = {}
-    for label, mod_name, fn_name, coll_key in (("EXIF", "exif_import", "read_exif", "groups"),
-                                               ("IPTC", "iptc_import", "read_iptc", "records"),
-                                               ("XMP",  "xmp_import",  "read_xmp",  "namespaces")):
+    readers = (_HOST.get_service("metadata_readers") if _HOST is not None else None) or {}
+    for label, key, coll_key in (("EXIF", "exif", "groups"), ("IPTC", "iptc", "records"), ("XMP", "xmp", "namespaces")):
+        if key not in readers:
+            continue
         try:
-            mod = __import__(mod_name)
-            data = getattr(mod, fn_name)(path) or {}
+            data = readers[key](path) or {}
         except Exception:
             continue
         for coll in data.get(coll_key, []) or []:
@@ -937,7 +943,7 @@ def dedup_compare_video():
     if ma is None or mb is None:
         access_logger.error("dedup_compare_video: ffprobe failed %r / %r", fa, fb)
         return jsonify({"success": False,
-                        "error": "could not probe one or both videos (ffprobe missing or unreadable file)"}), 500
+                        "error": tr("msg.probe_failed")}), 500
 
     # Sample across the SHORTER duration so both clips have a real frame at every
     # timestamp; if one is longer, that trailing part is reported as an edit below.
@@ -945,7 +951,7 @@ def dedup_compare_video():
     dur_b = mb.get("duration") or 0
     span = min(dur_a, dur_b)
     if span <= 0:
-        return jsonify({"success": False, "error": "one or both videos have no readable duration"}), 500
+        return jsonify({"success": False, "error": tr("msg.no_duration")}), 500
 
     def _encode(rgb):
         ok, buf = cv2.imencode('.png', cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
@@ -1067,8 +1073,9 @@ def dedup_groups_page():
             continue
         detail = []
         for path in live:
-            if path not in info:                       # audio track
-                sr, mr = sig_rows[path], music.get(path)
+            sr0 = sig_rows.get(path)
+            if path not in info or (sr0 is not None and sr0["kind"] == "audio"):   # audio track
+                sr, mr = sr0, music.get(path)
                 dur = float((mr["duration"] if mr else None) or sr["duration"] or 0)
                 br = int((mr["bitrate"] if mr else 0) or 0)
                 ap = get_safe_path(MEDIA_DIR, path)
@@ -1338,7 +1345,6 @@ def _dedup_run(force):
             _scorers.clear_errors()
         fallbacks = set()                         # scorer ids that answered instead of model_id
         exclusions = core.load_exclusion_set()
-        from .module import CONFIRM_THRESHOLD
 
         def verify(group_row_indices):
             group_row_indices.sort(
@@ -1428,7 +1434,7 @@ def _dedup_run(force):
             # pixels are identical are pinned to 1.0 (images only; cheap next
             # to the decode that already happened).
             for (p, q), pr in list(probs.items()):
-                if pr >= CONFIRM_THRESHOLD and not mem[p][2] and not mem[q][2]:
+                if pr >= core.CONFIRM_THRESHOLD and not mem[p][2] and not mem[q][2]:
                     a_, b_ = mem[p][1], mem[q][1]
                     if a_.shape == b_.shape and np.array_equal(a_, b_):
                         probs[(p, q)] = 1.0
@@ -1527,7 +1533,7 @@ def dedup_merge():
     skip_retrain = bool(data.get("skip_retrain"))
     tp     = get_safe_path(MEDIA_DIR, target)
     if not tp or not os.path.exists(tp):
-        return jsonify({"success":False,"error":"Target not found"})
+        return jsonify({"success":False,"error":tr("msg.target_not_found")})
     if mt.is_audio(tp):
         return _dedup_merge_audio(target, tp, others, db_id)
     try:
@@ -1579,7 +1585,7 @@ def dedup_merge():
             if not skip_retrain:
                 core.retrain()
             return jsonify({"success":True})
-        return jsonify({"success":False,"error":"Write failed"})
+        return jsonify({"success":False,"error":tr("msg.write_failed")})
     except Exception as e:
         return jsonify({"success":False,"error":str(e)})
 
@@ -1619,7 +1625,7 @@ def dedup_compare_audio():
         return jsonify({"success": False, "error": "not found"}), 404
     sa, sb = media_sig.compute_audio_sig(pa), media_sig.compute_audio_sig(pb)
     if sa is None or sb is None:
-        return jsonify({"success": False, "error": "could not decode one or both tracks (ffmpeg missing?)"}), 500
+        return jsonify({"success": False, "error": tr("msg.decode_tracks")}), 500
     score, off = media_sig.audio_phash_score(sa, sb)
     step_s = media_sig.AUDIO_HOP / float(media_sig.AUDIO_SR)
     prof = [{"t": round(s0 * step_s, 2), "len": round(n * step_s, 2), "ber": round(ber, 3)}

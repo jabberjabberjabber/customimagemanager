@@ -75,11 +75,11 @@ function renderRegionsList(){
       <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:${b.debug?'#9CA3AF':conf?'#3B82F6':'#F59E0B'}"></span>
       <input class="region-edit flex-1 min-w-0 bg-transparent text-white border-b border-transparent focus:border-gray-500 focus:outline-none"
         value="${_esc(b.class_name)}" onclick="event.stopPropagation()" onchange="renameRegion(${i}, this.value)">
-      ${rtags?`<span class="text-[9px] text-gray-500 flex-shrink-0" title="${rtags} region tag(s)">${rtags}🏷</span>`:''}
-      ${b.debug?`<span class="text-[9px] text-gray-400 flex-shrink-0" title="${_esc(b.region_description||'')}">debug</span>`
-       :conf?'<span class="text-[9px] text-blue-400 flex-shrink-0">ok</span>'
-            :`<button class="region-confirm text-amber-400 px-1 flex-shrink-0" title="Confirm" onclick="event.stopPropagation();confirmRegion(${i})">✓</button>`}
-      <button class="region-del text-red-400 px-1 flex-shrink-0" title="Delete" onclick="event.stopPropagation();deleteRegion(${i})">✕</button>
+      ${rtags?`<span class="text-[9px] text-gray-500 flex-shrink-0" title="${_t('tags.count_region',{n:rtags})}">${rtags}🏷</span>`:''}
+      ${b.debug?`<span class="text-[9px] text-gray-400 flex-shrink-0" title="${_esc(b.region_description||'')}">${_t('editor.debug')}</span>`
+       :conf?`<span class="text-[9px] text-blue-400 flex-shrink-0">${_t('viewer.ok')}</span>`
+            :`<button class="region-confirm text-amber-400 px-1 flex-shrink-0" title="${_t('common.confirm')}" onclick="event.stopPropagation();confirmRegion(${i})">✓</button>`}
+      <button class="region-del text-red-400 px-1 flex-shrink-0" title="${_t('common.delete')}" onclick="event.stopPropagation();deleteRegion(${i})">✕</button>
     </div>`;
   }).join('');
   if(window.CIMFeatures) window.CIMFeatures.apply(el);
@@ -140,7 +140,7 @@ function renderRegionEditor(){
   ed.classList.remove('hidden');
   document.getElementById('region_editor_name').textContent = b.class_name||'region';
   const uidEl=document.getElementById('region_editor_uuid');
-  uidEl.textContent = b.uuid ? b.uuid.slice(0,8) : '(id on save)';
+  uidEl.textContent = b.uuid ? b.uuid.slice(0,8) : _t('editor.id_on_save');
   document.getElementById('region_desc').value = b.region_description||'';
   const rn=document.getElementById('region_name'); if(rn) rn.value=b.region_name||'';
   const rt=document.getElementById('region_type'); if(rt) rt.value=b.region_type||b.class_name||'';
@@ -152,25 +152,25 @@ function renderRegionTags(){
   if(!box||!b) return;
   const tags=b.region_tags||[];
   if(!tags.length){
-    box.innerHTML='<div class="text-[11px] text-gray-600 italic px-1 py-0.5">No region tags</div>';
+    box.innerHTML=`<div class="text-[11px] text-gray-600 italic px-1 py-0.5">${_t('tags.no_region_tags')}</div>`;
   }else{
     box.innerHTML=tags.map((t,i)=>{
       const name=rtagName(t), conf=rtagIsConfirmed(t), pending=rtagIsPending(t);
       const dot=conf?'#3B82F6':(pending?'#F59E0B':'#6B7280');
-      const title=pending?'Generated suggestion - confirm or reject':(t.generated?'Generated':'User-added');
+      const title=pending?_t('tags.generated_pending'):(t.generated?_t('tags.generated'):_t('tags.user_added'));
       return `<div class="rrow tag-row ${pending?'tag-unconfirmed':''} flex items-center gap-1" title="${title}">
         <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:${dot}"></span>
         <input class="tag-edit flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-gray-500 focus:outline-none"
           value="${_esc(name)}" onchange="renameRegionTag(${i}, this.value)">
-        ${pending?`<span class="tag-ok flex-shrink-0" onclick="acceptRegionTag(${i})" title="Confirm">✓</span>
-                   <span class="tag-x flex-shrink-0 text-amber-500" onclick="rejectRegionTag(${i})" title="Mark false">✗</span>`:''}
-        <span class="tag-x flex-shrink-0" onclick="removeRegionTag(${i})" title="Remove">✕</span>
+        ${pending?`<span class="tag-ok flex-shrink-0" onclick="acceptRegionTag(${i})" title="${_t('common.confirm')}">✓</span>
+                   <span class="tag-x flex-shrink-0 text-amber-500" onclick="rejectRegionTag(${i})" title="${_t('tags.mark_false')}">✗</span>`:''}
+        <span class="tag-x flex-shrink-0" onclick="removeRegionTag(${i})" title="${_t('common.remove')}">✕</span>
       </div>`;
     }).join('');
   }
   const pend=tags.filter(rtagIsPending).length;
   const c=document.getElementById('region_tag_count');
-  if(c) c.textContent = tags.length?`${tags.length} tag${tags.length>1?'s':''}${pend?` | ${pend} pending`:''}`:'';
+  if(c) c.textContent = tags.length?_tn('tags.count',tags.length)+(pend?' | '+_t('tags.count_pending',{n:pend}):''):'';
   const btn=document.getElementById('btn_confirm_all_region_tags');
   if(btn) btn.style.display = pend?'inline-block':'none';
   if(window.CIMFeatures) window.CIMFeatures.apply(box);

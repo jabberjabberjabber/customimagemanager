@@ -1,0 +1,12 @@
+{
+  "module": {
+    "name": "Page scraper",
+    "description": "Fallback fetcher: scrapes images/videos straight off a web page when no site-specific fetcher handles it."
+  },
+  "fields": {
+    "scrape_min_kb": {
+      "label": "Page scraper: ignore files under (KB)",
+      "help": "Skips icons, spacers and thumbnails when scraping a page that no site-specific fetcher handles."
+    }
+  }
+}

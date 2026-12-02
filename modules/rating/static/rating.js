@@ -9,6 +9,10 @@
  *   - iqaScan: rate the whole library (review pane button);
  *   - injected buttons in the gallery bulk area and the review pane. */
 (function () {
+  /** @brief This module's UI text (modules/rating/locales, under "rating.ui."); H escapes it. */
+  const T = (k, p) => _t("rating.ui." + k, p);
+  const H = (k, p) => String(T(k, p)).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // Per-file state lives HERE, filled from meta.iqa_score / meta.iqa_manual by
   // the core file-meta hook on every selectFile - never in core globals (a
   // top-level `let` in globals.js is not window.X, which is how the old shared
@@ -41,7 +45,7 @@
     const full = Math.floor(score), half = (score - full) >= 0.5;
     let s = "★".repeat(full) + (half ? "½" : "");
     if (!s) s = "|";
-    const title = manual ? `Your rating: ${score}/5` : `Quality (estimated): ${score}/5`;
+    const title = manual ? H("yours", { score }) : H("estimated", { score });
     return `<span class="iqa-stars${manual ? " iqa-stars-manual" : ""}" title="${title}">${s}</span>`;
   };
 
@@ -54,7 +58,7 @@
       const on = (score !== null && score !== undefined && score >= i - 0.001);
       const halfOn = (score !== null && score !== undefined && !on && score >= i - 0.5);
       html += `<span class="star ${on ? "on" : ""}" data-v="${i}" onclick="setStars(${i})" ` +
-        `title="${i} star${i > 1 ? "s" : ""}">${on ? "★" : (halfOn ? "⯨" : "☆")}</span>`;
+        `title="${H(i > 1 ? "stars" : "star", { n: i })}">${on ? "★" : (halfOn ? "⯨" : "☆")}</span>`;
     }
     el.innerHTML = html;
     const badge = document.getElementById("iqa_manual_badge");
@@ -91,7 +95,7 @@
 
   /** @brief Score THIS image now (per-image button in the AI tools area). */
   window.rateThis = async function () {
-    if (!window.currentFile) { alert("Select an image first."); return; }
+    if (!window.currentFile) { alert(T("select_first")); return; }
     const btn = document.getElementById("btn_rate_this"); const og = btn ? btn.innerText : "";
     if (btn) { btn.innerText = "★ ..."; btn.disabled = true; }
     try {
@@ -100,8 +104,8 @@
         body: JSON.stringify({ filenames: [window.currentFile], force: true }),
       }).then((r) => r.json());
       if (d.success) { if (window.selectFile) selectFile(window.currentFile); }
-      else alert("Rate failed: " + (d.error || ""));
-    } catch (e) { alert("Network error while rating."); }
+      else alert(T("rate_failed", { error: d.error || "" }));
+    } catch (e) { alert(T("rate_network")); }
     if (btn) { btn.innerText = og; btn.disabled = false; }
   };
 
@@ -119,21 +123,21 @@
   async function iqaScan(scope) {
     const tgt = document.querySelector(".rating-scan-btn");
     const orig = tgt ? tgt.innerHTML : "";
-    if (tgt) { tgt.disabled = true; tgt.innerHTML = "Rating..."; }
+    if (tgt) { tgt.disabled = true; tgt.innerHTML = H("rating"); }
     try {
       const d = await fetch("/api/iqa_scan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       }).then((r) => r.json());
-      if (!d.success) { alert("IQA scan failed: " + (d.error || "")); }
+      if (!d.success) { alert(T("scan_failed", { error: d.error || "" })); }
       else {
         const note = d.note ? " " + d.note : "";
         const st = document.getElementById("status_text");
-        if (st) st.innerText = `IQA: scored ${d.scored} of ${d.total}.${note}`;
+        if (st) st.innerText = T("scored", { scored: d.scored, total: d.total }) + note;
         loadGallery();
         if (window.currentFile) selectFile(window.currentFile);
       }
-    } catch (e) { alert("Network error during IQA scan."); }
+    } catch (e) { alert(T("scan_network")); }
     finally { document.querySelectorAll(".rating-scan-btn").forEach((b) => { b.disabled = false; b.innerHTML = orig; }); }
   }
   window.iqaScan = iqaScan;
@@ -143,21 +147,21 @@
     const files = [...(selectedFiles || [])];
     if (!files.length) return;
     const btn = document.querySelector(".rating-bulk-btn");
-    const orig = btn ? btn.innerHTML : ""; if (btn) { btn.disabled = true; btn.innerHTML = "Rating..."; }
+    const orig = btn ? btn.innerHTML : ""; if (btn) { btn.disabled = true; btn.innerHTML = H("rating"); }
     try {
       const d = await fetch("/api/iqa_scan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filenames: files }),
       }).then((r) => r.json());
-      if (!d.success) { alert("Rate selected failed: " + (d.error || "")); }
+      if (!d.success) { alert(T("bulk_failed", { error: d.error || "" })); }
       else {
         const note = d.note ? " " + d.note : "";
         const st = document.getElementById("status_text");
-        if (st) st.innerText = `IQA: scored ${d.scored} of ${d.total}.${note}`;
+        if (st) st.innerText = T("scored", { scored: d.scored, total: d.total }) + note;
         loadGallery();
         if (window.currentFile && files.includes(window.currentFile)) selectFile(window.currentFile);
       }
-    } catch (e) { alert("Network error during rating."); }
+    } catch (e) { alert(T("bulk_network")); }
     finally { document.querySelectorAll(".rating-bulk-btn").forEach((b) => { b.disabled = false; b.innerHTML = orig; }); }
   }
   window.bulkRate = bulkRate;
@@ -169,22 +173,22 @@
     registerControlButton("ai_tools",
       '<div data-feature="ai.iqa" class="w-full">' +
       '<div class="flex justify-between items-center mb-1">' +
-      '<label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Quality</label>' +
-      '<span id="iqa_manual_badge" class="hidden text-[9px] text-amber-400 uppercase font-bold">manual</span>' +
+      '<label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">' + H("quality") + '</label>' +
+      '<span id="iqa_manual_badge" class="hidden text-[9px] text-amber-400 uppercase font-bold">' + H("manual") + '</span>' +
       '</div>' +
       '<div class="flex items-center gap-2">' +
       '<div id="meta_stars" class="flex items-center gap-0.5 text-xl leading-none select-none"></div>' +
-      cimButton({label: "Clear", onclick: "clearStars()", title: "Clear rating", variant: "neutral", size: "xs"}) +
-      cimButton({label: "★ Rate", onclick: "rateThis()", id: "btn_rate_this", title: "Score this image now",
+      cimButton({label: T("clear"), onclick: "clearStars()", title: T("clear_tip"), variant: "neutral", size: "xs"}) +
+      cimButton({label: "★ " + T("rate"), onclick: "rateThis()", id: "btn_rate_this", title: T("rate_tip"),
                  variant: "ok", size: "xs"}) +
       '<span id="iqa_brisque_hint" class="text-[10px] text-gray-500"></span>' +
       '</div></div>');
-    registerControlButton("gallery_bulk", {label: "★ Rate selected", onclick: "bulkRate()", feature: "ai.iqa",
+    registerControlButton("gallery_bulk", {label: "★ " + T("rate_selected"), onclick: "bulkRate()", feature: "ai.iqa",
       variant: "ok", cls: "rating-bulk-btn",
-      title: "Score image quality (NR-IQA) for every selected image - model is set in Settings"});
-    registerControlButton("review_actions", {label: "Rate library", onclick: "iqaScan('library')", feature: "ai.iqa",
+      title: T("rate_selected_tip")});
+    registerControlButton("review_actions", {label: T("rate_library"), onclick: "iqaScan('library')", feature: "ai.iqa",
       variant: "ok", cls: "rating-scan-btn",
-      title: "Score image quality (NR-IQA) for the whole library - model is set in Settings"});
+      title: T("rate_library_tip")});
   }
   if (document.readyState === "loading")
     window.addEventListener("DOMContentLoaded", buildButtons);

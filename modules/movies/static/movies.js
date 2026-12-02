@@ -14,6 +14,7 @@ let _moviesSort = { key: 'title', desc: false };
 let _moviesSubFile = null;      // the file whose subtitle tracks are on the <video>
 
 const MOVIES_PER_PAGE = 120;
+const _mvT = (k, p) => _t('movies.ui.' + k, p);
 
 /** @brief HTML-escape for the pane's templates. */
 function _mvEsc(s) {
@@ -44,7 +45,7 @@ async function moviesReload() {
     d = await (await fetch('/api/movies?' + _moviesQuery())).json();
   } catch (e) { d = null; }
   if (!d || !d.success) {
-    list.innerHTML = `<div class="text-red-400 text-xs">${_mvEsc((d && d.error) || 'Could not load the movies')}</div>`;
+    list.innerHTML = `<div class="text-red-400 text-xs">${_mvEsc((d && d.error) || _mvT('load_failed'))}</div>`;
     return;
   }
   moviesItems = d.movies || [];
@@ -54,7 +55,7 @@ async function moviesReload() {
   const pages = Math.max(1, Math.ceil(moviesTotal / MOVIES_PER_PAGE));
   if (pager) pager.classList.toggle('hidden', pages <= 1);
   const lbl = document.getElementById('movies_page_label');
-  if (lbl) lbl.textContent = `Page ${moviesPageNum + 1} / ${pages} (${moviesTotal} movies)`;
+  if (lbl) lbl.textContent = _mvT('page', { page: moviesPageNum + 1, pages, n: moviesTotal });
 }
 
 /** @brief Draw the poster grid from moviesItems. */
@@ -62,8 +63,7 @@ function _moviesRender() {
   const list = document.getElementById('movies_list');
   if (!list) return;
   if (!moviesItems.length) {
-    list.innerHTML = '<div class="text-gray-500 text-xs">No movies. Put them in movies/Title (Year)/Title (Year).mkv '
-      + 'and press Reindex.</div>';
+    list.innerHTML = '<div class="text-gray-500 text-xs">' + _mvEsc(_mvT('empty')) + '</div>';
     return;
   }
   list.innerHTML = '<div class="grid gap-3" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">'
@@ -71,7 +71,7 @@ function _moviesRender() {
       const art = m.poster_rel
         ? `<img src="/api/thumb/${encodeURIComponent(m.poster_rel)}" alt="" loading="lazy"
              class="w-full aspect-[2/3] object-cover rounded bg-gray-800">`
-        : `<div class="w-full aspect-[2/3] rounded bg-gray-800 flex items-center justify-center text-gray-600 text-[10px]">no poster</div>`;
+        : `<div class="w-full aspect-[2/3] rounded bg-gray-800 flex items-center justify-center text-gray-600 text-[10px]">${_mvEsc(_mvT('no_poster'))}</div>`;
       const sub = [m.year, m.edition].filter(Boolean).join(' - ');
       return `<div class="movie-tile cursor-pointer group" data-idx="${i}" data-rel="${_mvEsc(m.rel_path)}"
                    title="${_mvEsc(m.title + (m.year ? ' (' + m.year + ')' : ''))}">
@@ -108,7 +108,7 @@ async function _moviesDetail(m) {
   } catch (e) { /* the list item is enough */ }
   const parts = (full.parts || []).length > 1
     ? `<div class="mt-1 flex gap-1 flex-wrap">${full.parts.map(p =>
-        `<button class="bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded" data-part="${_mvEsc(p.rel_path)}">Part ${p.part || '?'}</button>`).join('')}</div>` : '';
+        `<button class="bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded" data-part="${_mvEsc(p.rel_path)}">${_mvEsc(_mvT('part', { n: p.part || '?' }))}</button>`).join('')}</div>` : '';
   const extras = (full.extras || []).length
     ? `<div class="mt-1 flex gap-1 flex-wrap">${full.extras.map(x =>
         `<button class="bg-gray-800 hover:bg-gray-700 px-2 py-0.5 rounded text-gray-300" data-part="${_mvEsc(x.rel_path)}"
@@ -133,7 +133,7 @@ function _moviesAttachSubtitles(rel, subs) {
     t.kind = 'subtitles';
     t.src = '/api/movies/subtitle/' + encodeURIComponent(s.rel);
     if (s.lang) t.srclang = s.lang;
-    t.label = [s.lang || 'subtitles', s.forced ? 'forced' : '', s.sdh ? 'SDH' : ''].filter(Boolean).join(' ');
+    t.label = [s.lang || _mvT('subtitles'), s.forced ? _mvT('forced') : '', s.sdh ? 'SDH' : ''].filter(Boolean).join(' ');
     t.setAttribute('data-cim-sub', '1');
     v.appendChild(t);
   }
@@ -154,14 +154,15 @@ async function moviesRefreshStatus() {
     const st = await (await fetch('/api/movies/status')).json();
     const el = document.getElementById('movies_stat');
     if (el && st && st.success)
-      el.textContent = `${st.movies} movies, ${st.extras} extras` + (st.state.indexing ? ` (scanning ${st.state.indexed}/${st.state.total})` : '');
+      el.textContent = _mvT('stat', { movies: st.movies, extras: st.extras })
+        + (st.state.indexing ? _mvT('stat_scanning', { done: st.state.indexed, total: st.state.total }) : '');
   } catch (e) { /* offline */ }
   try {
     const g = await (await fetch('/api/movies/genres')).json();
     const sel = document.getElementById('movies_genre');
     if (sel && g && g.success) {
       const cur = sel.value;
-      sel.innerHTML = '<option value="">All genres</option>' + g.genres.map(x =>
+      sel.innerHTML = '<option value="">' + _mvEsc(_mvT('all_genres')) + '</option>' + g.genres.map(x =>
         `<option value="${_mvEsc(x.name)}">${_mvEsc(x.name)} (${x.count})</option>`).join('');
       sel.value = cur;
     }
@@ -183,7 +184,7 @@ function moviesSortChanged() {
 function moviesToggleDir() {
   _moviesSort.desc = !_moviesSort.desc;
   const b = document.getElementById('movies_sort_dir');
-  if (b) { b.innerHTML = _moviesSort.desc ? '&#8595;' : '&#8593;'; b.title = _moviesSort.desc ? 'Descending' : 'Ascending'; }
+  if (b) { b.innerHTML = _moviesSort.desc ? '&#8595;' : '&#8593;'; b.title = _moviesSort.desc ? _mvT('descending') : _mvT('ascending'); }
   moviesReload();
 }
 

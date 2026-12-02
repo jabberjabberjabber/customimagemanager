@@ -102,6 +102,10 @@ def register(host):
     """! @brief Account field, default setting, usage tables, event hooks, routes, service."""
     core = host.core
     log = host.logger
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("quotas.<key>" in locales/) in the request's language."""
+        return core.t("quotas." + key, None, **params)
     db = host.db
     lock = threading.RLock()
 
@@ -111,8 +115,9 @@ def register(host):
                            scopes=("user", "group"),
                            help="Files under the account's personal tree count; admins are never limited.")
     host.add_config_key("quota_default_gb", default=0, validate=_valid_gb)
+    # an admin setting for every account: in Settings -> Users, beside each account's own quota
     host.add_settings_field(key="quota_default_gb", label="Default storage quota (GB)", kind="number",
-                            pane="module", help="For accounts and groups with no quota of their own; 0 = unlimited.")
+                            pane="users", help="For accounts and groups with no quota of their own; 0 = unlimited.")
     host.add_table(_DDL, kind="cache")  # usage counters, rebuilt by a rescan
     host.add_asset("quotas.js")
 
@@ -176,8 +181,8 @@ def register(host):
             return None
         used = usage(username)["bytes"]
         if used + int(size) > limit:
-            return ("Storage quota exceeded for %s: %s used of %s, this upload needs %s more."
-                    % (username, fmt_bytes(used), fmt_bytes(limit), fmt_bytes(size)))
+            return tr("msg.exceeded", user=username, used=fmt_bytes(used), limit=fmt_bytes(limit),
+                      size=fmt_bytes(size))
         return None
 
     # -- the cache ------------------------------------------------------------------

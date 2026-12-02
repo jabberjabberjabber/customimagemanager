@@ -1,13 +1,21 @@
-// gallery-dl ingest UI. Talks to /api/gdl/*.
-// Flow: paste URL -> "Check fields" discovers the site's metadata fields (no
-// download) -> for EACH field pick where it goes (ignore/tags/description/
-// regions/custom) -> "Fetch" downloads and queues each file through the normal
-// upload pipeline.
+// The Fetch dialog (fetch_modal.html). Any URL goes to the fetch queue
+// (/api/fetch/*), where the fetcher that handles it (gallery-dl, yt-dlp,
+// datasets, the page scraper...) downloads it through the normal upload pipeline.
+// gallery-dl adds per-site extras, shown only while its module is on
+// (/api/gdl/*): paste URL -> "Check fields" discovers the site's metadata fields
+// (no download) -> for EACH field pick where it goes (ignore/tags/description/
+// regions/custom) -> login and raw options per site.
 
 let _gdlFields = [];   // current site's available fields
 let _gdlSite   = "";   // current site's extractor category
 let _gdlTargetOpts = null;  // cached <option> HTML for the target dropdowns
 let _gdlXmpTokens  = [];    // all XMP tokens, for the per-row datalist typeahead
+let _fetchHasGdl   = false; // the gallery-dl fetcher is registered (its module is on)
+
+// pip package of a fetcher that is on but not installed
+const _FETCH_PIP = { gallerydl: 'gallery-dl', ytdlp: 'yt-dlp' };
+// Texts: modules/fetch/locales (fetch.ui.*).
+const _fetchT = (k, p) => _t('fetch.ui.' + k, p);
 
 // Base targets every field can go to. EXIF tags are appended (grouped) and an
 // "XMP property..." sentinel is added; picking it reveals a token typeahead.
@@ -25,7 +33,7 @@ const _GDL_XMP_SENTINEL = '__xmp__';
  */
 async function _gdlTargetOptionsHTML() {
   if (_gdlTargetOpts !== null) return _gdlTargetOpts;
-  let base = _GDL_TARGETS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  let base = _GDL_TARGETS.map(([v, l]) => `<option value="${v}">${_esc(_t('fetch.ui.target.' + v, null, l))}</option>`).join('');
   let exif = '';
   try {
     const t = await fetch('/api/gdl/targets').then(r => r.json()).catch(() => null);
@@ -44,7 +52,7 @@ async function _gdlTargetOptionsHTML() {
     }
   } catch (_) { /* EXIF/XMP targets are optional; base targets still work */ }
   const xmpOpt = _gdlXmpTokens.length
-    ? `<option value="${_GDL_XMP_SENTINEL}">XMP property...</option>` : '';
+    ? `<option value="${_GDL_XMP_SENTINEL}">${_esc(_fetchT('xmp_property'))}</option>` : '';
   _gdlTargetOpts = base + exif + xmpOpt;
   return _gdlTargetOpts;
 }
@@ -57,14 +65,279 @@ function _gdlStatus(msg, kind) {
     : kind === 'ok' ? 'text-green-400' : 'text-gray-400');
 }
 
+// -- fetchers and their per-download options -------------------------------------
+// /api/fetch/fetchers: [{id, label, url, available, options:[field], presets, defaults}]
+let _fetchers = [];
+let _fetchDetected = null;   // {id, label} of the fetcher the URL resolves to (auto)
+let _fetchOptVals = {};      // the options being edited, for _fetchOptFor
+let _fetchOptFor = '';       // ...which fetcher they belong to
+let _fetchPresetTouched = false;
+let _fetchSections = null;   // library section ids, for the preset a folder picks
+
+const _fById = id => _fetchers.find(f => f.id === id) || null;
+
+/** @brief True when every [key, allowed] condition holds ("!key" = not in allowed). */
+function _fetchCondOk(conds, vals) {
+  for (const [key, allowed] of conds || []) {
+    const neg = key.startsWith('!');
+    const hit = (allowed || []).some(a => String(a) === String(vals[neg ? key.slice(1) : key]));
+    if (hit === neg) return false;
+  }
+  return true;
+}
+
+/** @brief Render an options schema into `box` as labelled controls grouped under small
+ *  headings; fields whose `show` conditions fail are hidden and re-checked on
+ *  every change. Shared by the dialog and Settings > Fetch defaults.
+ *  @return a getter for the current values. */
+function fetchRenderOptions(box, schema, values, onChange) {
+  const vals = Object.assign({}, values);
+  box.innerHTML = '';
+  const rows = [];
+  let group = null;
+  for (const f of schema || []) {
+    if ((f.group || '') !== group) {
+      group = f.group || '';
+      if (group) {
+        const h = document.createElement('div');
+        h.className = 'fetch-opt-group text-[10px] uppercase tracking-wide text-gray-500 pt-2';
+        h.textContent = group;
+        h.dataset.group = group;
+        box.appendChild(h);
+      }
+    }
+    const row = document.createElement('label');
+    row.className = 'fetch-opt flex items-start gap-2 text-xs text-gray-300';
+    row.dataset.key = f.key;
+    row.title = f.help || '';
+    const lab = document.createElement('span');
+    lab.className = 'w-48 shrink-0 text-gray-400 pt-1';
+    lab.textContent = f.label || f.key;
+    row.appendChild(lab);
+    let input;
+    const cls = 'p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white placeholder-gray-500 placeholder:italic';
+    if (f.kind === 'select') {
+      input = document.createElement('select');
+      input.className = cls;
+      input.innerHTML = (f.options || []).map(o =>
+        `<option value="${_esc(o.value)}">${_esc(o.label)}</option>`).join('');
+      input.value = String(vals[f.key] ?? f.default ?? '');
+      input.addEventListener('change', () => set(f, input.value));
+    } else if (f.kind === 'toggle') {
+      input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'accent-green-600 mt-1.5';
+      input.checked = !!(vals[f.key] ?? f.default);
+      input.addEventListener('change', () => set(f, input.checked));
+    } else if (f.kind === 'textarea') {
+      input = document.createElement('textarea');
+      input.rows = 2;
+      input.className = cls + ' flex-1 font-mono';
+      input.value = vals[f.key] ?? f.default ?? '';
+      input.addEventListener('input', () => set(f, input.value, true));
+    } else {
+      input = document.createElement('input');
+      input.type = f.kind === 'number' ? 'number' : 'text';
+      input.className = cls + ' flex-1';
+      input.value = vals[f.key] ?? f.default ?? '';
+      input.addEventListener('input', () => set(f, input.value, true));
+    }
+    if (f.placeholder) input.placeholder = f.placeholder;
+    input.dataset.optKey = f.key;
+    input.title = f.help || '';
+    row.appendChild(input);
+    box.appendChild(row);
+    rows.push([row, f]);
+  }
+  function set(f, v, quiet) {
+    vals[f.key] = v;
+    refresh();
+    if (onChange) onChange(vals, f.key, quiet);
+  }
+  function refresh() {
+    const shownGroups = new Set();
+    for (const [row, f] of rows) {
+      const on = _fetchCondOk(f.show, vals);
+      row.classList.toggle('hidden', !on);
+      if (on) shownGroups.add(f.group || '');
+    }
+    box.querySelectorAll('.fetch-opt-group').forEach(h =>
+      h.classList.toggle('hidden', !shownGroups.has(h.dataset.group)));
+  }
+  refresh();
+  return () => Object.assign({}, vals);
+}
+
+/** @brief The fetcher the options are for: the one picked, else the URL's. */
+function _fetchEffective() {
+  const pick = document.getElementById('fetch_fetcher')?.value || '';
+  return pick || (_fetchDetected && _fetchDetected.id) || '';
+}
+
+/** @brief The library section a folder (template) is in: music, movies... or ''. */
+function _fetchSectionOf(folder) {
+  const parts = String(folder || '').split('/').filter(Boolean);
+  const ids = _fetchSections || [];
+  if (parts.length && ids.includes(parts[0])) return parts[0];
+  if (parts.length > 2 && parts[0] === 'users' && ids.includes(parts[2])) return parts[2];
+  return '';
+}
+
+/** @brief Draw the options of the effective fetcher (keeping edits for the same one). */
+function _fetchShowOptions() {
+  const fid = _fetchEffective();
+  const f = _fById(fid);
+  const box = document.getElementById('fetch_opts');
+  const psel = document.getElementById('fetch_preset');
+  const save = document.getElementById('fetch_save_defaults');
+  if (!box) return;
+  // gallery-dl's own site parts follow the effective fetcher
+  _fetchShowGdl(_fetchHasGdl && (fid === 'gallerydl' || !fid));
+  if (!f || !(f.options || []).length) {
+    box.innerHTML = f ? `<p class="text-[10px] text-gray-600">${_esc(_fetchT('no_options', { name: f.label }))}</p>` : '';
+    psel.classList.add('hidden'); psel.previousElementSibling?.classList.add('hidden');
+    save.classList.add('hidden');
+    document.getElementById('fetch_preset_help').textContent = '';
+    _fetchOptFor = fid; _fetchOptVals = {};
+    return;
+  }
+  if (_fetchOptFor !== fid) {
+    _fetchOptFor = fid;
+    _fetchOptVals = Object.assign({}, f.defaults || {});
+    _fetchPresetTouched = false;
+  }
+  const presets = f.presets || [];
+  psel.innerHTML = '<option value="">Custom</option>' +
+    presets.map(p => `<option value="${_esc(p.id)}">${_esc(p.label)}</option>`).join('');
+  psel.classList.toggle('hidden', !presets.length);
+  psel.previousElementSibling?.classList.toggle('hidden', !presets.length);
+  save.classList.remove('hidden');
+  // a download into a library section starts from that section's preset (a song into Music)
+  if (!_fetchPresetTouched) {
+    const sec = _fetchSectionOf(document.getElementById('gdl_folder').value);
+    const p = sec && presets.find(x => (x.sections || []).includes(sec));
+    if (p) { Object.assign(_fetchOptVals, p.values || {}); psel.value = p.id; }
+  }
+  _fetchRedrawOptions();
+}
+
+function _fetchRedrawOptions() {
+  const f = _fById(_fetchOptFor);
+  const box = document.getElementById('fetch_opts');
+  if (!f || !box) return;
+  fetchRenderOptions(box, f.options, _fetchOptVals, vals => {
+    _fetchOptVals = vals;
+    // a hand edit leaves the preset: show Custom unless the values still match it
+    const psel = document.getElementById('fetch_preset');
+    const p = (f.presets || []).find(x => x.id === psel.value);
+    if (p && Object.entries(p.values || {}).some(([k, v]) => String(vals[k]) !== String(v))) psel.value = '';
+    _fetchPresetTouched = true;
+    _fetchPresetHelp();
+  });
+  _fetchPresetHelp();
+}
+
+function _fetchPresetHelp() {
+  const f = _fById(_fetchOptFor);
+  const id = document.getElementById('fetch_preset').value;
+  const p = f && (f.presets || []).find(x => x.id === id);
+  document.getElementById('fetch_preset_help').textContent = p ? (p.help || '') : '';
+}
+
+function fetchPresetChanged() {
+  const f = _fById(_fetchOptFor);
+  const id = document.getElementById('fetch_preset').value;
+  const p = f && (f.presets || []).find(x => x.id === id);
+  _fetchPresetTouched = true;
+  if (p) Object.assign(_fetchOptVals, p.values || {});
+  _fetchRedrawOptions();
+}
+
+function fetchFetcherChanged() {
+  _fetchShowOptions();
+}
+
+function fetchFolderChanged() {
+  if (!_fetchPresetTouched) _fetchShowOptions();
+}
+
+async function fetchSaveDefaults() {
+  const fid = _fetchOptFor;
+  if (!fid) return;
+  const r = await fetch('/api/fetch/defaults', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fetcher: fid, values: _fetchOptVals }) })
+    .then(x => x.json()).catch(() => null);
+  if (r && r.success) {
+    const i = _fetchers.findIndex(f => f.id === fid);
+    if (i >= 0) _fetchers[i] = r.fetcher;
+    _gdlStatus(_fetchT('defaults_saved', { name: r.fetcher.label }), 'ok');
+  } else {
+    _gdlStatus((r && r.error) || _fetchT('defaults_failed'), 'err');
+  }
+}
+
+/** @brief Show / hide the gallery-dl-only parts of the dialog. */
+function _fetchShowGdl(on) {
+  document.querySelectorAll('#gdl_modal [data-fetcher-only="gallerydl"]').forEach(el => {
+    if (el.id === 'gdl_mapping') { if (!on) el.classList.add('hidden'); }   // shown by Check fields
+    else el.classList.toggle('hidden', !on);
+  });
+}
+
 async function gdlOpen() {
-  document.getElementById('gdl_modal').classList.remove('hidden');
+  const modal = document.getElementById('gdl_modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
   _gdlStatus('');
   const f = document.getElementById('gdl_folder');
   if (!f.value) { try { f.value = localStorage.getItem('gdl_folder') || ''; } catch (_) {} }
-  const a = await fetch('/api/gdl/available').then(r => r.json()).catch(() => null);
-  document.getElementById('gdl_missing').classList.toggle('hidden', !!a?.available);
+  // which fetchers this server has: the dialog works with any of them
+  const [fr, sr] = await Promise.all([
+    fetch('/api/fetch/fetchers').then(r => r.json()).catch(() => null),
+    _fetchSections ? null : fetch('/api/sections').then(r => r.json()).catch(() => null)]);
+  if (sr) _fetchSections = (sr.sections || []).map(x => x.id);
+  _fetchers = ((fr && fr.fetchers) || []).filter(x => x.url !== false);
+  _fetchHasGdl = _fetchers.some(x => x.id === 'gallerydl');
+  const on = _fetchers.filter(x => x.available);
+  const off = _fetchers.filter(x => !x.available);
+  document.getElementById('fetch_fetchers').textContent =
+    on.length ? _fetchT('fetchers', { list: on.map(x => x.label || x.id).join(', ') }) : '';
+  const miss = document.getElementById('gdl_missing');
+  miss.innerHTML = (on.length ? '' : _esc(_fetchT('none_available')) + ' ') +
+    off.map(x => _esc(_fetchT('not_installed', { name: x.label || x.id })) +
+      (_FETCH_PIP[x.id] ? ' ' + _fetchT('pip_hint', { cmd: `<code class="bg-gray-900 px-1 rounded">pip install ${_FETCH_PIP[x.id]}</code>` }) : '') + '.')
+      .join(' ');
+  miss.classList.toggle('hidden', !miss.innerHTML);
+  const sel = document.getElementById('fetch_fetcher');
+  const keep = sel.value;
+  sel.innerHTML = `<option value="">${_esc(_fetchT('automatic'))}</option>` +
+    on.map(x => `<option value="${_esc(x.id)}">${_esc(x.label || x.id)}</option>`).join('');
+  sel.value = on.some(x => x.id === keep) ? keep : '';
+  _fetchShowOptions();
   gdlQueueStartPolling();
+}
+
+/** @brief The first URL in the dialog (the single box, else the list). */
+function _fetchFirstUrl() {
+  const single = document.getElementById('gdl_url').value.trim();
+  if (single) return single;
+  return (document.getElementById('gdl_urls').value.split('\n').map(x => x.trim()).filter(Boolean)[0]) || '';
+}
+
+/** @brief Under the URL box: the fetcher that will take it. */
+async function _fetchShowWho(url) {
+  const el = document.getElementById('fetch_url_who');
+  if (!el) return null;
+  if (!url) { el.textContent = ''; _fetchDetected = null; _fetchShowOptions(); return null; }
+  const w = await fetch('/api/fetch/which', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target: url }) }).then(r => r.json()).catch(() => null);
+  _fetchDetected = w && w.id ? { id: w.id, label: w.label } : null;
+  el.className = 'text-[10px] mt-1 ' + (w && w.label ? 'text-gray-500' : 'text-amber-400');
+  el.textContent = w && w.label ? _fetchT('fetched_with', { name: w.label }) : _fetchT('no_fetcher_url');
+  _fetchShowOptions();
+  return w;
 }
 
 /** @brief Jump to a fetch settings tab (default: Fetch sites - per-site mapping/login/options). */
@@ -104,7 +377,7 @@ function _gdlFieldRow(field, chosen, optsHTML) {
     `<input class="gdl-xmp-tok w-52 p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white font-mono hidden"
        list="gdl_xmp_tokens" placeholder="Xmp.dc.creator">` +
     `<input class="gdl-tag-pfx w-28 p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white font-mono hidden"
-       title="Prefix added to each tag from this field (e.g. 'character:')" placeholder="prefix">`;
+       title="${_esc(_fetchT('prefix_title'))}" placeholder="${_esc(_fetchT('prefix'))}">`;
   const sel = row.querySelector('select');
   const tok = row.querySelector('.gdl-xmp-tok');
   const pfx = row.querySelector('.gdl-tag-pfx');
@@ -149,16 +422,16 @@ async function _gdlRenderRows(saved, hidden) {
 
 async function gdlDiscover() {
   const url = document.getElementById('gdl_url').value.trim();
-  if (!url) { _gdlStatus('Enter a URL first.', 'err'); return; }
-  _gdlStatus('Checking fields...');
+  if (!url) { _gdlStatus(_fetchT('enter_url'), 'err'); return; }
+  _gdlStatus(_fetchT('checking'));
   const r = await fetch('/api/gdl/fields', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }) }).then(r => r.json()).catch(() => null);
-  if (!r || !r.success) { _gdlStatus(r?.error || 'Could not read fields.', 'err'); return; }
+  if (!r || !r.success) { _gdlStatus(r?.error || _fetchT('fields_failed'), 'err'); return; }
 
   _gdlFields = r.fields;
   _gdlSite   = r.site;
-  document.getElementById('gdl_site').textContent = r.site || '(unknown)';
+  document.getElementById('gdl_site').textContent = r.site || _fetchT('unknown');
   const saved = r.mapping || {};
   document.getElementById('gdl_mapping_known').classList.toggle(
     'hidden', Object.keys(saved).length === 0);
@@ -167,8 +440,7 @@ async function gdlDiscover() {
   _gdlLoadAuth(r.auth || { method: 'none' });
   document.getElementById('gdl_mapping').classList.remove('hidden');
   const hiddenN = (r.hidden || []).length;
-  _gdlStatus(`${_gdlFields.length} fields known` +
-    (hiddenN ? ` (${hiddenN} hidden - see Settings › Fetch sites)` : '') + '.', 'ok');
+  _gdlStatus(_fetchT(hiddenN ? 'fields_known_hidden' : 'fields_known', { n: _gdlFields.length, hidden: hiddenN }), 'ok');
 }
 
 // -- auth UI -----------------------------------------------------------------
@@ -187,10 +459,10 @@ function _gdlLoadAuth(a) {
   document.getElementById('gdl_auth_method').value = a.method || 'none';
   document.getElementById('gdl_auth_user').value = a.username || '';
   document.getElementById('gdl_auth_pass').value = '';
-  document.getElementById('gdl_auth_pass').placeholder = a.has_password ? 'password (on file - leave blank to keep)' : 'password';
+  document.getElementById('gdl_auth_pass').placeholder = _fetchT(a.has_password ? 'password_on_file' : 'password');
   document.getElementById('gdl_auth_cookies_text').value = '';
   document.getElementById('gdl_auth_cookies_state').textContent =
-    a.has_cookies ? 'Cookies on file - paste again to replace.' : '';
+    a.has_cookies ? _fetchT('cookies_on_file') : '';
   if (a.browser) document.getElementById('gdl_auth_browser_sel').value = a.browser;
   gdlAuthMethodChange();
 }
@@ -201,11 +473,11 @@ async function gdlPasteCookies() {
     if (text) {
       document.getElementById('gdl_auth_cookies_text').value = text;
       document.getElementById('gdl_auth_cookies_state').textContent =
-        `Pasted ${text.length} chars from clipboard.`;
+        _fetchT('pasted', { n: text.length });
     }
   } catch (e) {
     document.getElementById('gdl_auth_cookies_state').textContent =
-      'Clipboard blocked by browser - paste into the box manually.';
+      _fetchT('clipboard_blocked');
   }
 }
 
@@ -217,15 +489,16 @@ async function gdlPasteCookies() {
  */
 async function gdlUrlChanged() {
   _gdlSite = '';                                   // force re-resolve for new URL
-  const url = document.getElementById('gdl_url').value.trim();
-  if (!url) return;
+  const url = _fetchFirstUrl();
+  const who = await _fetchShowWho(url);
+  if (!url || !_fetchHasGdl || (who && who.id && who.id !== 'gallerydl')) return;
   const r = await fetch('/api/gdl/site', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }) }).then(r => r.json()).catch(() => null);
   if (r && r.success) {
     _gdlSite = r.site;
     const siteEl = document.getElementById('gdl_site');
-    if (siteEl) siteEl.textContent = r.site || '(unknown)';
+    if (siteEl) siteEl.textContent = r.site || _fetchT('unknown');
     const authSiteEl = document.getElementById('gdl_auth_site');
     if (authSiteEl) authSiteEl.textContent = r.site ? '- ' + r.site : '';
     _gdlLoadAuth(r.auth || { method: 'none' });
@@ -237,14 +510,14 @@ async function gdlUrlChanged() {
 async function _gdlResolveSite() {
   if (_gdlSite) return _gdlSite;
   const url = document.getElementById('gdl_url').value.trim();
-  if (!url) return '';
+  if (!url || !_fetchHasGdl) return '';
   const r = await fetch('/api/gdl/site', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }) }).then(r => r.json()).catch(() => null);
   if (r && r.success) {
     _gdlSite = r.site;
     const siteEl = document.getElementById('gdl_site');
-    if (siteEl) siteEl.textContent = r.site || '(unknown)';
+    if (siteEl) siteEl.textContent = r.site || _fetchT('unknown');
     return r.site;
   }
   return '';
@@ -257,7 +530,7 @@ async function gdlSaveAuth() {
     await _gdlResolveSite();
   }
   if (!_gdlSite) {
-    _gdlStatus('Enter a valid URL first so I know which site to save login for.', 'err');
+    _gdlStatus(_fetchT('enter_valid_url'), 'err');
     return;
   }
   const m = document.getElementById('gdl_auth_method').value;
@@ -279,7 +552,7 @@ async function gdlSaveAuth() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload) })
     .then(r => r.json()).catch(() => null);
-  _gdlStatus(r?.success ? 'Login saved. Now press Check fields.' : 'Save failed.',
+  _gdlStatus(r?.success ? _fetchT('login_saved') : _t('errors.save_failed'),
              r?.success ? 'ok' : 'err');
 }
 
@@ -308,13 +581,13 @@ function _gdlCurrentMapping(root) {
 }
 
 async function gdlSaveMapping() {
-  if (!_gdlSite) { _gdlStatus('Check fields first.', 'err'); return; }
+  if (!_gdlSite) { _gdlStatus(_fetchT('check_first'), 'err'); return; }
   const r = await fetch('/api/gdl/config', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ site: _gdlSite, mapping: _gdlCurrentMapping(),
       opts: document.getElementById('gdl_opts').value }) })
     .then(r => r.json()).catch(() => null);
-  _gdlStatus(r?.success ? 'Mapping saved.' : 'Save failed.', r?.success ? 'ok' : 'err');
+  _gdlStatus(r?.success ? _fetchT('mapping_saved') : _t('errors.save_failed'), r?.success ? 'ok' : 'err');
 }
 
 async function gdlFetch() {
@@ -323,32 +596,37 @@ async function gdlFetch() {
     .split('\n').map(s => s.trim()).filter(Boolean);
   const single = document.getElementById('gdl_url').value.trim();
   const urls = multi.length ? multi : (single ? [single] : []);
-  if (!urls.length) { _gdlStatus('Enter at least one URL.', 'err'); return; }
+  if (!urls.length) { _gdlStatus(_fetchT('enter_one_url'), 'err'); return; }
   const folder = document.getElementById('gdl_folder').value.trim();
   try { localStorage.setItem('gdl_folder', folder); } catch (_) {}
   // If a mapping is on screen, persist it so this fetch uses the latest
   // choice. Without rows (URL pasted, Check fields skipped) there is nothing
   // to save - saving here used to wipe the site's stored mapping.
-  if (_gdlSite && document.querySelector('#gdl_rows .gdl-map-sel')) await gdlSaveMapping();
+  if (_fetchHasGdl && _gdlSite && document.querySelector('#gdl_rows .gdl-map-sel')) await gdlSaveMapping();
 
+  // the fetcher picked (none: by URL) and this download's options for it
+  const fetcher = document.getElementById('fetch_fetcher').value || '';
+  const options = _fetchOptFor && _fetchOptFor === _fetchEffective() ? _fetchOptVals : {};
   const btn = document.getElementById('gdl_fetch_btn');
   btn.disabled = true; btn.classList.add('opacity-50');
   const r = await fetch('/api/fetch/add', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ targets: urls, folder }) }).then(r => r.json()).catch(() => null);
+    body: JSON.stringify({ targets: urls, folder, fetcher, options }) }).then(r => r.json()).catch(() => null);
   btn.disabled = false; btn.classList.remove('opacity-50');
 
-  if (!r || !r.success) { _gdlStatus(r?.error || 'Could not queue.', 'err'); return; }
-  let msg = `Added ${r.added} download${r.added === 1 ? '' : 's'} to the queue.`;
+  if (!r || !r.success) { _gdlStatus(r?.error || _fetchT('queue_failed'), 'err'); return; }
+  let msg = _tn('fetch.ui.added', r.added);
+  const none = Object.entries(r.fetchers || {}).filter(([, who]) => !who).map(([t]) => t);
+  if (none.length) msg += ' ' + _fetchT('no_fetcher_for', { what: none.length === 1 ? none[0] : _fetchT('n_of_them', { n: none.length }) });
   if (document.getElementById('gdl_watch').checked) {
     const every_h = Math.max(1, parseFloat(document.getElementById('gdl_watch_h').value) || 24);
     const w = await fetch('/api/fetch/watch', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targets: urls, folder, every_h, queued_now: true }) })
+      body: JSON.stringify({ targets: urls, folder, every_h, queued_now: true, fetcher, options }) })
       .then(r => r.json()).catch(() => null);
-    msg += w?.success ? ` Watching ${w.added} (every ${every_h}h).` : ' Watch failed.';
+    msg += ' ' + (w?.success ? _fetchT('watching', { n: w.added, h: every_h }) : _fetchT('watch_failed'));
   }
-  _gdlStatus(msg, 'ok');
+  _gdlStatus(msg, none.length ? 'err' : 'ok');
   document.getElementById('gdl_urls').value = '';
   gdlQueueRefresh();
 }
@@ -375,16 +653,19 @@ async function gdlQueueRefresh() {
   (r.queue||[]).forEach(it => { counts[it.status]=(counts[it.status]||0)+1; });
   document.getElementById('gdl_q_counts').textContent =
     Object.keys(counts).length
-      ? '| ' + Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')
+      ? '| ' + Object.entries(counts).map(([k, v]) => `${v} ${_fetchStatus(k)}`).join(', ')
       : '';
   const wrap = document.getElementById('gdl_queue');
   const _items = r.queue || [];
   if (!_items.length) {
-    wrap.innerHTML = '<div class="text-gray-600 text-[10px]">Nothing queued yet.</div>';
+    wrap.innerHTML = `<div class="text-gray-600 text-[10px]">${_esc(_fetchT('modal.nothing_queued'))}</div>`;
     return;
   }
   wrap.innerHTML = _items.map(_gdlQueueRow).join('');
 }
+
+/** @brief A queue status (pending, done, ...) in the page language. */
+const _fetchStatus = s => _t('fetch.ui.status.' + s, null, s);
 
 const _GDL_STATUS_COLOR = {
   pending: 'text-gray-400', downloading: 'text-amber-400',
@@ -402,22 +683,23 @@ function _gdlQueueRow(it) {
   const where = it.folder ? `<div class="text-[10px] text-gray-500 truncate" title="${_esc(it.folder)}">→ ${_esc(it.folder)}</div>` : '';
   return `<div class="flex items-center gap-2 bg-gray-900/40 rounded px-2 py-1">
     <div class="flex-1 min-w-0">
-      <div class="truncate text-gray-300" title="${_esc(it.target||it.url)}">${_esc(it.target||it.url)}</div>
+      <div class="truncate text-gray-300" title="${_esc(it.target||it.url)}">${_esc(it.target||it.url)}${
+        it.fetcher ? ` <span class="text-[10px] text-gray-500">(${_esc((_fById(it.fetcher) || {}).label || it.fetcher)})</span>` : ''}</div>
       ${where}${err}
     </div>
-    <span class="${color} whitespace-nowrap">${it.status}</span>
+    <span class="${color} whitespace-nowrap">${_esc(_fetchStatus(it.status))}</span>
     <span class="text-gray-500 whitespace-nowrap w-16 text-right">${prog}</span>
     ${stopabble ? `<button onclick="gdlQueueCancel(${it.id})"
-       class="text-[10px] text-gray-500 hover:text-red-400">cancel</button>`
+       class="text-[10px] text-gray-500 hover:text-red-400">${_esc(_t('common.cancel'))}</button>`
      : rerunnable ? `<button onclick="gdlQueueRetry(${it.id})"
-       class="text-[10px] text-gray-500 hover:text-sky-400">retry</button>`
+       class="text-[10px] text-gray-500 hover:text-sky-400">${_esc(_t('common.retry'))}</button>`
      : '<span class="w-10"></span>'}
   </div>`;
 }
 
-function _esc(s) {
-  return String(s).replace(/[&<>"]/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+if (typeof window._esc !== 'function') {
+  window._esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 async function gdlQueueCancel(id) {
@@ -444,7 +726,7 @@ async function gdlQueueClear() {
     .then(r => r.json()).catch(() => null);
 
   function when(ts) {
-    if (!ts) return 'never';
+    if (!ts) return _fetchT('never');
     const d = new Date(ts * 1000);
     return d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
   }
@@ -455,24 +737,22 @@ async function gdlQueueClear() {
     const r = await fetch('/api/fetch/watch').then(x => x.json()).catch(() => null);
     const ws = (r && r.watches) || [];
     pane.innerHTML = `
-<p class="text-xs text-gray-400 mb-2">Each watched URL is re-queued at most once per interval
-  (checked every minute; skipped while a run for it is still pending). Add watches from the
-  Fetch dialog.</p>
-${ws.length ? '' : '<p class="text-xs text-gray-600">No watched fetches.</p>'}
+<p class="text-xs text-gray-400 mb-2">${_esc(_fetchT('watch_intro'))}</p>
+${ws.length ? '' : `<p class="text-xs text-gray-600">${_esc(_fetchT('no_watches'))}</p>`}
 <div class="space-y-1 text-xs">${ws.map(w => `
 <div class="flex items-center gap-2 bg-gray-900/40 rounded px-2 py-1" data-id="${w.id}">
-  <input type="checkbox" class="fw-on accent-green-600" ${w.enabled ? 'checked' : ''} title="enabled">
+  <input type="checkbox" class="fw-on accent-green-600" ${w.enabled ? 'checked' : ''} title="${_esc(_fetchT('enabled'))}">
   <div class="flex-1 min-w-0">
     <div class="truncate text-gray-300" title="${_esc(w.target)}">${_esc(w.target)}</div>
     <div class="text-[10px] text-gray-500 truncate">${w.folder ? '→ ' + _esc(w.folder) + ' | ' : ''}
-      last ${when(w.last_run)} | next ${w.enabled ? when(w.last_run + w.every_h * 3600) : '-'}</div>
+      ${_esc(_fetchT('last_next', { last: when(w.last_run), next: w.enabled ? when(w.last_run + w.every_h * 3600) : '-' }))}</div>
   </div>
-  <span class="text-gray-500">every</span>
+  <span class="text-gray-500">${_esc(_fetchT('every'))}</span>
   <input type="number" min="1" step="1" value="${w.every_h}"
     class="fw-h w-16 p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white">
   <span class="text-gray-500">h</span>
-  <button class="fw-run text-[10px] text-gray-500 hover:text-sky-400">run now</button>
-  <button class="fw-del text-[10px] text-gray-500 hover:text-red-400">delete</button>
+  <button class="fw-run text-[10px] text-gray-500 hover:text-sky-400">${_esc(_fetchT('run_now'))}</button>
+  <button class="fw-del text-[10px] text-gray-500 hover:text-red-400">${_esc(_t('common.delete'))}</button>
 </div>`).join('')}</div>`;
     pane.querySelectorAll('[data-id]').forEach(row => {
       const id = +row.dataset.id;
@@ -483,12 +763,46 @@ ${ws.length ? '' : '<p class="text-xs text-gray-600">No watched fetches.</p>'}
       row.querySelector('.fw-run').addEventListener('click', async () => {
         await post('/api/fetch/watch/run', { id }); render(); });
       row.querySelector('.fw-del').addEventListener('click', async () => {
-        if (!window.confirm('Stop watching this URL?')) return;
+        if (!window.confirm(_fetchT('stop_watch_confirm'))) return;
         await post('/api/fetch/watch/delete', { id }); render(); });
     });
   }
 
+  // -- Settings > Fetch defaults: each fetcher's starting download options -----------
+  async function renderDefaults() {
+    const pane = $('settings_pane_module_fetch_defaults');
+    if (!pane) return;
+    const r = await fetch('/api/fetch/fetchers').then(x => x.json()).catch(() => null);
+    const fs = ((r && r.fetchers) || []).filter(f => (f.options || []).length);
+    pane.innerHTML = `<p class="text-xs text-gray-400 mb-3">${_esc(_fetchT('defaults_intro'))}</p>` +
+      (fs.length ? '' : `<p class="text-xs text-gray-600">${_esc(_fetchT('no_defaults'))}</p>`) +
+      fs.map(f => `<section class="mb-4 border border-gray-700 rounded p-2" data-fetcher="${_esc(f.id)}">
+        <div class="flex items-center gap-2 mb-1">
+          <h3 class="text-sm font-bold text-green-400 flex-1">${_esc(f.label)}${f.available ? '' :
+            ` <span class="text-[10px] text-amber-400 font-normal">${_esc(_fetchT('not_installed_short'))}</span>`}</h3>
+          <button class="fd-reset text-[10px] text-gray-500 hover:text-gray-300">${_esc(_fetchT('reset'))}</button>
+          <button class="fd-save text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${_esc(_t('common.save'))}</button>
+        </div>
+        <div class="fd-opts space-y-1"></div>
+        <p class="fd-msg text-[10px] text-gray-500"></p></section>`).join('');
+    fs.forEach(f => {
+      const sec = pane.querySelector(`section[data-fetcher="${CSS.escape(f.id)}"]`);
+      const get = fetchRenderOptions(sec.querySelector('.fd-opts'), f.options, f.defaults);
+      const msg = t => { sec.querySelector('.fd-msg').textContent = t; };
+      sec.querySelector('.fd-save').addEventListener('click', async () => {
+        const res = await post('/api/fetch/defaults', { fetcher: f.id, values: get() });
+        msg(res && res.success ? _t('common.saved') : ((res && res.error) || _fetchT('could_not_save')));
+      });
+      sec.querySelector('.fd-reset').addEventListener('click', async () => {
+        await post('/api/fetch/defaults', { fetcher: f.id, reset: true });
+        renderDefaults();
+      });
+    });
+  }
+  window.fetchRenderDefaults = renderDefaults;
+
   document.addEventListener('module-settings-tab', ev => {
     if (ev.detail === 'fetch_watch') render();
+    if (ev.detail === 'fetch_defaults') renderDefaults();
   });
 })();

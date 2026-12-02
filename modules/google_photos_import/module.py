@@ -25,8 +25,8 @@ MANIFEST = {
     "id":          "google_photos_import",
     "name":        "Google Photos import",
     "version":     "1.1.0",
-    "description": "Import Google Photos from Google Takeout (once, or by watching a folder new Takeouts land "
-                   "in): dates, GPS, descriptions, people, favourites and albums from the JSON sidecars.",
+    "description": "Import Google Takeout exports (once, or from a watched folder) with dates, GPS,"
+                   " people, favorites and albums.",
     "core":        False,
     "requires":    ["fetch"],
     "pip":         [],
@@ -44,7 +44,9 @@ def register(host):
               "favourites and albums come from Takeout's sidecars; a photo in several albums is imported once and "
               "added to each.<br><b>Periodic:</b> Takeout can export every 2 months to Drive/Dropbox/OneDrive/Box. "
               "Sync that into a folder here (rclone, a desktop client), choose the folder, and set a check "
-              "interval: new Takeouts import themselves and only what's new is added.",
+              "interval: new Takeouts import themselves and only what's new is added.<br><b>From your own "
+              "computer:</b> <code>cim-upload --takeout FOLDER</code> (the upload tool) reads the same sidecars "
+              "where the Takeout was downloaded and sends each photo with them, no server folder needed.",
         fields=[
             {"key": "path", "label": "Takeout zip or folder", "kind": "path"},
             {"key": "folder", "label": "Put files in", "kind": "text", "default": "google-photos/{year}",
@@ -73,6 +75,6 @@ def register(host):
         mode = src["config"].get("edited") or "both"
         yield from run_export_folder(ctx, imp, src, tmpdir, on_file, lambda tree: takeout.items_for(tree, mode))
 
-    fetch.register({"id": "google_photos", "label": "Google Takeout", "available": lambda: True,
+    fetch.register({"id": "google_photos", "url": False, "label": "Google Takeout", "available": lambda: True,
                     "handles": lambda t: str(t).startswith("google_photos:"), "target_key": lambda t: t,
                     "fetch": _fetch, "map_meta": map_meta})

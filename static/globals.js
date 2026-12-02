@@ -105,7 +105,8 @@ function _extKey(html){
 // that suits the area.
 const _CIM_AREA_SIZE = {ai_tools: 'block', gallery_bulk: 'sm', gallery_tools: 'sm', search_tools: 'xs', comic_tools: 'sm',
                         viewer_toggles: 'sm', editor_actions: 'xs', popout_tools: 'sm', review_actions: 'xs', description_tools: 'xs',
-                        book_tools: 'xs', music_tools: 'xs', ai_tooling_links: 'sm', album_tools: 'xs'};
+                        book_tools: 'xs', music_tools: 'xs', ai_tooling_links: 'sm', album_tools: 'xs',
+                        header_tools: 'sm'};
 function cimButton(o){
   o = o || {};
   const a = [`type="button"`, `class="cim-btn cim-btn-${o.variant || 'primary'} cim-btn-${o.size || 'sm'}${o.cls ? ' ' + o.cls : ''}"`];
@@ -141,12 +142,16 @@ function syncTagMirror(){
  */
 function _esc(s){ return String(s ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/** @brief A value as a JS string argument inside an inline handler attribute:
+ *  onclick="openBook(${_jsArg(path)})". JSON-quoted, then HTML-escaped, so a quote
+ *  or apostrophe in the value can't end the string or the attribute. */
+function _jsArg(s){ return _esc(JSON.stringify(String(s ?? ''))); }
 function tagIsConfirmed(t){ return !String(t).startsWith('?'); }
 function tagName(t){ t=String(t); return t.startsWith('?')?t.slice(1):t; }
 function renderTags(){
   const box=document.getElementById('tag_list'); if(!box) return;
   if(!currentTags.length){
-    box.innerHTML='<div class="text-[11px] text-gray-600 italic px-1 py-0.5">No tags</div>';
+    box.innerHTML=`<div class="text-[11px] text-gray-600 italic px-1 py-0.5">${_t('tags.none')}</div>`;
   }else{
     box.innerHTML=currentTags.map((t,i)=>{
       const name=tagName(t);
@@ -154,12 +159,12 @@ function renderTags(){
       // Inline-editable input (mirrors the box list) so a typo is a one-click fix
       // instead of delete-and-re-add. Confirmed dot is blue, suggestions amber.
       return `<div class="rrow tag-row ${conf?'':'tag-unconfirmed'} flex items-center gap-1"
-          title="${conf?'':'Unconfirmed suggestion'}">
+          title="${conf?'':_t('tags.unconfirmed_title')}">
         <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:${conf?'#3B82F6':'#F59E0B'}"></span>
         <input class="tag-edit flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-gray-500 focus:outline-none"
           value="${_esc(name)}" onchange="renameTag(${i}, this.value)">
-        ${conf?'':`<span class="tag-ok flex-shrink-0" onclick="acceptTag(${i})" title="Confirm tag">✓</span>`}
-        <span class="tag-x flex-shrink-0" onclick="removeTag(${i})" title="Remove">✕</span>
+        ${conf?'':`<span class="tag-ok flex-shrink-0" onclick="acceptTag(${i})" title="${_t('tags.confirm')}">✓</span>`}
+        <span class="tag-x flex-shrink-0" onclick="removeTag(${i})" title="${_t('common.remove')}">✕</span>
       </div>`;
     }).join('');
   }
@@ -173,18 +178,18 @@ function renderTags(){
       const name=rtagName(t), conf=rtagIsConfirmed(t), pending=rtagIsPending(t);
       const dot=conf?'#3B82F6':(pending?'#F59E0B':'#6B7280');
       regionRows.push(`<div class="rrow tag-row flex items-center gap-1 opacity-90 cursor-pointer"
-          title="Region tag on '${_esc(b.class_name||'region')}' - click to edit"
+          title="${_esc(_t('tags.region_tag_title',{region:b.class_name||_t('tags.region')}))}"
           onclick="selectRegion(${ri})">
         <span class="inline-block w-2 h-2 rounded-full flex-shrink-0" style="background:${dot}"></span>
         <span class="flex-1 min-w-0 truncate">${_esc(name)}</span>
-        <span class="text-[9px] text-indigo-400 flex-shrink-0">${_esc(b.class_name||'region')}</span>
+        <span class="text-[9px] text-indigo-400 flex-shrink-0">${_esc(b.class_name||_t('tags.region'))}</span>
       </div>`);
     });
   });
   if(regionRows.length){
     const box2=document.getElementById('tag_list');
     if(box2 && !currentTags.length) box2.innerHTML='';
-    if(box2) box2.innerHTML += '<div class="text-[9px] text-gray-600 uppercase tracking-wider px-1 pt-1 border-t border-gray-800 mt-1">Region tags</div>'
+    if(box2) box2.innerHTML += '<div class="text-[9px] text-gray-600 uppercase tracking-wider px-1 pt-1 border-t border-gray-800 mt-1">'+_t('tags.region_tags')+'</div>'
                               + regionRows.join('');
   }
   const rtCount=regionRows.length;
@@ -193,10 +198,10 @@ function renderTags(){
   const c=document.getElementById('tag_count');
   if(c){
     const parts=[];
-    if(total) parts.push(`${total} image`);
-    if(rtCount) parts.push(`${rtCount} region`);
+    if(total) parts.push(_t('tags.count_image',{n:total}));
+    if(rtCount) parts.push(_t('tags.count_region',{n:rtCount}));
     let txt=parts.join(' + ');
-    if(unconf) txt+=` | ${unconf} unconfirmed`;
+    if(unconf) txt+=' | '+_t('tags.count_unconfirmed',{n:unconf});
     c.textContent=txt;
   }
   const btn=document.getElementById('btn_confirm_all_tags');
@@ -274,7 +279,24 @@ function adoptMirrorTags(){
 
 // window.* (not `let`) so module scripts can read it as window.selectedFiles
 // as well as bare selectedFiles. Never reassigned - mutate in place.
-window.selectedFiles = new Set();   // rel_paths currently selected
+/** @brief A Set that redraws the selection UI (bulk bar, tile rings) after any change,
+ *  batched to one redraw per tick, so a caller that clears or edits the selection
+ *  without calling refreshSelectionUI (a plain tile click, archive, trash, stacks,
+ *  reorganize) can't leave the bulk bar up with a stale count. */
+class _CIMSelection extends Set {
+  _changed(){
+    if(this._queued) return;
+    this._queued=true;
+    queueMicrotask(()=>{
+      this._queued=false;
+      if(typeof refreshSelectionUI==='function'){ try{ refreshSelectionUI(); }catch(e){} }
+    });
+  }
+  add(v){ const had=this.has(v); super.add(v); if(!had) this._changed(); return this; }
+  delete(v){ const r=super.delete(v); if(r) this._changed(); return r; }
+  clear(){ const had=this.size>0; super.clear(); if(had) this._changed(); }
+}
+window.selectedFiles = new _CIMSelection();   // rel_paths currently selected
 let lastClickedFile = null;      // for shift-range selection
 let galleryFiles = [];           // current page's file list, in render order
 
@@ -289,6 +311,17 @@ let galleryFiles = [];           // current page's file list, in render order
 const CIMLazy=(()=>{
   const NEAR='300px', FAR='1500px';
   const tracked=new Set();
+  // thumbnails that failed: shown as such, not fetched again on every scroll past
+  const failed=new Set();
+  function markFailed(el){
+    el.querySelector('.skeleton')?.remove();
+    if(el.querySelector('.cim-thumb-failed')) return;
+    const m=document.createElement('div');
+    if(getComputedStyle(el).position==='static') el.style.position='relative';
+    m.className='cim-thumb-failed absolute inset-0 flex items-center justify-center text-center p-1 text-[10px] text-gray-500 bg-gray-800';
+    m.textContent=_t('gallery.thumb_failed');
+    el.appendChild(m);
+  }
   const hasIO=typeof IntersectionObserver!=='undefined';
   function show(el){
     if(el.tagName==='IMG'){
@@ -300,8 +333,9 @@ const CIMLazy=(()=>{
     if(el.dataset.thumb){ el.style.backgroundImage=`url('${el.dataset.thumb}')`; return; }
     const img=el.querySelector('img'), u=el.dataset.src;
     if(!img || !u || img.getAttribute('src')) return;
+    if(failed.has(u)){ markFailed(el); return; }
     img.onload=()=>{ img.classList.add('loaded'); el.querySelector('.skeleton')?.remove(); };
-    img.onerror=()=>{ el.querySelector('.skeleton')?.remove(); };
+    img.onerror=()=>{ failed.add(u); markFailed(el); };
     img.src=u;
   }
   function hide(el, r){
@@ -379,21 +413,21 @@ async function reconcileLibrary(ev){
     const r=await fetch('/api/sync',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
     const d=await r.json();
-    if(!d.success && !(d.status&&d.status.running)){ say('Sync failed: '+(d.error||r.status)); done(); return; }
-    if(!d.success) say('A sync is already running; following it...');
-  }catch(e){ say('Sync failed: '+e); done(); return; }
+    if(!d.success && !(d.status&&d.status.running)){ say(_t('sync.failed',{error:d.error||r.status})); done(); return; }
+    if(!d.success) say(_t('sync.already_running'));
+  }catch(e){ say(_t('sync.failed',{error:e})); done(); return; }
   const poll=async()=>{
     let s=null;
     try{ s=await fetch('/api/sync/status').then(r=>r.json()); }catch(e){ s=null; }
     if(s && s.running){
-      say(`Sync (${s.mode}): ${s.phase}`+(s.total?` ${s.done}/${s.total}`:'')+'...');
+      say(_t('sync.progress',{mode:_t('sync.mode.'+s.mode,null,s.mode),phase:s.phase})+(s.total?` ${s.done}/${s.total}`:'')+'...');
       setTimeout(poll,1500);
       return;
     }
     if(s){
       const res=s.result||{};
-      say(s.error?('Sync failed: '+s.error):
-        `Synced (${s.mode}): purged ${res.purged||0}, rewrote ${res.pushed||0}, re-indexed ${res.indexed||0}.`);
+      say(s.error?_t('sync.failed',{error:s.error}):
+        _t('sync.done',{mode:_t('sync.mode.'+s.mode,null,s.mode),purged:res.purged||0,pushed:res.pushed||0,indexed:res.indexed||0}));
     }
     done();
     if(typeof loadGallery==='function') loadGallery();
@@ -493,7 +527,7 @@ document.addEventListener('keydown', async e=>{
         document.getElementById('bulk_tag_input').value=text;
         applyBulkTag();
       }
-    }catch(_){ showToast('Clipboard access denied - type tags in the bar instead.'); }
+    }catch(_){ showToast(_t('tags.clipboard_denied')); }
     return;
   }
 

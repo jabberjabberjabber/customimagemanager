@@ -19,11 +19,12 @@ let booksSearchTimer = null;
 const BOOKS_PER_PAGE = 120;
 
 function _bq(id) { return document.getElementById(id); }
+/** @brief This module's UI text (modules/books/locales, under "books.ui."). */
+const _bkT = (k, p) => _t("books.ui." + k, p);
 
-function _esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
+if (typeof window._esc !== 'function') {
+  window._esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function _fmtBytes(n) {
@@ -55,19 +56,19 @@ async function booksRefreshStatus() {
     if (!d.success) return;
 
     const s = d.state || {};
-    let txt = `${d.books} books | ${d.comics} comics | ${d.authors} authors`;
-    if (s.indexing) txt = `Scanning... ${s.indexed}/${s.total}`;
-    else if (s.extracting) txt = `Extracting text... ${s.ext_done}/${s.ext_total}`;
-    else if (s.embedding) txt = `Embedding passages... ${s.emb_done}/${s.emb_total}`;
-    else if (s.comic) txt = `Comic ${s.comic_stage}... ${s.comic_done}/${s.comic_total}`;
+    let txt = _bkT("status.counts", { books: d.books, comics: d.comics, authors: d.authors });
+    if (s.indexing) txt = _bkT("status.scanning", { done: s.indexed, total: s.total });
+    else if (s.extracting) txt = _bkT("status.extracting", { done: s.ext_done, total: s.ext_total });
+    else if (s.embedding) txt = _bkT("status.embedding", { done: s.emb_done, total: s.emb_total });
+    else if (s.comic) txt = _bkT("status.comic", { stage: s.comic_stage, done: s.comic_done, total: s.comic_total });
     const stat = _bq('books_stat');
     if (stat) stat.textContent = txt;
 
     // Warnings the user can act on, rather than silent degradation.
     const warns = [];
-    if (d.blocked) warns.push(`${d.blocked} need a backend`);
-    if (!d.calibre) warns.push('no Calibre (lit/chm/azw/kfx unreadable)');
-    if (!d.search_ready) warns.push('no embedding model - passage search off');
+    if (d.blocked) warns.push(_bkT("warn.blocked", { n: d.blocked }));
+    if (!d.calibre) warns.push(_bkT("warn.no_calibre"));
+    if (!d.search_ready) warns.push(_bkT("warn.no_embed"));
     const w = _bq('books_warn');
     if (w) w.textContent = warns.length ? '⚠ ' + warns.join(' | ') : '';
 
@@ -107,7 +108,7 @@ async function booksEmbed() {
     body: JSON.stringify({})
   });
   const d = await r.json();
-  if (!d.success) alert(d.error || 'embed failed');
+  if (!d.success) alert(d.error || _bkT("embed_failed"));
   booksRefreshStatus();
 }
 
@@ -158,16 +159,15 @@ async function booksLoadShelf(q) {
   Object.entries(booksFilter).forEach(([k, v]) => p.set(k, v));
 
   const list = _bq('books_list');
-  list.innerHTML = '<div class="text-gray-500 text-sm p-4">Loading...</div>';
+  list.innerHTML = `<div class="text-gray-500 text-sm p-4">${_esc(_t("common.loading"))}</div>`;
   const r = await fetch('/api/books/list?' + p);
   const d = await r.json();
-  if (!d.success) { list.innerHTML = '<div class="text-red-400 p-4">Failed.</div>'; return; }
+  if (!d.success) { list.innerHTML = `<div class="text-red-400 p-4">${_esc(_t("errors.failed"))}</div>`; return; }
 
   booksTotal = d.total;
   if (!d.books.length) {
     list.innerHTML = `<div class="text-gray-500 text-sm p-4 leading-relaxed">
-      No books yet.<br><span class="text-gray-600">Drop books anywhere under the
-      media folder and press <b>Reindex</b>.</span></div>`;
+      ${_esc(_bkT("empty.books"))}<br><span class="text-gray-600">${_bkT("empty.books_hint_html")}</span></div>`;
     _bq('books_pager')?.classList.add('hidden');
     return;
   }
@@ -184,7 +184,7 @@ async function booksLoadShelf(q) {
     const pages = Math.ceil(booksTotal / BOOKS_PER_PAGE);
     pager.classList.toggle('hidden', pages <= 1);
     const lbl = _bq('books_page_label');
-    if (lbl) lbl.textContent = `Page ${booksPageNum + 1} / ${pages} | ${booksTotal} books`;
+    if (lbl) lbl.textContent = _bkT("page_label", { page: booksPageNum + 1, pages, total: booksTotal });
   }
 }
 
@@ -200,10 +200,10 @@ function bookCard(b) {
     ? '<span class="absolute top-1 right-1 text-[8px] bg-indigo-700 px-1 rounded">CBZ</span>'
     : `<span class="absolute top-1 right-1 text-[8px] bg-black/70 px-1 rounded uppercase">${_esc(b.fmt)}</span>`;
   const warn = b.text_status === 'needs_backend' || b.text_status === 'failed'
-    ? '<span class="absolute bottom-1 left-1 text-[9px] bg-amber-700 px-1 rounded" title="Text unavailable">⚠</span>'
+    ? '<span class="absolute bottom-1 left-1 text-[9px] bg-amber-700 px-1 rounded" title="' + _esc(_bkT("text_unavailable")) + '">⚠</span>'
     : '';
   return `
-    <div onclick="openBook('${_esc(b.rel_path).replace(/'/g, "\\'")}')"
+    <div onclick="openBook(${_jsArg(b.rel_path)})"
          class="cursor-pointer group" title="${_esc(b.title)}${authors ? ' - ' + _esc(authors) : ''}">
       <div class="relative aspect-[2/3] bg-gray-800 rounded overflow-hidden
                   border border-gray-700 group-hover:border-blue-500 transition">
@@ -228,13 +228,13 @@ async function booksLoadAuthors() {
   const d = await r.json();
   if (!d.success) return;
   list.innerHTML = d.authors.map(a => `
-    <div onclick="booksFilterBy('author', '${_esc(a.name).replace(/'/g, "\\'")}')"
+    <div onclick="booksFilterBy('author', ${_jsArg(a.name)})"
          class="px-3 py-2 rounded hover:bg-gray-800 cursor-pointer flex justify-between
                 items-center border-b border-gray-800">
       <span class="text-sm">${_esc(a.name)}</span>
       <span class="text-[10px] text-gray-500">${a.books}</span>
     </div>`).join('') ||
-    '<div class="text-gray-500 p-4 text-sm">No authors yet.</div>';
+    `<div class="text-gray-500 p-4 text-sm">${_esc(_bkT("empty.authors"))}</div>`;
   _bq('books_pager')?.classList.add('hidden');
 }
 
@@ -244,13 +244,13 @@ async function booksLoadSeries() {
   const d = await r.json();
   if (!d.success) return;
   list.innerHTML = d.series.map(s => `
-    <div onclick="booksFilterBy('series', '${_esc(s.name).replace(/'/g, "\\'")}')"
+    <div onclick="booksFilterBy('series', ${_jsArg(s.name)})"
          class="px-3 py-2 rounded hover:bg-gray-800 cursor-pointer flex justify-between
                 items-center border-b border-gray-800">
       <span class="text-sm">${_esc(s.name)}</span>
-      <span class="text-[10px] text-gray-500">${s.books} vol</span>
+      <span class="text-[10px] text-gray-500">${_esc(_bkT("series_vols", { n: s.books }))}</span>
     </div>`).join('') ||
-    '<div class="text-gray-500 p-4 text-sm">No series yet. Set one in a book\'s metadata.</div>';
+    `<div class="text-gray-500 p-4 text-sm">${_esc(_bkT("empty.series"))}</div>`;
   _bq('books_pager')?.classList.add('hidden');
 }
 
@@ -270,7 +270,7 @@ function booksFilterBy(key, value) {
  * straight to that section rather than dumping the reader at page 1. */
 async function booksSemanticSearch(q) {
   const list = _bq('books_list');
-  list.innerHTML = '<div class="text-gray-500 text-sm p-4">Searching passages...</div>';
+  list.innerHTML = `<div class="text-gray-500 text-sm p-4">${_esc(_bkT("searching"))}</div>`;
   const r = await fetch('/api/books/search', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ q, limit: 40 })
@@ -280,19 +280,33 @@ async function booksSemanticSearch(q) {
     list.innerHTML = `<div class="text-amber-400 text-sm p-4">${_esc(d.error)}</div>`;
     return;
   }
-  if (!d.results.length) {
-    list.innerHTML = '<div class="text-gray-500 text-sm p-4">Nothing matched.</div>';
+  const matches = d.matches || [], results = d.results || [];
+  if (!matches.length && !results.length) {
+    list.innerHTML = `<div class="text-gray-500 text-sm p-4">${_esc(_bkT("nothing_matched"))}${
+      d.note ? `<div class="text-amber-400 text-xs mt-1">${_esc(d.note)}</div>` : ''}</div>`;
+    _bq('books_pager')?.classList.add('hidden');
     return;
   }
-  list.innerHTML = d.results.map(b => `
+  const open = rp => `openBook(${_jsArg(rp)})`;
+  const head = matches.length ? `
     <div class="mb-3 border border-gray-800 rounded overflow-hidden">
-      <div onclick="openBook('${_esc(b.rel_path).replace(/'/g, "\\'")}')"
+      ${matches.map(b => `
+        <div onclick="${open(b.rel_path)}"
+             class="px-3 py-1.5 hover:bg-gray-800 cursor-pointer flex items-center gap-2 text-sm">
+          <span class="truncate flex-1">${_esc(b.title || b.rel_path)}</span>
+          <span class="text-[10px] text-gray-500 truncate max-w-[40%]">${_esc((b.authors || []).join(', '))}</span>
+        </div>`).join('')}
+    </div>` : '';
+  const note = d.note ? `<div class="text-amber-400 text-xs px-1 pb-2">${_esc(d.note)}</div>` : '';
+  list.innerHTML = head + note + results.map(b => `
+    <div class="mb-3 border border-gray-800 rounded overflow-hidden">
+      <div onclick="openBook(${_jsArg(b.rel_path)})"
            class="px-3 py-2 bg-gray-800 hover:bg-gray-750 cursor-pointer flex items-center gap-2">
         <span class="text-sm font-bold truncate flex-1">${_esc(b.title)}</span>
         <span class="text-[10px] text-indigo-300">${(b.score * 100).toFixed(0)}%</span>
       </div>
       ${(b.passages || []).map(p => `
-        <div onclick="openBook('${_esc(b.rel_path).replace(/'/g, "\\'")}', ${p.section})"
+        <div onclick="openBook(${_jsArg(b.rel_path)}, ${p.section})"
              class="px-3 py-2 text-[11px] text-gray-400 leading-relaxed border-t border-gray-800
                     hover:bg-gray-850 cursor-pointer">
           ...${_esc(p.text)}...
@@ -331,8 +345,8 @@ async function loadBookFormat(relPath) {
   const groups = (d && d.success && d.groups) || [];
   _bookFmtAvailable = groups.length > 0;
   const btn = document.querySelector('.controls-tab[data-tab="book_fmt"]');
-  if (btn) btn.textContent = (d && d.label) || 'Format';
-  const t = _bq('book_fmt_title'); if (t) t.textContent = ((d && d.label) || 'Embedded') + ' metadata';
+  if (btn) btn.textContent = (d && d.label) || _bkT("fmt.tab");
+  const t = _bq('book_fmt_title'); if (t) t.textContent = _bkT("fmt.title", { label: (d && d.label) || _bkT("fmt.embedded") });
   mount.innerHTML = groups.map(g => `
     <div>
       <div class="text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-800 pb-0.5 mb-1">${_esc(g.label)}</div>
@@ -348,7 +362,7 @@ async function loadBookFormat(relPath) {
 async function openBook(relPath, section) {
   const r = await fetch('/api/books/detail?rel_path=' + encodeURIComponent(relPath));
   const d = await r.json();
-  if (!d.success) { alert('Could not open that book.'); return; }
+  if (!d.success) { alert(_bkT("open_failed")); return; }
   // Comic archives are the comics module's: same reader + metadata editor as
   // folder comics. Falls back to the paged text reader when it's off.
   if (d.book.kind === 'comic' && window.openComicArchive) { openComicArchive(relPath); return; }
@@ -385,18 +399,18 @@ async function deleteCurrentBook() {
   // UX guard only - the server enforces tab.books.delete regardless. This just
   // avoids firing a request that would 403 and gives a clear reason instead.
   if (window.CIMFeatures && !window.CIMFeatures.allowed('tab.books.delete')) {
-    if (typeof showToast === 'function') showToast("You don't have permission to delete books.");
+    if (typeof showToast === 'function') showToast(_bkT("delete.no_permission"));
     return;
   }
-  const title = currentBook.title || currentBook.rel_path || 'this book';
-  if (!confirm(`Delete "${title}"? This removes the file from disk.`)) return;
+  const title = currentBook.title || currentBook.rel_path || _bkT("delete.this_book");
+  if (!confirm(_bkT("delete.confirm", { title }))) return;
   const rp = currentBook.rel_path;
   const d = await fetch('/api/books/delete', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rel_path: rp })
   }).then(r => r.json()).catch(() => ({ success: false }));
-  if (!d.success) { alert('Could not delete that book.'); return; }
-  if (typeof showToast === 'function') showToast(`Deleted "${title}".`);
+  if (!d.success) { alert(_bkT("delete.failed")); return; }
+  if (typeof showToast === 'function') showToast(_bkT("delete.done", { title }));
   closeBook();
   if (typeof booksReload === 'function') booksReload();
 }
@@ -419,8 +433,8 @@ function fillBookControls(b) {
   _bq('book_fmt_badge').textContent = b.fmt || '-';
   _bq('book_kind_badge').textContent = b.kind || '-';
   _bq('book_size_badge').textContent =
-    [_fmtBytes(b.size), b.page_count ? `${b.page_count} pp` : '',
-     b.word_count ? `${(b.word_count / 1000).toFixed(0)}k words` : '']
+    [_fmtBytes(b.size), b.page_count ? _bkT("pages_short", { n: b.page_count }) : '',
+     b.word_count ? _bkT("kwords", { n: (b.word_count / 1000).toFixed(0) }) : '']
       .filter(Boolean).join(' | ');
 
   const dl = _bq('book_download');
@@ -435,7 +449,7 @@ function fillBookControls(b) {
   badge.className = ok ? '' : 'text-amber-400 font-bold';
   warn.classList.toggle('hidden', ok);
   if (!ok) _bq('book_text_warn_msg').textContent =
-    b.text_error || 'Text has not been extracted yet.';
+    b.text_error || _bkT("text_not_extracted");
 
   // Panel/OCR tools apply to anything with page images, which is `reader ===
   // 'paged'` - a scanned PDF qualifies even when it wasn't classified as a
@@ -443,7 +457,7 @@ function fillBookControls(b) {
   const paged = b.reader === 'paged';
   _bq('book_comic_tools').classList.toggle('hidden', !paged);
   if (paged) {
-    _comicStatus('Ready.');
+    _comicStatus(_bkT("comic.ready"));
     _comicToggleRunning(false);
     _comicSummary().then(renderComicSummary);
   }
@@ -460,7 +474,7 @@ function updateProgressUI(pct) {
   const bar = _bq('book_progress_bar');
   if (bar) bar.style.width = p + '%';
   const lbl = _bq('book_progress_label');
-  if (lbl) lbl.textContent = p ? `${p}%` : 'unread';
+  if (lbl) lbl.textContent = p ? `${p}%` : _bkT("unread");
 }
 
 function renderBookStars(rating) {
@@ -522,8 +536,8 @@ function renderSubjects(subjects) {
   const el = _bq('book_subjects');
   if (!el) return;
   el.innerHTML = subjects.map(s => `
-    <button onclick="booksPromoteSubject('${_esc(s).replace(/'/g, "\\'")}')"
-      title="Add to your tags"
+    <button onclick="booksPromoteSubject(${_jsArg(s)})"
+      title="${_esc(_bkT("add_to_tags"))}"
       class="text-[9px] bg-gray-800 hover:bg-gray-700 border border-gray-700 px-1.5 py-0.5
              rounded text-gray-400">${_esc(s)}</button>`).join('');
 }
@@ -566,30 +580,30 @@ async function booksSave() {
     tags: booksCurrentTags(),
   };
   const st = _bq('book_status_text');
-  if (st) st.textContent = 'Saving...';
+  if (st) st.textContent = _t("common.saving");
   try {
     const r = await fetch('/api/books/meta', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     const d = await r.json();
-    if (st) st.textContent = d.success ? 'Saved.' : (d.error || 'Save failed.');
+    if (st) st.textContent = d.success ? _t("common.saved") : (d.error || _t("errors.save_failed"));
     Object.assign(currentBook, payload);
   } catch (e) {
-    if (st) st.textContent = 'Save failed.';
+    if (st) st.textContent = _t("errors.save_failed");
   }
 }
 
 async function booksExtractCurrent() {
   if (!currentBook) return;
   const st = _bq('book_status_text');
-  if (st) st.textContent = 'Extracting...';
+  if (st) st.textContent = _bkT("extract.running");
   const r = await fetch('/api/books/extract', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rel_path: currentBook.rel_path })
   });
   const d = await r.json();
-  if (st) st.textContent = d.status === 'ok' ? 'Extracted.' : (d.status || 'failed');
+  if (st) st.textContent = d.status === 'ok' ? _bkT("extract.done") : (d.status || _t("errors.failed"));
   if (d.status === 'ok') openBook(currentBook.rel_path);
 }
 
@@ -609,34 +623,90 @@ async function booksFindSimilar() {
   if (!currentBook) return;
   const seed = [currentBook.title, (currentBook.authors || []).join(' '),
                 currentBook.description].filter(Boolean).join('. ').slice(0, 800);
+  // a one-off passage search: the Passages toggle stays as the user left it
   _bq('books_search').value = seed.slice(0, 80);
-  _bq('books_semantic').checked = true;
   booksSemanticSearch(seed);
 }
 
-async function booksSummarize() {
-  if (!currentBook) return;
-  const st = _bq('book_status_text');
-  if (st) st.textContent = 'Asking the LLM...';
-  // NOT /api/run_llm - that one decodes the file as an image first, which is
-  // exactly wrong for an epub. /api/books/summarize sends sampled TEXT instead.
+/* ==========================================================================
+ * BOOK TOOLS - other modules' buttons in the book editor
+ *
+ * The books module runs no tools itself. It offers slots in its editor and a
+ * registration hook; a module that has something to offer (the vlm module's AI
+ * tags and blurb) sees the hook and adds its buttons:
+ *
+ *   registerBookTool('tags', {id, label, url, title, variant, feature, busy})
+ *   slots: 'tags' (beside Tags), 'description' (beside Description)
+ *
+ * The button POSTs {rel_path} of the open book to `url`. The reply's `tags` are
+ * merged into the book's tags, its `description` added to the book's, and the
+ * usual autosave writes them; `message` is shown, `error` reported. A module
+ * whose script runs before this one listens for `cim:book-tools` on window.
+ * ========================================================================== */
+
+const _bookTools = {};
+
+function registerBookTool(slot, spec) {
+  const box = document.querySelector(`[data-book-tools="${slot}"]`);
+  if (!box || !spec || !spec.id || !spec.url) return false;
+  _bookTools[spec.id] = spec;
+  box.querySelector(`[data-book-tool="${spec.id}"]`)?.remove();
+  const tmp = document.createElement('span');
+  tmp.innerHTML = cimButton({ size: 'xs', variant: spec.variant || 'secondary', label: spec.label,
+                              title: spec.title, feature: spec.feature,
+                              attrs: { 'data-book-tool': spec.id },
+                              onclick: `booksRunTool('${String(spec.id).replace(/[^\w-]/g, '')}', this)` });
+  const btn = tmp.firstElementChild;
+  box.appendChild(btn);
+  if (typeof applyFeatureVisibility === 'function') applyFeatureVisibility(box);
+  return true;
+}
+window.registerBookTool = registerBookTool;
+
+async function booksRunTool(id, el) {
+  const spec = _bookTools[id];
+  if (!spec) return;
+  if (!currentBook) { showToast(_bkT("open_first")); return; }
+  const rp = currentBook.rel_path;
+  const og = el ? el.textContent : '';
+  if (el) { el.disabled = true; el.textContent = spec.busy || '...'; }
   try {
-    const r = await fetch('/api/books/summarize', {
+    const d = await fetch(spec.url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rel_path: currentBook.rel_path })
-    });
-    const d = await r.json();
-    if (d.success && d.description) {
-      _bq('book_description').value = d.description;
-      booksAutosave();
-      if (st) st.textContent = 'Summarised.';
-    } else if (st) {
-      st.textContent = d.error || 'No summary returned.';
-    }
-  } catch (e) {
-    if (st) st.textContent = 'LLM call failed.';
+      body: JSON.stringify({ rel_path: rp })
+    }).then(r => r.json()).catch(() => ({ success: false, error: _t("errors.network_error") }));
+    if (!currentBook || currentBook.rel_path !== rp) return;    // another book opened meanwhile
+    if (d.success === false || d.error) { alert(_bkT("tool_failed", { tool: spec.label || _bkT("tool"), error: d.error || '' })); return; }
+    booksApplyResult(d);
+    if (d.message) showToast(d.message);
+  } finally {
+    if (el) { el.disabled = false; el.textContent = og; }
   }
 }
+
+/** @brief A tool's reply into the editor: tags merged (case-insensitively), a
+ * description added below the one there; autosave writes both. */
+function booksApplyResult(d) {
+  let changed = false;
+  if (d.tags && d.tags.length) {
+    const tags = booksCurrentTags();
+    const low = new Set(tags.map(t => String(t).toLowerCase()));
+    d.tags.forEach(t => {
+      t = String(t).trim();
+      if (t && !low.has(t.toLowerCase())) { tags.push(t); low.add(t.toLowerCase()); changed = true; }
+    });
+    renderBookTags(tags);
+  }
+  if (d.description) {
+    const ta = _bq('book_description');
+    ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + d.description;
+    changed = true;
+  }
+  if (changed) booksAutosave();
+}
+
+// The hook exists now: tell modules whose script ran first.
+window.dispatchEvent(new Event('cim:book-tools'));
 
 /* ==========================================================================
  * COMIC TOOLS - panel detection & OCR over a paged book
@@ -664,7 +734,7 @@ function booksComicBoth()   { return _comicRun('both'); }
 async function _comicRun(mode) {
   if (!currentBook) return;
   if (currentBook.reader !== 'paged') {
-    _comicStatus('Only paged books (PDF / cb*) have pages to analyse.');
+    _comicStatus(_bkT("comic.only_paged"));
     return;
   }
   const body = { rel_path: currentBook.rel_path, mode, ..._comicOpts() };
@@ -674,8 +744,7 @@ async function _comicRun(mode) {
   if (mode === 'ocr') {
     const s = await _comicSummary();
     if (s && !s.with_panels) {
-      if (!confirm('No panels detected yet. OCR will still read the text, but '
-                 + 'nothing will be grouped by panel.\n\nRun panel detection first?')) {
+      if (!confirm(_bkT("comic.detect_first"))) {
         // fall through and OCR anyway
       } else {
         return _comicRun('both');
@@ -685,16 +754,16 @@ async function _comicRun(mode) {
   const d = await fetch('/api/books/comic/analyze', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(r => r.json()).catch(() => ({ success: false, error: 'request failed' }));
-  if (!d.success) { _comicStatus(d.error || 'Could not start.'); return; }
-  _comicStatus('Started...');
+  }).then(r => r.json()).catch(() => ({ success: false, error: _t("errors.request_failed") }));
+  if (!d.success) { _comicStatus(d.error || _bkT("comic.not_started")); return; }
+  _comicStatus(_bkT("comic.started"));
   booksRefreshStatus();
   _comicPoll();
 }
 
 async function booksComicCancel() {
   await fetch('/api/books/comic/cancel', { method: 'POST' });
-  _comicStatus('Cancelling...');
+  _comicStatus(_bkT("comic.cancelling"));
 }
 
 function _comicStatus(msg) {
@@ -723,7 +792,7 @@ function _comicPoll() {
     ]);
     const s = st?.state || {};
     if (s.comic) {
-      _comicStatus(`${s.comic_stage}... page ${s.comic_done} / ${s.comic_total}`);
+      _comicStatus(_bkT("comic.progress", { stage: s.comic_stage, done: s.comic_done, total: s.comic_total }));
       _comicPoll();
     } else {
       renderComicSummary(sum);
@@ -755,12 +824,11 @@ function renderComicSummary(s) {
   const pct = n => Math.round((n / s.page_count) * 100);
   el.innerHTML =
     `<span class="${s.with_panels ? 'text-sky-400' : 'text-gray-600'}">`
-    + `▦ panels ${s.with_panels}/${s.page_count} (${pct(s.with_panels)}%)</span> | `
+    + `▦ ${_esc(_bkT("comic.summary_panels", { n: s.with_panels, total: s.page_count, pct: pct(s.with_panels) }))}</span> | `
     + `<span class="${s.with_ocr ? 'text-sky-400' : 'text-gray-600'}">`
-    + `ocr ${s.with_ocr}/${s.page_count} (${pct(s.with_ocr)}%)</span>`;
+    + `${_esc(_bkT("comic.summary_ocr", { n: s.with_ocr, total: s.page_count, pct: pct(s.with_ocr) }))}</span>`;
   if (!s.ocr_available) {
-    el.innerHTML += '<div class="text-amber-400 mt-0.5">No OCR engine on the '
-                  + 'server - install rapidocr or easyocr.</div>';
+    el.innerHTML += `<div class="text-amber-400 mt-0.5">${_esc(_bkT("comic.no_ocr"))}</div>`;
   }
   const tbtn = _bq('comic_transcript_btn');
   if (tbtn) tbtn.classList.toggle('hidden', !s.with_text);
@@ -771,10 +839,10 @@ async function booksComicTranscript() {
   const url = '/api/books/comic/text?format=txt&rel_path='
             + encodeURIComponent(currentBook.rel_path);
   const txt = await fetch(url).then(r => r.text());
-  if (!txt.trim()) { _comicStatus('No text stored yet.'); return; }
+  if (!txt.trim()) { _comicStatus(_bkT("comic.no_text")); return; }
   const w = window.open('', '_blank');
   if (w) {
-    w.document.title = (currentBook.title || 'transcript') + ' - transcript';
+    w.document.title = _bkT("comic.transcript_title", { title: currentBook.title || _bkT("comic.transcript") });
     const pre = w.document.createElement('pre');
     pre.style.cssText = 'white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;'
                       + 'padding:24px;background:#111;color:#ddd;margin:0;min-height:100vh';
@@ -783,7 +851,7 @@ async function booksComicTranscript() {
     w.document.body.appendChild(pre);
   } else {
     navigator.clipboard?.writeText(txt);
-    _comicStatus('Popup blocked - transcript copied to clipboard.');
+    _comicStatus(_bkT("comic.popup_blocked"));
   }
 }
 
@@ -800,11 +868,11 @@ async function loadBookmarks() {
   if (!el || !d.success) return;
   el.innerHTML = d.bookmarks.map(b => `
     <div class="flex items-center gap-1 text-[11px] px-1.5 py-1 rounded hover:bg-gray-800">
-      <span onclick="readerGoto('${_esc(b.locator)}')"
+      <span onclick="readerGoto(${_jsArg(b.locator)})"
             class="flex-1 truncate cursor-pointer text-gray-300">${_esc(b.label || b.locator)}</span>
       <button onclick="deleteBookmark(${b.id})" class="text-gray-500 hover:text-red-400 px-1">✕</button>
     </div>`).join('') ||
-    '<div class="text-[10px] text-gray-600 px-1">No bookmarks yet.</div>';
+    `<div class="text-[10px] text-gray-600 px-1">${_esc(_bkT("empty.bookmarks"))}</div>`;
 }
 
 async function deleteBookmark(id) {
@@ -824,10 +892,10 @@ async function openTriageModal() {
   const r = await fetch('/api/books/triage');
   const d = await r.json();
   const list = _bq('triage_list');
-  if (!d.success) { list.innerHTML = '<div class="text-red-400">Failed.</div>'; return; }
-  _bq('triage_count').textContent = `${d.items.length} pending`;
+  if (!d.success) { list.innerHTML = `<div class="text-red-400">${_esc(_t("errors.failed"))}</div>`; return; }
+  _bq('triage_count').textContent = _bkT("triage.pending", { n: d.items.length });
   if (!d.items.length) {
-    list.innerHTML = '<div class="text-gray-500 p-4 text-sm">Nothing to triage. </div>';
+    list.innerHTML = `<div class="text-gray-500 p-4 text-sm">${_esc(_bkT("triage.nothing"))} </div>`;
     return;
   }
   list.innerHTML = d.items.map(it => `
@@ -839,22 +907,22 @@ async function openTriageModal() {
       </div>
       <div class="text-[10px] text-amber-400 mb-1">${_esc(it.reason)}</div>
       <div class="text-[10px] text-gray-500 bg-gray-900 rounded p-1.5 mb-2 font-mono
-                  max-h-16 overflow-hidden">${_esc(it.preview || '(no text preview)')}</div>
+                  max-h-16 overflow-hidden">${_esc(it.preview || _bkT("triage.no_preview"))}</div>
       <div class="flex gap-1 flex-wrap">
-        <button onclick="triageDecide('${_esc(it.rel_path).replace(/'/g, "\\'")}','book')"
+        <button onclick="triageDecide(${_jsArg(it.rel_path)},'book')"
           class="text-[10px] bg-green-700 hover:bg-green-600 px-2 py-1 rounded font-bold">
-          It's a book</button>
-        <button onclick="triageDecide('${_esc(it.rel_path).replace(/'/g, "\\'")}','not_book')"
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Not a book</button>
+          ${_esc(_bkT("triage.is_book"))}</button>
+        <button onclick="triageDecide(${_jsArg(it.rel_path)},'not_book')"
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">${_esc(_bkT("triage.not_book"))}</button>
         <span class="flex-1"></span>
-        <button onclick="triageDecideAll('${_esc(it.ext)}','${_esc(it.reason).replace(/'/g, "\\'")}','book')"
+        <button onclick="triageDecideAll(${_jsArg(it.ext)},${_jsArg(it.reason)},'book')"
           class="text-[10px] bg-green-900 hover:bg-green-800 px-2 py-1 rounded"
-          title="Apply 'book' to every pending file with this extension and reason">
-          All like this → book</button>
-        <button onclick="triageDecideAll('${_esc(it.ext)}','${_esc(it.reason).replace(/'/g, "\\'")}','not_book')"
+          title="${_esc(_bkT("triage.all_book_tip"))}">
+          ${_esc(_bkT("triage.all_book"))}</button>
+        <button onclick="triageDecideAll(${_jsArg(it.ext)},${_jsArg(it.reason)},'not_book')"
           class="text-[10px] bg-gray-800 hover:bg-gray-700 px-2 py-1 rounded"
-          title="Apply 'not a book' to every pending file with this extension and reason">
-          All like this → skip</button>
+          title="${_esc(_bkT("triage.all_skip_tip"))}">
+          ${_esc(_bkT("triage.all_skip"))}</button>
       </div>
     </div>`).join('');
 }

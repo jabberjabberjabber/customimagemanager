@@ -5,7 +5,9 @@
 // fills the chip - avoids a per-crop server round-trip.
 
 let _faceClusters = [];
-let _faceShowDrawn = false;   // list drawn-looking clusters the server folded away
+// Texts: modules/people/locales (people.ui.faces.*).
+const _facesT = (k, p) => _t('people.ui.faces.' + k, p);
+const _facesH = (k, p) => escapeHtml(_facesT(k, p));
 let _faceShowHidden = false;  // list people hidden from people lists (Hide on a card)
 
 /** @brief Hand the chips in scope to the shared thumbnail loader (CIMLazy in globals.js),
@@ -19,38 +21,10 @@ function _observeLazyThumbs(scope) {
 }
 
 function faceChip(f, size = 56, pad = 1.6) {
-  // Crop a normalised face box out of the full thumbnail.
-  //
-  // The old version scaled the <img> to z*100% and then set
-  //   left: 50 - cx*z*100
-  // mixing two different reference frames: `left` is a % of the CONTAINER, but
-  // the offset needed is a fraction of the SCALED IMAGE (which is z x bigger).
-  // It was off by a factor of z, so any zoomed-in face (z is 10-20x for a small
-  // face) got pushed clean outside the 56px box -- hence blank chips. It also
-  // forced a square aspect on a 3:2 photo, which is why the ones that did land
-  // were squashed / half-rendered.
-  //
-  // background-size + background-position is the right primitive here: sizes are
-  // relative to the element, and `background-position: X% Y%` aligns the X% point
-  // of the IMAGE to the X% point of the BOX -- exactly the mapping we want, and
-  // it stays correct whatever the source aspect ratio is.
-  const bw = Math.max(f.w, 0.01) * pad;    // widen the box a little: a tight crop
-  const bh = Math.max(f.h, 0.01) * pad;    // cuts the chin/hair off and reads badly
-  const zx = 100 / bw;                     // background-size, % of the chip
-  const zy = 100 / bh;
-
-  // Map the face centre to the centre of the chip. With background-position the
-  // percentage is "align this % of the image to that % of the box", so we need
-  // the face centre expressed as a fraction of the OVERFLOW, not of the image:
-  //   pos% = c / (1 - b)   clamped, since b == 1 means no overflow (divide by 0)
-  const px = bw >= 1 ? 50 : clamp01((f.cx - bw / 2) / (1 - bw)) * 100;
-  const py = bh >= 1 ? 50 : clamp01((f.cy - bh / 2) / (1 - bh)) * 100;
-
-  // encodeURIComponent (as gallery.js does): encodeURI leaves # ? % alone,
-  // which is why some chips came up blank. The path goes in a data attribute
-  // and the handler reads this.dataset.rel, so a quote in a filename can't
-  // break the inline JS.
-  const url = '/api/thumb/' + encodeURIComponent(f.rel || '');
+  // cut from the original (CIMPeople.cropUrl): a face that is a few pixels of the
+  // gallery thumbnail stays recognisable; the box is widened by `pad` so the chin
+  // and hair aren't cut off
+  const url = window.CIMPeople.cropUrl(f.rel, f, pad, size);
   const relAttr = escapeHtml(f.rel || '');
   const sel = _faceSel.has(f.id);
   // An outlier (far from the cluster centroid) is the one most likely swept in by
@@ -62,34 +36,33 @@ function faceChip(f, size = 56, pad = 1.6) {
   return `<div class="relative flex-shrink-0 group" style="width:${size}px;height:${size}px">
       <div class="w-full h-full rounded bg-gray-900 bg-no-repeat cursor-zoom-in
                   ${sel ? 'ring-2 ring-indigo-400' : outlier}"
-           title="${relAttr}\nclick to find this exact face in the image${f.dist != null ? '\ndistance from centroid: ' + f.dist : ''}"
+           title="${relAttr}\n${_facesH('chip_click')}${f.dist != null ? '\n' + _facesH('chip_dist', { d: f.dist }) : ''}"
            onclick="viewFaceImage(this.dataset.rel, ${+f.cx}, ${+f.cy}, ${+f.w}, ${+f.h})" data-rel="${relAttr}"
            data-thumb="${url}"
-           style="background-size:${zx}% ${zy}%;
-                  background-position:${px}% ${py}%"></div>
-      <button title="Not this person - remove from cluster"
+           style="background-size:cover;background-position:center"></div>
+      <button title="${_facesH('deny')}"
               onclick="event.stopPropagation();denyFace(${f.id})"
               class="absolute -top-1 -right-1 w-4 h-4 leading-none rounded-full
                      bg-red-700 hover:bg-red-600 text-white text-[10px] font-bold
                      opacity-0 group-hover:opacity-100 transition">×</button>
-      <button title="Not a face - drop this detection"
+      <button title="${_facesH('not_face')}"
               onclick="event.stopPropagation();notAFace(${f.id})"
               class="absolute top-3 -right-1 w-4 h-4 leading-none rounded-full
                      bg-gray-600 hover:bg-gray-500 text-white text-[10px] font-bold
                      opacity-0 group-hover:opacity-100 transition">⦸</button>
-      <button title="Unknown person - keep as a face but don't identify (photobomber)"
+      <button title="${_facesH('unknown')}"
               onclick="event.stopPropagation();markUnknown(${f.id})"
               class="absolute top-7 -right-1 w-4 h-4 leading-none rounded-full
                      bg-amber-700 hover:bg-amber-600 text-white text-[10px] font-bold
                      opacity-0 group-hover:opacity-100 transition">?</button>
-      <button title="Change person - move this face to someone else (or remove it from this person)"
+      <button title="${_facesH('change')}"
               onclick="event.stopPropagation();changeFacePerson(${f.id}, this.dataset.rel)" data-rel="${relAttr}"
               data-write-gate="tab.faces"
               class="absolute top-11 -right-1 w-4 h-4 leading-none rounded-full
                      bg-blue-700 hover:bg-blue-600 text-white text-[10px] font-bold
                      opacity-0 group-hover:opacity-100 transition">⇄</button>
       <input type="checkbox" ${sel ? 'checked' : ''}
-             title="Select - split these off as a separate person"
+             title="${_facesH('select')}"
              onclick="event.stopPropagation();toggleFaceSel(${f.id})"
              class="absolute -bottom-1 -left-1 w-3.5 h-3.5 accent-indigo-500
                     opacity-0 group-hover:opacity-100
@@ -102,20 +75,16 @@ function faceChip(f, size = 56, pad = 1.6) {
  *  embedding exists - so they get a green ring and lead the row.
  */
 function bodyChip(b, size = 56) {
-  const bw = Math.max(b.w, 0.01) * 1.15, bh = Math.max(b.h, 0.01) * 1.1;
-  const zx = 100 / bw, zy = 100 / bh;
-  const px = bw >= 1 ? 50 : clamp01((b.cx - bw / 2) / (1 - bw)) * 100;
-  const py = bh >= 1 ? 50 : clamp01((b.cy - bh / 2) / (1 - bh)) * 100;
-  const url = '/api/thumb/' + encodeURIComponent(b.rel || '');
+  const url = window.CIMPeople.cropUrl(b.rel, b, 1.12, size);
   const relAttr = escapeHtml(b.rel || '');
   return `<div class="relative flex-shrink-0 group" style="width:${Math.round(size*0.7)}px;height:${size}px">
       <div class="w-full h-full rounded bg-gray-900 bg-no-repeat cursor-zoom-in
                   ${b.bridged ? 'ring-2 ring-green-500' : 'ring-1 ring-gray-600'}"
-           title="${relAttr}${b.bridged ? '\nfound by body only (no usable face here)' : '\nbody bound to a face of this person'}"
+           title="${relAttr}\n${_facesH(b.bridged ? 'body_bridged' : 'body_bound')}"
            onclick="viewFaceImage(this.dataset.rel, ${+b.cx}, ${+b.cy}, ${+b.w}, ${+b.h})" data-rel="${relAttr}"
            data-thumb="${url}"
-           style="background-size:${zx}% ${zy}%;background-position:${px}% ${py}%"></div>
-      <button title="Not this person's body - unbind"
+           style="background-size:cover;background-position:center"></div>
+      <button title="${_facesH('body_deny')}"
               onclick="event.stopPropagation();denyBody(${b.id})"
               class="absolute -top-1 -right-1 w-4 h-4 leading-none rounded-full
                      bg-red-700 hover:bg-red-600 text-white text-[10px] font-bold
@@ -124,11 +93,11 @@ function bodyChip(b, size = 56) {
 }
 
 async function denyBody(id) {
-  document.getElementById('faces_status').textContent = 'Unbinding body...';
+  document.getElementById('faces_status').textContent = _facesT('unbinding');
   try {
     await fetch('/api/bodies/deny', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-  } catch (e) { document.getElementById('faces_status').textContent = 'Unbind failed.'; return; }
+  } catch (e) { document.getElementById('faces_status').textContent = _facesT('unbind_failed'); return; }
   keepScroll('faces_list', loadFaces);
 }
 
@@ -200,74 +169,114 @@ function _splitConfidentOutliers(c) {
   return { main, tail };
 }
 
+/** @brief Gender (only when confident faces agree) and birth-year range chips. */
+/** @brief A gender value in the page language (the stored value when the catalog has none). */
+function _facesGender(g) { return _t('people.ui.choice.gender.' + g, null, g); }
+
+function _personAttrs(c) {
+  const out = [];
+  if (c.gender && c.gender_src === 'user') {
+    out.push(`<span class="text-[10px] text-gray-200" title="${_facesH('gender_user')}${
+      c.gender_est ? _facesH('gender_user_est', { est: _facesGender(c.gender_est) }) : ''}">${escapeHtml(_facesGender(c.gender))}${c.gender_est ? ' !' : ''}</span>`);
+  } else if (c.gender) {
+    const pct = Math.round((c.gender_share || 0) * 100);
+    const sure = c.gender !== '?';
+    out.push(`<span class="text-[10px] ${sure ? 'text-gray-300' : 'text-gray-500'}"
+      title="${sure ? _facesH('gender_sure', { pct, n: c.gender_faces })
+        : _facesH('gender_unsure', { n: c.gender_faces, pct, lean: c.gender_lean ? _facesGender(c.gender_lean) : _facesT('neither_way') })}">${
+      sure ? escapeHtml(_facesGender(c.gender)) : '?' + (c.gender_lean ? ' ' + escapeHtml(_facesGender(c.gender_lean)) + ' ' + pct + '%' : '')}</span>`);
+  }
+  if (c.born != null && c.born_src === 'user') {
+    out.push(`<span class="text-[10px] text-gray-200" title="${_facesH('born_user')}${
+      c.born_est ? _facesH('born_user_est', { est: c.born_est }) : ''}">${_facesH('born', { year: c.born })}${c.born_est ? ' !' : ''}</span>`);
+  } else if (c.born != null) {
+    const range = c.born_lo !== c.born_hi ? `${c.born_lo}-${c.born_hi}` : `${c.born}`;
+    out.push(`<span class="text-[10px] text-gray-400"
+      title="${_facesH('born_est', { n: c.born_faces })}${c.born_faces < 3 ? _facesH('born_few') : ''}">${_facesH('born', { year: range })}</span>`);
+  }
+  return out.join(' ');
+}
+
 function _renderFaceCluster(c) {
-  const { main, tail } = _splitConfidentOutliers(c);
+  const exp = _faceExpanded[c.id];
+  if (exp) {                 // while expanded c.faces IS the shown list: the face tools edit it
+    if (!c._sample) { c._sample = c.faces; c.faces = exp.faces; }
+    exp.faces = c.faces;
+  }
+  const { main, tail } = exp ? { main: [], tail: [] } : _splitConfidentOutliers(c);
   return `
       <div id="fcluster_${c.id}" class="bg-gray-800 rounded border ${c.confirmed
           ? 'border-green-700' : 'border-gray-700'} p-2${c.hidden ? ' opacity-60' : ''}" data-name="${(c.name||'').replace(/"/g,'&quot;')}">
-        <div class="flex items-center gap-2 mb-2">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2">
           <button onclick="toggleClusterFav(${c.id})" data-fav="${c.favorite ? 1 : 0}"
-            title="${c.favorite ? 'Favourite (yours) - click to unstar' : 'Mark as a favourite person (yours only)'}"
+            title="${escapeHtml(_t(c.favorite ? 'people.ui.person.fav_on' : 'people.ui.person.fav_off'))}"
             class="text-base leading-none ${c.favorite ? 'text-amber-400' : 'text-gray-500 hover:text-amber-300'}">${c.favorite ? '★' : '☆'}</button>
           <input value="${(c.name || '').replace(/"/g, '&quot;')}"
-                 placeholder="Who is this?" id="fname_${c.id}"
+                 placeholder="${_facesH('who')}" id="fname_${c.id}"
                  onkeydown="if(event.key==='Enter')nameCluster(${c.id})"
-                 class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600
+                 class="flex-1 min-w-[10rem] p-1.5 bg-gray-700 rounded border border-gray-600
                         text-sm text-white">
           <span class="text-[10px] text-gray-500">${c.count}</span>
-          ${c.drawn >= 0.3 ? `<span title="Average drawn/illustration score (0 photo ... 1 drawing)"
-              class="text-[10px] ${c.drawn >= 0.55 ? 'text-amber-400' : 'text-gray-500'}">✏ ${c.drawn.toFixed(2)}</span>` : ''}
+          ${_personAttrs(c)}
+          ${!c.name && c.name_hint ? `<button onclick="useNameHint(${c.id})"
+              title="${_facesH('hint_title', { n: c.name_hint_n })}"
+              class="text-[10px] bg-green-800 hover:bg-green-700 px-1.5 py-0.5 rounded whitespace-nowrap">${_facesH('hint_use', { name: (c.name_hint || '').replace(/[<>"&]/g, '') })}</button>` : ''}
           <button onclick="nameCluster(${c.id})"
-            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold">
-            Name all
+            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('name_all')}
           </button>
-          <button onclick="mergeInto(${c.id})" title="Merge another person into this one"
-            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold">
-            Merge...
+          <button onclick="mergeInto(${c.id})" title="${_facesH('merge_title')}"
+            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('merge')}
+          </button>
+          <button onclick="regroupPerson(${c.id})" title="${_facesH('regroup_title')}" data-write-gate="tab.faces"
+            class="text-xs bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('regroup')}
           </button>
           <button onclick="openPerson(${c.id})"
-            class="text-xs bg-blue-700 hover:bg-blue-600 px-2 py-1 rounded font-bold">
-            Person
+            class="text-xs bg-blue-700 hover:bg-blue-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('person')}
           </button>
           <button onclick="markClusterUnknown(${c.id})"
-            title="Mark this whole person as unknown (a stranger / photobomber)"
-            class="text-xs bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold">
-            Mark unknown
+            title="${_facesH('mark_unknown_title')}"
+            class="text-xs bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('mark_unknown')}
           </button>
           <button onclick="toggleClusterHidden(${c.id})" data-write-gate="tab.faces"
-            title="${c.hidden ? 'Show this person in people lists again' : 'Hide from people lists and pickers (photos stay searchable)'}"
-            class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold">
-            ${c.hidden ? 'Unhide' : 'Hide'}
+            title="${_facesH(c.hidden ? 'unhide_title' : 'hide_title')}"
+            class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH(c.hidden ? 'unhide' : 'hide')}
           </button>
           <button onclick="markClusterNotReal(${c.id})"
-            title="Not a real person (drawn character, statue, doll): drop every face and auto-reject look-alikes in future scans"
-            class="text-xs bg-red-800 hover:bg-red-700 px-2 py-1 rounded font-bold">
-            Not real
+            title="${_facesH('not_real_title')}"
+            class="text-xs bg-red-800 hover:bg-red-700 px-2 py-1 rounded font-bold whitespace-nowrap">
+            ${_facesH('not_real')}
           </button>
         </div>
+        ${_faceExpanded[c.id] ? _renderAllFaces(c) : `
         <div class="flex gap-1.5 flex-wrap">
           ${main.map(f => faceChip(f)).join('')}
           ${c.count > c.faces.length
-            ? `<div onclick="filterGalleryByPerson(${c.id})" title="Show all photos of this person"
+            ? `<div onclick="expandPersonFaces(${c.id})" title="${_facesH('show_all', { n: c.count })}"
                     class="w-14 h-14 flex items-center justify-center text-[10px] cursor-pointer
                            text-gray-400 bg-gray-900 hover:bg-gray-700 rounded">
                  +${c.count - c.faces.length}</div>` : ''}
-        </div>
+        </div>`}
         ${(c.bodies && c.bodies.length) ? `
         <div class="mt-2 pt-2 border-t border-gray-700">
           <div class="text-[10px] text-gray-400 mb-1 flex items-center gap-2">
-            bodies
+            ${_facesH('bodies')}
             ${c.body_only ? `<span onclick="filterGalleryByPerson(${c.id})"
-                 title="Photos reached only through the body match - no usable face of this person in them"
+                 title="${_facesH('via_body_title')}"
                  class="cursor-pointer bg-green-900/60 border border-green-700 text-green-200 px-1.5 rounded">
-                 +${c.body_only} via body</span>` : ''}
+                 ${_facesH('via_body', { n: c.body_only })}</span>` : ''}
           </div>
           <div class="flex gap-1.5 flex-wrap">${c.bodies.map(b => bodyChip(b)).join('')}</div>
         </div>` : ''}
-        ${tail.length ? `
+        ${tail.length && !_faceExpanded[c.id] ? `
         <div class="mt-2 pt-2 border-t border-amber-800/60">
           <div class="text-[10px] text-amber-300 mb-1">
-            least certain - check these aren't someone else (deny ✕ any that don't belong)
+            ${_facesH('least_certain')}
           </div>
           <div class="flex gap-1.5 flex-wrap">
             ${tail.map(f => faceChip(f)).join('')}
@@ -277,16 +286,117 @@ function _renderFaceCluster(c) {
           const n = c.faces.filter(f => _faceSel.has(f.id)).length;
           return n ? `<div class="flex items-center gap-2 mt-2 pt-2
                               border-t border-gray-700">
-              <span class="text-[10px] text-indigo-300">${n} selected</span>
+              <span class="text-[10px] text-indigo-300">${_facesH('n_selected', { n })}</span>
               <button onclick="splitSelected(${c.id})"
                 class="text-xs bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded font-bold">
-                Split into new person
+                ${_facesH('split')}
               </button>
               <button onclick="clearFaceSel()"
-                class="text-xs text-gray-400 hover:text-gray-200 px-1">clear</button>
+                class="text-xs text-gray-400 hover:text-gray-200 px-1">${_facesH('clear')}</button>
             </div>` : '';
         })()}
       </div>`;
+}
+
+// -- every face of one person -------------------------------------------------
+// The listing carries a sample of each person; "+n" pages through all of their
+// faces right here, least certain first, so the face tools (deny, not a face,
+// unknown, change person, select + split) reach a person with thousands of photos.
+const _ALL_FACES_PAGE = 200;
+const _faceExpanded = {};            // cluster id -> {order, faces, total, loading}
+
+async function _fetchPersonFaces(cid, offset, limit) {
+  const exp = _faceExpanded[cid];
+  const q = `/api/faces/cluster_faces?cluster_id=${cid}&order=${exp.order}&offset=${offset}&limit=${limit}`;
+  const d = await (await fetch(q)).json();
+  if (!d || !d.success) throw new Error((d && d.error) || 'failed');
+  exp.total = d.total;
+  (d.faces || []).forEach(f => exp.seen.add(f.id));
+  return d.faces || [];
+}
+
+function _setPersonFaces(cid, faces) {
+  const exp = _faceExpanded[cid], c = _faceClusters.find(x => x.id === cid);
+  if (exp) exp.faces = faces;
+  if (c && c._sample) c.faces = faces;
+}
+
+async function expandPersonFaces(cid, order) {
+  const c = _faceClusters.find(x => x.id === cid);
+  if (!c) return;
+  const prev = _faceExpanded[cid];
+  const exp = _faceExpanded[cid] = { order: order || (prev && prev.order) || 'uncertain',
+                                     faces: (prev && prev.faces) || c.faces, total: c.count, loading: true,
+                                     seen: (prev && prev.seen) || new Set() };
+  _repaintFaceCluster(cid);
+  try {
+    _setPersonFaces(cid, await _fetchPersonFaces(cid, 0, Math.max(_ALL_FACES_PAGE, prev ? prev.faces.length : 0)));
+  } catch (e) {
+    document.getElementById('faces_status').textContent = _facesT('load_failed', { error: e.message });
+  }
+  exp.loading = false;
+  if (_faceExpanded[cid] === exp) _repaintFaceCluster(cid);
+}
+
+async function morePersonFaces(cid) {
+  const exp = _faceExpanded[cid];
+  if (!exp || exp.loading) return;
+  exp.loading = true;
+  _repaintFaceCluster(cid);
+  try {
+    const more = await _fetchPersonFaces(cid, exp.faces.length, _ALL_FACES_PAGE);
+    const have = new Set(exp.faces.map(f => f.id));
+    _setPersonFaces(cid, exp.faces.concat(more.filter(f => !have.has(f.id))));
+  } catch (e) {
+    document.getElementById('faces_status').textContent = _facesT('more_failed', { error: e.message });
+  }
+  exp.loading = false;
+  _repaintFaceCluster(cid);
+}
+
+function collapsePersonFaces(cid) {
+  const c = _faceClusters.find(x => x.id === cid);
+  const exp = _faceExpanded[cid];
+  delete _faceExpanded[cid];
+  if (c && c._sample) {
+    // a face removed while expanded stays removed from the sample
+    const now = new Set(c.faces.map(f => f.id));
+    const removed = id => exp && exp.seen.has(id) && !now.has(id);
+    const shown = c._sample.filter(f => !removed(f.id));
+    c.faces = shown.length ? shown : c.faces.slice(0, 60);
+    delete c._sample;
+  }
+  _repaintFaceCluster(cid);
+  const el = document.getElementById('fcluster_' + cid);
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+}
+
+function _renderAllFaces(c) {
+  const exp = _faceExpanded[c.id];
+  const faces = exp.faces;
+  // the same outlier ring as the sample view, over everything loaded
+  const worst = Math.max(0, ...faces.map(f => f.dist || 0));
+  const cut = Math.max(_OUTLIER_FLOOR, worst * _OUTLIER_FRAC);
+  faces.forEach(f => { f._outlier = worst >= _OUTLIER_FLOOR && (f.dist || 0) >= cut; });
+  const total = Math.max(exp.total || 0, faces.length);
+  const left = total - faces.length;
+  const opt = (v, t) => `<option value="${v}"${exp.order === v ? ' selected' : ''}>${escapeHtml(t)}</option>`;
+  return `
+        <div class="flex items-center gap-2 mb-1.5 text-[11px] text-gray-400 flex-wrap">
+          <span>${_facesH('n_of_total', { n: faces.length, total })}</span>
+          <select onchange="expandPersonFaces(${c.id}, this.value)"
+                  class="bg-gray-700 border border-gray-600 rounded px-1 py-0.5 text-[11px]">
+            ${opt('uncertain', _facesT('order_uncertain'))}${opt('newest', _facesT('order_newest'))}${opt('oldest', _facesT('order_oldest'))}
+          </select>
+          <button onclick="filterGalleryByPerson(${c.id})" title="${_facesH('gallery_title')}"
+                  class="text-sky-400 hover:text-sky-300">${_facesH('gallery')}</button>
+          <button onclick="collapsePersonFaces(${c.id})" class="text-gray-400 hover:text-gray-200">${_facesH('fewer')}</button>
+          ${exp.loading ? `<span>${escapeHtml(_t('common.loading'))}</span>` : ''}
+        </div>
+        <div class="flex gap-1.5 flex-wrap">${faces.map(f => faceChip(f)).join('')}</div>
+        ${left > 0 ? `<button onclick="morePersonFaces(${c.id})" ${exp.loading ? 'disabled' : ''}
+            class="mt-2 text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded">
+            ${_facesH('show_more', { n: Math.min(_ALL_FACES_PAGE, left), left })}</button>` : ''}`;
 }
 
 /** @brief Clicking a cluster's "+n" filters the gallery to that person's photos. */
@@ -302,9 +412,10 @@ function filterGalleryByPerson(clusterId) {
 async function loadFaces() {
   const el = document.getElementById('faces_list');
   if (!el) return;
-  el.innerHTML = '<div class="text-xs text-gray-500 p-2">Loading...</div>';
+  // a reload keeps the old list until the new one is in, so the scroll position survives
+  if (!el.children.length) el.innerHTML = '<div class="text-xs text-gray-500 p-2">' + escapeHtml(_t('common.loading')) + '</div>';
   try {
-    const qs = [_faceShowDrawn ? 'show_drawn=1' : '', _faceShowHidden ? 'show_hidden=1' : ''].filter(Boolean).join('&');
+    const qs = _faceShowHidden ? 'show_hidden=1' : '';
     const r = await fetch('/api/faces/clusters' + (qs ? '?' + qs : ''));
     const d = await r.json();
     _faceClusters = d.clusters || [];
@@ -313,26 +424,13 @@ async function loadFaces() {
     if (warn) {
       warn.classList.toggle('hidden', !!d.identity);
       if (!d.identity) {
-        warn.textContent =
-          'insightface unavailable - clustering by appearance only, so the same '
-          + 'person will split across pose/lighting. Install it with: '
-          + 'pip install insightface onnxruntime';
+        warn.textContent = _facesT('no_identity', { cmd: 'pip install insightface onnxruntime' });
       }
     }
     const badge = document.getElementById('face_count_badge');
     if (badge) badge.textContent = _faceClusters.length || '';
     document.getElementById('faces_status').textContent =
-      `${_faceClusters.length} cluster(s) | ${d.unclustered} unclustered`;
-    const dbar = document.getElementById('faces_drawn_bar');
-    if (dbar) {
-      const n = d.drawn_hidden || 0;
-      dbar.classList.toggle('hidden', !n && !_faceShowDrawn);
-      dbar.innerHTML = _faceShowDrawn
-        ? `Showing drawn-looking clusters too. <a href="#" onclick="toggleDrawnClusters();return false" class="underline">Hide them</a>`
-        : `${n} drawn-looking cluster(s) hidden (score >= threshold in Settings → Modules → People). `
-          + `<a href="#" onclick="toggleDrawnClusters();return false" class="underline">Show</a>`;
-    }
-
+      _facesT('status', { n: _faceClusters.length, u: d.unclustered });
     const hbar = document.getElementById('faces_hidden_bar');
     if (hbar) {
       const n = d.hidden_people || 0;
@@ -340,7 +438,7 @@ async function loadFaces() {
       hbar.innerHTML = `<label class="flex items-center gap-1 cursor-pointer select-none">
           <input type="checkbox" id="faces_show_hidden" ${_faceShowHidden ? 'checked' : ''}
                  onchange="toggleHiddenPeople(this.checked)" class="accent-blue-500">
-          Show hidden people (${n})</label>`;
+          ${_facesH('show_hidden', { n })}</label>`;
     }
 
     if (!_faceClusters.length) {
@@ -350,13 +448,11 @@ async function loadFaces() {
       try { p = await (await fetch('/api/faces/progress')).json(); } catch (e) {}
       if (p && p.pending > 0) {
         el.innerHTML = `<div class="text-xs text-gray-500 p-3">
-          Scan in progress - ${p.done}/${p.total} image(s) done.</div>`;
+          ${_facesH('scan_progress', { done: p.done, total: p.total })}</div>`;
         if (!_facePoll) _facePoll = setInterval(pollFaceProgress, 2000);
       } else if (p && p.faces > 0) {
         el.innerHTML = `<div class="text-xs text-gray-500 p-3">
-          ${p.faces} face(s) cached but no cluster formed yet. A cluster needs at
-          least 2 similar faces - hit <b>Recluster</b>, or loosen
-          <b>face_cluster_eps</b> in Settings.</div>`;
+          ${_facesT('no_cluster', { n: p.faces, recluster: '<b>' + _facesH('recluster') + '</b>', eps: '<b>face_cluster_eps</b>' })}</div>`;
       } else if (p && p.model_error) {
         // The whole library can scan "clean" with zero faces simply because the
         // detector never downloaded. That used to render as the cheerful
@@ -365,37 +461,44 @@ async function loadFaces() {
         // implied the user just hadn't started yet.
         el.innerHTML = `<div class="text-xs text-red-300 p-3 bg-red-950/40
             border border-red-800 rounded">
-          <b>Face detector unavailable.</b> No faces can be found until this is
-          fixed - a scan will "succeed" on every image and detect nothing.
+          <b>${_facesH('detector_down')}</b> ${_facesH('detector_down_detail')}
           <div class="text-red-400/80 mt-1 font-mono text-[10px]">
             ${p.model_error}</div>
-          <div class="text-gray-400 mt-1">Check the network allowlist, or drop a
-            <code>*-face.pt</code> into <code>./models</code> and pick it under
-            <b>Face model</b> in Settings.</div></div>`;
+          <div class="text-gray-400 mt-1">${_facesT('detector_fix', { file: '<code>*-face.pt</code>', dir: '<code>./models</code>', setting: '<b>' + _facesH('face_model') + '</b>' })}</div></div>`;
       } else if (p && p.done > 0 && p.pending === 0) {
         el.innerHTML = `<div class="text-xs text-gray-500 p-3">
-          Scanned ${p.done} image(s) and found no faces. If that's wrong, the
-          detector may be too small - try a larger <b>Face size</b> in Settings,
-          then <b>Rescan all</b>.</div>`;
+          ${_facesT('scanned_none', { n: p.done, size: '<b>' + _facesH('face_size') + '</b>', rescan: '<b>' + _facesH('rescan_all') + '</b>' })}</div>`;
       } else {
         el.innerHTML = `<div class="text-xs text-gray-500 p-3">
-          No faces yet. Hit <b>Rescan all</b> to scan the library.</div>`;
+          ${_facesT('no_faces', { rescan: '<b>' + _facesH('rescan_all') + '</b>' })}</div>`;
       }
       return;
     }
 
+    for (const cid of Object.keys(_faceExpanded))
+      if (!_faceClusters.some(c => c.id === +cid)) delete _faceExpanded[cid];
     el.innerHTML = _faceClusters.map(c => _renderFaceCluster(c)).join('');
     _observeLazyThumbs(el);
+    for (const cid of Object.keys(_faceExpanded)) expandPersonFaces(+cid);
   } catch (e) {
-    el.innerHTML = '<div class="text-xs text-red-400 p-2">Failed to load faces.</div>';
+    el.innerHTML = '<div class="text-xs text-red-400 p-2">' + _facesH('load_all_failed') + '</div>';
   }
+}
+
+/** @brief Accept the person pipeline's suggested name for a cluster. */
+function useNameHint(cid) {
+  const c = _faceClusters.find(x => x.id === cid);
+  const input = document.getElementById('fname_' + cid);
+  if (!c || !c.name_hint || !input) return;
+  input.value = c.name_hint;
+  return nameCluster(cid);
 }
 
 async function nameCluster(cid) {
   const input = document.getElementById('fname_' + cid);
   const name = (input?.value || '').trim();
   if (!name) return;
-  document.getElementById('faces_status').textContent = 'Writing names...';
+  document.getElementById('faces_status').textContent = _facesT('writing');
   const r = await fetch('/api/faces/name', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -403,7 +506,7 @@ async function nameCluster(cid) {
   });
   const d = await r.json();
   document.getElementById('faces_status').textContent =
-    d.success ? `Named ${d.named} image(s).` : (d.error || 'Failed.');
+    d.success ? _facesT('named', { n: d.named }) : (d.error || _t('errors.failed'));
   // Naming touches exactly one cluster: update it locally and repaint just that
   // card, so the list doesn't rebuild (and scroll back to the top) under you.
   const c = _faceClusters.find(x => x.id === cid);
@@ -413,15 +516,18 @@ async function nameCluster(cid) {
 
 async function denyFace(id) {
   // Kick one wrong face out of its cluster (back to unclustered).
-  document.getElementById('faces_status').textContent = 'Removing face...';
+  document.getElementById('faces_status').textContent = _facesT('removing');
+  let d = null;
   try {
-    await fetch('/api/faces/split', {
+    d = await (await fetch('/api/faces/split', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id })
-    });
-  } catch (e) {
-    document.getElementById('faces_status').textContent = 'Remove failed.';
+    })).json();
+  } catch (e) { d = null; }
+  // only take it off the screen when the server took it out of the person
+  if (!d || !d.success) {
+    document.getElementById('faces_status').textContent = (d && d.error) || _facesT('remove_failed');
     return;
   }
   _faceSel.delete(id);
@@ -432,12 +538,20 @@ async function denyFace(id) {
   if (c) {
     c.faces = c.faces.filter(f => f.id !== id);
     c.count = Math.max(0, (c.count || 1) - 1);
-    document.getElementById('faces_status').textContent = 'Face removed.';
+    _faceLeftPerson(cid);
+    document.getElementById('faces_status').textContent = _facesT('removed');
     if (c.faces.length) _repaintFaceCluster(cid);
     else keepScroll('faces_list', loadFaces);   // cluster is gone; full reload
   } else {
     keepScroll('faces_list', loadFaces);
   }
+}
+
+/** @brief A face left this person: the "n of total" of an expanded person counts down
+ *  too (it stayed at the starting total, so "show more" asked for faces past the end). */
+function _faceLeftPerson(cid) {
+  const exp = _faceExpanded[cid];
+  if (exp && exp.total) exp.total = Math.max(0, exp.total - 1);
 }
 
 function _dropFaceLocal(id, statusMsg) {
@@ -449,6 +563,7 @@ function _dropFaceLocal(id, statusMsg) {
   if (c) {
     c.faces = c.faces.filter(f => f.id !== id);
     c.count = Math.max(0, (c.count || 1) - 1);
+    _faceLeftPerson(cid);
     document.getElementById('faces_status').textContent = statusMsg;
     if (c.faces.length) _repaintFaceCluster(cid);
     else keepScroll('faces_list', loadFaces);
@@ -460,41 +575,40 @@ function _dropFaceLocal(id, statusMsg) {
 async function notAFace(id) {
   // Declare a detection to be not a face at all: drops it, tombstones it so a
   // rescan won't bring it back, and removes the box from the image metadata.
-  document.getElementById('faces_status').textContent = 'Dropping detection...';
+  document.getElementById('faces_status').textContent = _facesT('dropping');
   try {
     await fetch('/api/faces/not_face', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id })
     });
   } catch (e) {
-    document.getElementById('faces_status').textContent = 'Failed.'; return;
+    document.getElementById('faces_status').textContent = _t('errors.failed'); return;
   }
-  _dropFaceLocal(id, 'Marked as not a face.');
+  _dropFaceLocal(id, _facesT('marked_not_face'));
 }
 
 async function markUnknown(id) {
   // A real face, but a person you don't want to identify (photobomber). Kept as a
   // valid face, pulled out of clustering so it can't merge into a named person.
-  document.getElementById('faces_status').textContent = 'Marking unknown...';
+  document.getElementById('faces_status').textContent = _facesT('marking_unknown');
   try {
     await fetch('/api/faces/unknown', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id })
     });
   } catch (e) {
-    document.getElementById('faces_status').textContent = 'Failed.'; return;
+    document.getElementById('faces_status').textContent = _t('errors.failed'); return;
   }
-  _dropFaceLocal(id, 'Marked as unknown.');
+  _dropFaceLocal(id, _facesT('marked_unknown'));
 }
 
 async function markClusterUnknown(cid) {
   // Mark an entire person (cluster) as unknown in one shot - for the 30+ shots of
   // one stranger a convention dump leaves you with.
   const c = _faceClusters.find(x => x.id === cid);
-  const label = c && c.name ? `"${c.name}"` : `this person (${c ? c.count : '?'} photo(s))`;
-  if (!confirm(`Mark ${label} as unknown? Every face in this cluster becomes an ` +
-               `unknown stranger and leaves clustering.`)) return;
-  document.getElementById('faces_status').textContent = 'Marking person unknown...';
+  const label = c && c.name ? `"${c.name}"` : _facesT('this_person', { n: c ? c.count : '?' });
+  if (!confirm(_facesT('unknown_confirm', { label }))) return;
+  document.getElementById('faces_status').textContent = _facesT('marking_person_unknown');
   let d;
   try {
     d = await (await fetch('/api/faces/unknown_cluster', {
@@ -502,14 +616,14 @@ async function markClusterUnknown(cid) {
       body: JSON.stringify({ cluster_id: cid })
     })).json();
   } catch (e) {
-    document.getElementById('faces_status').textContent = 'Failed.'; return;
+    document.getElementById('faces_status').textContent = _t('errors.failed'); return;
   }
   if (!d || !d.success) {
     document.getElementById('faces_status').textContent =
-      'Failed: ' + ((d && d.error) || 'unknown error'); return;
+      _t('errors.failed_with', { error: (d && d.error) || _t('errors.unknown') }); return;
   }
   document.getElementById('faces_status').textContent =
-    `Marked ${d.marked} face(s) unknown.`;
+    _facesT('marked_n_unknown', { n: d.marked });
   keepScroll('faces_list', loadFaces);   // cluster is gone; full reload
 }
 
@@ -523,7 +637,7 @@ async function toggleClusterFav(cid) {
   const c = _faceClusters.find(x => x.id === cid);
   const on = !(c && c.favorite);
   const d = await CIMPeople.setFavorite({ cluster_id: cid }, on).catch(() => null);
-  if (!d || !d.success) { document.getElementById('faces_status').textContent = 'Failed.'; return; }
+  if (!d || !d.success) { document.getElementById('faces_status').textContent = _t('errors.failed'); return; }
   keepScroll('faces_list', loadFaces);
 }
 
@@ -531,32 +645,41 @@ async function toggleClusterFav(cid) {
 async function toggleClusterHidden(cid) {
   const c = _faceClusters.find(x => x.id === cid);
   const d = await CIMPeople.setHidden({ cluster_id: cid }, !(c && c.hidden)).catch(() => null);
-  if (!d || !d.success) { document.getElementById('faces_status').textContent = 'Failed.'; return; }
-  document.getElementById('faces_status').textContent = d.hidden ? 'Person hidden.' : 'Person shown.';
+  if (!d || !d.success) { document.getElementById('faces_status').textContent = _t('errors.failed'); return; }
+  document.getElementById('faces_status').textContent = _facesT(d.hidden ? 'person_hidden' : 'person_shown');
   keepScroll('faces_list', loadFaces);
 }
 
 /** @brief Move one face to another person (or take it off its person) via the picker. */
-async function changeFacePerson(id, rel) {
-  const res = await CIMPeople.changeFace({ filename: rel, face_id: id });
-  if (res && res.success) {
-    _faceSel.delete(id);
-    document.getElementById('faces_status').textContent =
-      res.name ? `Face moved to ${res.name}.` : 'Face removed from the person.';
-  }
-}
+let _faceChangingHere = false;   // a change made from this tab: updated in place, no reload
 
-function toggleDrawnClusters() {
-  _faceShowDrawn = !_faceShowDrawn;
-  keepScroll('faces_list', loadFaces);
+async function changeFacePerson(id, rel) {
+  const fromCid = _faceClusterOf(id);
+  const from = fromCid != null ? _faceClusters.find(x => x.id === fromCid) : null;
+  const face = from && from.faces.find(f => f.id === id);
+  _faceChangingHere = true;
+  let res;
+  try { res = await CIMPeople.changeFace({ filename: rel, face_id: id }); }
+  finally { _faceChangingHere = false; }
+  if (!res || !res.success) return;
+  _faceSel.delete(id);
+  const msg = res.name ? _facesT('moved_to', { name: res.name }) : _facesT('removed_from');
+  const to = res.cluster_id != null ? _faceClusters.find(x => x.id === res.cluster_id) : null;
+  if (to && face && to !== from) {
+    to.faces = [face].concat(to.faces || []);
+    to.count = (to.count || 0) + 1;
+    _repaintFaceCluster(to.id);
+  }
+  if (from && to !== from) _dropFaceLocal(id, msg);
+  else if (!to && !from) keepScroll('faces_list', loadFaces);
+  else document.getElementById('faces_status').textContent = msg;
 }
 
 async function markClusterNotReal(cid) {
   const c = _faceClusters.find(x => x.id === cid);
-  const label = c && c.name ? `"${c.name}"` : `this cluster (${c ? c.count : '?'} face(s))`;
-  if (!confirm(`Mark ${label} as not a real person? Every face is dropped and ` +
-               `future faces that look like it are rejected automatically.`)) return;
-  document.getElementById('faces_status').textContent = 'Marking not real...';
+  const label = c && c.name ? `"${c.name}"` : _facesT('this_cluster', { n: c ? c.count : '?' });
+  if (!confirm(_facesT('not_real_confirm', { label }))) return;
+  document.getElementById('faces_status').textContent = _facesT('marking_not_real');
   let d;
   try {
     d = await (await fetch('/api/faces/not_real_cluster', {
@@ -564,55 +687,273 @@ async function markClusterNotReal(cid) {
       body: JSON.stringify({ cluster_id: cid })
     })).json();
   } catch (e) {
-    document.getElementById('faces_status').textContent = 'Failed.'; return;
+    document.getElementById('faces_status').textContent = _t('errors.failed'); return;
   }
   if (!d || !d.success) {
     document.getElementById('faces_status').textContent =
-      'Failed: ' + ((d && d.error) || 'unknown error'); return;
+      _t('errors.failed_with', { error: (d && d.error) || _t('errors.unknown') }); return;
   }
   document.getElementById('faces_status').textContent =
-    `Dropped ${d.marked} face(s)${d.remembered ? '; look-alikes will be auto-rejected' : ''}.`;
+    _facesT(d.remembered ? 'dropped_remembered' : 'dropped', { n: d.marked });
   keepScroll('faces_list', loadFaces);
 }
 
+// -- merge picker ------------------------------------------------------------
+// Names decide nothing by themselves (three friends can share a first name), so
+// the picker only ranks: same / similar names first, then the clusters whose faces
+// look most alike, and the confirm step puts both people's faces side by side.
+
+/** @brief A name for comparing: lower case, no accents, single spaces. */
+function _mergeNorm(n) {
+  return String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function _editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** @brief How two names relate: 'same', 'first' (same first name only), 'similar'
+ *  (a typo, a nickname that starts the other, one name inside the other) or ''. */
+function _nameRelation(a, b) {
+  const x = _mergeNorm(a), y = _mergeNorm(b);
+  if (!x || !y) return '';
+  if (x === y) return 'same';
+  const xs = x.split(' '), ys = y.split(' ');
+  if (xs[0] === ys[0]) return xs.length > 1 && ys.length > 1 ? 'first' : 'similar';
+  if (Math.min(x.length, y.length) >= 4 && _editDistance(x, y) <= (Math.min(x.length, y.length) >= 8 ? 2 : 1))
+    return 'similar';
+  if (xs[0].length >= 3 && ys[0].length >= 3 && (xs[0].startsWith(ys[0]) || ys[0].startsWith(xs[0]))) return 'similar';
+  if (ys.every(t => xs.includes(t)) || xs.every(t => ys.includes(t))) return 'similar';
+  return '';
+}
+
+const _MERGE_REASON = { same: 'same_name', first: 'same_first', similar: 'similar_name' };
+
+/** @brief A plain face crop (no buttons) for the merge dialog. */
+function _mergeFace(f, size = 44) {
+  return `<span class="inline-block rounded bg-gray-700 shrink-0" style="width:${size}px;height:${size}px;` +
+    `${window.CIMPeople.cropCss(f.rel, f, 1.6, size)}"></span>`;
+}
+
+function _mergeFaces(c, n, size) {
+  return (c.faces || []).slice(0, n).map(f => _mergeFace(f, size)).join('');
+}
+
+function _mergeLabel(c) {
+  return c.name ? escapeHtml(c.name) : `<span class="text-gray-400">${_facesH('unnamed')}</span>`;
+}
+
+/** @brief The other clusters, ranked for merging into `dstC`, each with its reason. */
+function _mergeRanked(dstC, similar) {
+  const order = { same: 0, first: 1, similar: 2 };
+  return _faceClusters.filter(c => c.id !== dstC.id).map(c => {
+    const rel = dstC.name ? _nameRelation(dstC.name, c.name) : '';
+    const sim = similar[c.id];
+    return { c, rel, sim: typeof sim === 'number' ? sim : null };
+  }).sort((a, b) => {
+    const ra = a.rel ? order[a.rel] : 9, rb = b.rel ? order[b.rel] : 9;
+    if (ra !== rb) return ra - rb;
+    return (b.sim ?? -2) - (a.sim ?? -2) || b.c.count - a.c.count;
+  });
+}
+
+function _mergeRow(r) {
+  const sim = r.sim == null ? '' : `<span class="text-[10px] ${r.sim >= 0.5 ? 'text-green-400' : 'text-gray-500'}"
+      title="${_facesH('alike_title')}">${_facesH('alike', { pct: Math.round(Math.max(0, r.sim) * 100) })}</span>`;
+  const why = r.rel ? `<span class="text-[10px] px-1.5 py-0.5 rounded ${r.rel === 'same' ? 'bg-sky-800' : 'bg-gray-700'}">${_facesH(_MERGE_REASON[r.rel])}</span>` : '';
+  return `<button type="button" data-merge-src="${r.c.id}"
+      class="w-full flex items-center gap-2 p-1.5 rounded hover:bg-gray-700 text-left">
+      <span class="flex gap-1">${_mergeFaces(r.c, 4, 40)}</span>
+      <span class="flex-1 min-w-0"><span class="block truncate text-sm">${_mergeLabel(r.c)}</span>
+        <span class="text-[10px] text-gray-500">${_facesH('n_faces', { n: r.c.count })}</span></span>
+      <span class="flex flex-col items-end gap-1">${why}${sim}</span></button>`;
+}
+
+function _mergeDialog() {
+  let ov = document.getElementById('merge_dialog');
+  if (ov) ov.remove();
+  ov = document.createElement('div');
+  ov.id = 'merge_dialog';
+  ov.className = 'fixed inset-0 z-[200] bg-black/60 flex items-center justify-center p-4';
+  ov.innerHTML = `<div class="bg-gray-800 border border-gray-600 rounded-lg shadow-xl w-full max-w-xl max-h-[85vh] flex flex-col text-gray-100"></div>`;
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+  document.addEventListener('keydown', function esc(e) {
+    if (e.key === 'Escape') { ov.remove(); document.removeEventListener('keydown', esc); }
+  });
+  document.body.appendChild(ov);
+  return ov;
+}
+
+// -- split a person (undo a wrong merge) ---------------------------------------
+// The server groups the person's faces by look (/api/faces/regroup); the dialog shows a
+// sample of each group, which one keeps the person's name, and a name for the others.
+async function regroupPerson(cid) {
+  const c = _faceClusters.find(x => x.id === cid);
+  if (!c) return;
+  const ov = _mergeDialog();
+  const box = ov.firstElementChild;
+  let groups = [];
+  const load = async (k) => {
+    box.innerHTML = `<div class="p-4 text-sm text-gray-400">${_facesH('regroup_working')}</div>`;
+    let d;
+    try {
+      d = await (await fetch('/api/faces/regroup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cluster_id: cid, k })
+      })).json();
+    } catch (e) { d = null; }
+    if (!d || !d.success) {
+      box.innerHTML = `<div class="p-4 text-sm text-red-400">${escapeHtml((d && d.error) || _t('errors.failed'))}</div>`;
+      return;
+    }
+    groups = d.groups || [];
+    render(k);
+  };
+  const render = (k) => {
+    const opts = [0, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === k ? 'selected' : ''}>${
+      n ? _facesH('regroup_n', { n }) : _facesH('regroup_auto')}</option>`).join('');
+    const one = groups.length < 2;
+    box.innerHTML = `
+      <div class="p-3 border-b border-gray-700 flex items-center gap-2">
+        <span class="text-sm flex-1">${_facesT('regroup_head', { name: '<b>' + _mergeLabel(c) + '</b>', n: c.count })}</span>
+        <select id="regroup_k" class="bg-gray-700 rounded px-1 py-1 text-xs">${opts}</select></div>
+      <div class="flex-1 overflow-y-auto p-3 space-y-3">${one
+        ? `<div class="text-sm text-gray-400">${_facesH('regroup_one')}</div>`
+        : groups.map((g, i) => `<div class="border border-gray-700 rounded p-2" data-group="${i}">
+          <div class="flex items-center gap-2 mb-1 text-xs">
+            <label class="flex items-center gap-1"><input type="radio" name="regroup_keep" value="${i}" ${i === 0 ? 'checked' : ''}>
+              ${_facesH('regroup_keep', { name: c.name || _facesT('unnamed') })}</label>
+            <span class="text-gray-500">${_facesH('n_faces', { n: g.count })}</span>
+            ${Object.keys(g.names || {}).length ? `<span class="text-gray-500 truncate">${escapeHtml(
+              Object.entries(g.names).map(([n, x]) => `${n} (${x})`).join(', '))}</span>` : ''}</div>
+          <div class="flex flex-wrap gap-1 mb-1">${(g.faces || []).map(f => _mergeFace(f, 48)).join('')}</div>
+          <input data-group-name="${i}" placeholder="${_facesH('regroup_name_ph')}"
+            class="w-full p-1 bg-gray-700 rounded border border-gray-600 text-xs"></div>`).join('')}</div>
+      <div class="p-2 border-t border-gray-700 flex justify-end gap-2">
+        <button type="button" data-rg-close class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded">${escapeHtml(_t('common.cancel'))}</button>
+        ${one ? '' : `<button type="button" data-rg-go class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">${_facesH('regroup_go', { n: groups.length })}</button>`}</div>`;
+    box.querySelector('#regroup_k').onchange = e => load(+e.target.value);
+    box.querySelector('[data-rg-close]').onclick = () => ov.remove();
+    const keepSel = () => +(box.querySelector('input[name=regroup_keep]:checked') || { value: 0 }).value;
+    const syncNames = () => box.querySelectorAll('[data-group-name]').forEach(inp => {
+      // the group that stays keeps the person's name unless one is typed
+      inp.placeholder = +inp.dataset.groupName === keepSel() ? (c.name || _facesT('regroup_name_ph')) : _facesT('regroup_name_ph');
+    });
+    box.querySelectorAll('input[name=regroup_keep]').forEach(r => r.onchange = syncNames);
+    syncNames();
+    const go = box.querySelector('[data-rg-go]');
+    if (go) go.onclick = async () => {
+      const names = {};
+      box.querySelectorAll('[data-group-name]').forEach(inp => { if (inp.value.trim()) names[inp.dataset.groupName] = inp.value.trim(); });
+      ov.remove();
+      document.getElementById('faces_status').textContent = _facesT('regroup_working');
+      let d;
+      try {
+        d = await (await fetch('/api/faces/regroup', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cluster_id: cid, groups: groups.map(g => g.ids), keep: keepSel(), names })
+        })).json();
+      } catch (e) { d = null; }
+      document.getElementById('faces_status').textContent = d && d.success
+        ? _facesT('regroup_done', { n: (d.made || []).length }) : ((d && d.error) || _t('errors.failed'));
+      keepScroll('faces_list', loadFaces);
+    };
+  };
+  load(0);
+}
+
 async function mergeInto(dst) {
-  // Merge another cluster into `dst`. Two-step confirmation: pick the source, then
-  // an explicit confirm - merging two ids (especially two NAMED people) is exactly
-  // the mistake that fuses distinct people, so it should never happen on one click.
   const dstC = _faceClusters.find(c => c.id === dst);
-  const others = _faceClusters.filter(c => c.id !== dst);
-  if (!others.length) { alert('No other clusters to merge.'); return; }
-  const lines = others.map(c =>
-    `  ${c.id}: ${c.name || '(unnamed)'} - ${c.count} face(s)`).join('\n');
-  const raw = prompt(
-    `Merge which cluster INTO "${dstC?.name || dst}" (id ${dst})?\n` +
-    `Enter the id of the person to merge in:\n\n${lines}`);
-  if (raw == null) return;
-  const src = parseInt(raw.trim(), 10);
-  const srcC = _faceClusters.find(c => c.id === src);
-  if (!srcC || src === dst) { alert('Not a valid source cluster.'); return; }
-
-  let warn = `Merge "${srcC.name || '(unnamed)'}" (id ${src}, ${srcC.count} face(s))\n` +
-             `into "${dstC?.name || '(unnamed)'}" (id ${dst})?`;
-  if (srcC.name && dstC?.name && srcC.name !== dstC.name) {
-    warn += `\n\n⚠ These have DIFFERENT names ("${srcC.name}" vs "${dstC.name}").` +
-            `\nMerging says they are the SAME person. Are you sure?`;
-  }
-  if (!confirm(warn)) return;
-
-  document.getElementById('faces_status').textContent = 'Merging...';
-  let d;
+  if (!dstC) return;
+  if (_faceClusters.length < 2) { alert(_facesT('merge_none')); return; }
+  let similar = {};
   try {
-    d = await (await fetch('/api/faces/merge', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ src, dst, confirm: true })
-    })).json();
-  } catch (e) {
-    document.getElementById('faces_status').textContent = 'Merge failed.'; return;
-  }
-  document.getElementById('faces_status').textContent =
-    d.success ? `Merged ${d.moved} face(s).` : (d.error || 'Failed.');
-  keepScroll('faces_list', loadFaces);
+    const d = await (await fetch('/api/faces/merge_candidates?cluster_id=' + dst)).json();
+    if (d && d.success) similar = d.similar || {};
+  } catch (e) { /* names still rank */ }
+  const ranked = _mergeRanked(dstC, similar);
+  const ov = _mergeDialog();
+  const box = ov.firstElementChild;
+
+  const pick = () => {
+    box.innerHTML = `
+      <div class="p-3 border-b border-gray-700">
+        <div class="flex items-center gap-2 mb-2"><span class="flex gap-1">${_mergeFaces(dstC, 3, 36)}</span>
+          <span class="text-sm">${_facesT('merge_into', { name: '<b>' + _mergeLabel(dstC) + '</b>' })}</span></div>
+        <input id="merge_filter" placeholder="${_facesH('search_name')}" autocomplete="off"
+          class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm">
+      </div>
+      <div id="merge_list" class="flex-1 overflow-y-auto p-2"></div>
+      <div class="p-2 border-t border-gray-700 text-right">
+        <button type="button" data-merge-close class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded">${escapeHtml(_t('common.cancel'))}</button></div>`;
+    const list = box.querySelector('#merge_list');
+    const render = q => {
+      const nq = _mergeNorm(q);
+      const rows = nq ? ranked.filter(r => _mergeNorm(r.c.name).includes(nq) || String(r.c.id) === nq) : ranked;
+      const named = rows.filter(r => r.rel), rest = rows.filter(r => !r.rel);
+      const head = t => `<div class="text-[11px] uppercase tracking-wide text-gray-500 px-1.5 pt-2 pb-1">${_facesH(t)}</div>`;
+      list.innerHTML = (named.length ? head('same_or_similar') + named.map(_mergeRow).join('') : '') +
+        (rest.length ? head(similar && Object.keys(similar).length ? 'most_alike' : 'everyone_else') +
+                       rest.slice(0, nq ? 200 : 60).map(_mergeRow).join('') : '') ||
+        `<div class="p-3 text-sm text-gray-400">${_facesH('nobody_matches')}</div>`;
+    };
+    render('');
+    const f = box.querySelector('#merge_filter');
+    f.addEventListener('input', () => render(f.value));
+    f.focus();
+    box.querySelector('[data-merge-close]').onclick = () => ov.remove();
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-merge-src]');
+      if (b) confirmStep(ranked.find(r => r.c.id === +b.dataset.mergeSrc));
+    });
+  };
+
+  const confirmStep = r => {
+    const srcC = r.c;
+    let warn = '';
+    if (srcC.name && dstC.name && r.rel !== 'same')
+      warn = r.rel === 'first'
+        ? _facesH('warn_first', { a: srcC.name, b: dstC.name })
+        : _facesH('warn_names', { a: srcC.name, b: dstC.name });
+    else if (r.sim != null && r.sim < 0.3)
+      warn = _facesH('warn_faces');
+    const side = (c, label) => `<div class="flex-1 min-w-0"><div class="text-xs text-gray-400 mb-1">${_facesH(label)}</div>
+        <div class="text-sm mb-1 truncate">${_mergeLabel(c)} <span class="text-[10px] text-gray-500">${_facesH('n_faces', { n: c.count })}</span></div>
+        <div class="flex flex-wrap gap-1">${_mergeFaces(c, 8, 56)}</div></div>`;
+    box.innerHTML = `
+      <div class="p-3 flex gap-4 overflow-y-auto">${side(srcC, 'side_merge')}${side(dstC, 'side_into')}</div>
+      ${warn ? `<div class="mx-3 mb-2 p-2 rounded bg-amber-900/50 border border-amber-700 text-xs">${warn}</div>` : ''}
+      <div class="p-2 border-t border-gray-700 flex justify-end gap-2">
+        <button type="button" data-merge-back class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded">${escapeHtml(_t('common.back'))}</button>
+        <button type="button" data-merge-go class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">${_facesH('merge_go')}</button></div>`;
+    box.querySelector('[data-merge-back]').onclick = pick;
+    box.querySelector('[data-merge-go]').onclick = async () => {
+      ov.remove();
+      document.getElementById('faces_status').textContent = _facesT('merging');
+      let d;
+      try {
+        d = await (await fetch('/api/faces/merge', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ src: srcC.id, dst, confirm: true })
+        })).json();
+      } catch (e) {
+        document.getElementById('faces_status').textContent = _facesT('merge_failed'); return;
+      }
+      document.getElementById('faces_status').textContent =
+        d.success ? _facesT('merged', { n: d.moved }) : (d.error || _t('errors.failed'));
+      keepScroll('faces_list', loadFaces);
+    };
+  };
+  pick();
 }
 
 function clearFaceSel() {
@@ -630,7 +971,7 @@ async function splitSelected(cid) {
   const ids = (cluster ? cluster.faces : [])
     .map(f => f.id).filter(id => _faceSel.has(id));
   if (!ids.length) return;
-  document.getElementById('faces_status').textContent = 'Splitting...';
+  document.getElementById('faces_status').textContent = _facesT('splitting');
   let d;
   try {
     d = await (await fetch('/api/faces/split', {
@@ -639,12 +980,12 @@ async function splitSelected(cid) {
       body: JSON.stringify({ ids, mode: 'new' })
     })).json();
   } catch (e) {
-    document.getElementById('faces_status').textContent = 'Split failed.';
+    document.getElementById('faces_status').textContent = _facesT('split_failed');
     return;
   }
   ids.forEach(id => _faceSel.delete(id));
   document.getElementById('faces_status').textContent =
-    d.success ? `Split ${d.moved} face(s) into a new person.` : (d.error || 'Failed.');
+    d.success ? _facesT('split_done', { n: d.moved }) : (d.error || _t('errors.failed'));
   keepScroll('faces_list', loadFaces);
 }
 
@@ -671,7 +1012,7 @@ function viewFaceImage(rel, cx, cy, w, h) {
 }
 
 async function reclusterFaces() {
-  document.getElementById('faces_status').textContent = 'Reclustering...';
+  document.getElementById('faces_status').textContent = _facesT('reclustering');
   await fetch('/api/faces/scan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -681,11 +1022,11 @@ async function reclusterFaces() {
 }
 
 async function recoverFaces() {
-  document.getElementById('faces_status').textContent = 'Recovering names from metadata...';
+  document.getElementById('faces_status').textContent = _facesT('recovering');
   const r = await (await fetch('/api/faces/recover', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
   document.getElementById('faces_status').textContent =
-    `Recovered: ${r.named} named faces, ${r.clusters} clusters, ${r.persons_relinked} people re-linked`;
+    _facesT('recovered', { named: r.named, clusters: r.clusters, people: r.persons_relinked });
   loadFaces();
 }
 
@@ -708,15 +1049,15 @@ async function pollFaceProgress() {
   if (!st) { stopFacePoll(); return; }
 
   if (d.pending > 0) {
-    let msg = `Scanning ${d.done}/${d.total} | ${d.faces} face(s) cached`;
+    let msg = _facesT('scanning', { done: d.done, total: d.total, faces: d.faces });
     // Only the opportunistic scanner waits for idle. A forced run (Rescan all)
     // never does, so never tell the user we're waiting when we aren't.
-    if (!d.forced && d.idle_wait > 0) msg += ` | waiting ${d.idle_wait}s for idle`;
+    if (!d.forced && d.idle_wait > 0) msg += _facesT('idle_wait', { s: d.idle_wait });
     st.textContent = msg;
     if (app) app.textContent = d.status || msg;
   } else {
     stopFacePoll();
-    st.textContent = 'Scan complete.';
+    st.textContent = _facesT('scan_complete');
     loadFaces();
   }
 }
@@ -724,11 +1065,11 @@ async function pollFaceProgress() {
 async function rescanFaces() {
   const reset = !!(document.getElementById('faces_reset') || {}).checked;
   const msg = reset
-    ? 'Reset and re-detect faces across the whole library? Clears cached results and runs at live priority.'
-    : 'Run the face scan now as the current task (no reset)?';
+    ? _facesT('rescan_reset_confirm')
+    : _facesT('rescan_confirm');
   if (!confirm(msg)) return;
   const st = document.getElementById('faces_status');
-  st.textContent = 'Queueing scan...';
+  st.textContent = _facesT('queueing');
   let d;
   try {
     d = await (await fetch('/api/faces/scan', {
@@ -739,10 +1080,10 @@ async function rescanFaces() {
       body: JSON.stringify({ reset: reset })
     })).json();
   } catch (e) {
-    st.textContent = 'Scan failed to start.';
+    st.textContent = _facesT('scan_start_failed');
     return;
   }
-  st.textContent = `Scanning ${d.pending || 0} image(s)...`;
+  st.textContent = _facesT('scanning_n', { n: d.pending || 0 });
   stopFacePoll();
   _facePoll = setInterval(pollFaceProgress, 2000);
   pollFaceProgress();
@@ -768,6 +1109,7 @@ async function rescanFaces() {
   else init();
   // a face moved anywhere (viewer, this tab): refresh the list if it is showing
   window.addEventListener("cim:people-changed", () => {
+    if (_faceChangingHere) return;
     const l = document.getElementById("faces_list");
     if (l && l.children.length) keepScroll("faces_list", loadFaces);
   });

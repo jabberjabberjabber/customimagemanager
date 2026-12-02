@@ -1,37 +1,22 @@
-<!-- Book-mode controls pane.
+<!-- Book-mode controls pane: bibliographic metadata, reading progress, tags,
+     description, bookmarks and the comic tools for paged books. The image tabs
+     (EXIF / IPTC / XMP, regions, faces) are hidden in book mode.
 
-     This is the "hide the impossible sections" half of the request. Rather than
-     litter the image editor with conditionals, book mode swaps in its OWN pane
-     body and setMediaMode() hides the tabs that can't apply.
+     Other modules add tools: the book_tools ext area beside the title (metasrc:
+     Lookup) and the registerBookTool() slots (data-book-tools="tags" /
+     "description"; vlm: AI tags and blurb).
 
-     What's gone, and why:
-       EXIF / IPTC / XMP tabs  - those are image container formats. An epub has
-                                 no EXIF. (An OPF has metadata, which is what
-                                 the Book tab below is.)
-       Regions / boxes / pose  - nothing to draw a bounding box on in a text
-                                 flow. Comics DO get panel boxes eventually, but
-                                 that belongs to the image pipeline on extracted
-                                 pages, not here.
-       YOLO / auto-tag / OCR   - same reason. OCR is offered for scanned PDFs
-                                 and comics only (see the Comic block).
-       Faces, quality stars    - no faces in a text file; IQA is a pixel metric.
-       Albums                  - books use Series + Shelves instead.
-
-     What replaces them: bibliographic metadata, reading state, and text tools.
-
-     Body only: the core wraps this in #controls_pane_book (register_controls_pane).
-     The file's own embedded metadata is listed read-only in the format tab
-     (book_format.html); this tab is the editable DB copy, which is all a plain
-     text book has. -->
+     Body only: the core wraps this in #controls_pane_book. The file's own
+     embedded metadata is shown read-only in the format tab (book_format.html). -->
   <div id="book_panel" class="flex flex-col gap-3">
 
     <div class="flex justify-between items-center gap-2">
-      <span class="text-sm font-bold text-gray-300">Book</span>
+      <span class="text-sm font-bold text-gray-300">{{ t('books.ui.ed.book') }}</span>
       <div class="flex items-center gap-1">
-        <button onclick="booksFindSimilar()" title="Find books that read like this one"
-          class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">Similar</button>
+        <button onclick="booksFindSimilar()" title="{{ t('books.ui.ed.similar_tip') }}"
+          class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">{{ t('books.ui.ed.similar') }}</button>
         <a id="book_download" href="#" download
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">Download</a>
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">{{ t('books.ui.ed.download') }}</a>
       </div>
     </div>
 
@@ -46,16 +31,16 @@
     <!-- a text-extraction failure is actionable, so say what to do about it -->
     <div id="book_text_warn"
       class="hidden text-xs bg-amber-900/50 border border-amber-700 rounded p-2 text-amber-200">
-      <div class="font-bold mb-1">Text unavailable</div>
+      <div class="font-bold mb-1">{{ t('books.ui.text_unavailable') }}</div>
       <div id="book_text_warn_msg" class="mb-2 text-amber-300"></div>
       <button onclick="booksExtractCurrent()"
-        class="bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold text-white">Retry extraction</button>
+        class="bg-amber-700 hover:bg-amber-600 px-2 py-1 rounded font-bold text-white">{{ t('books.ui.ed.retry_extract') }}</button>
     </div>
 
     <!-- reading progress -->
     <div class="border-t border-gray-800 pt-2">
       <div class="flex justify-between items-center mb-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Progress</label>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.progress') }}</label>
         <span id="book_progress_label" class="text-[10px] text-gray-500">-</span>
       </div>
       <div class="h-1.5 bg-gray-900 rounded overflow-hidden border border-gray-700">
@@ -63,29 +48,29 @@
       </div>
       <div class="flex gap-1 mt-1">
         <button onclick="booksMarkUnread()"
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">Mark unread</button>
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('books.ui.ed.mark_unread') }}</button>
         <button onclick="booksMarkRead()"
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">Mark finished</button>
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('books.ui.ed.mark_finished') }}</button>
       </div>
     </div>
 
     <!-- bibliographic metadata -->
     <div class="border-t border-gray-800 pt-2 flex flex-col gap-2">
       <div class="flex items-center gap-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Title</label>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.title') }}</label>
         <span data-ext-area="book_tools" class="ml-auto flex items-center gap-1"></span>
       </div>
       <input id="book_title" type="text" oninput="booksAutosave()"
         class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white focus:border-blue-500">
 
-      <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Authors
-        <span class="text-gray-600 normal-case">(one per line)</span></label>
+      <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.authors') }}
+        <span class="text-gray-600 normal-case">{{ t('books.ui.ed.one_per_line') }}</span></label>
       <textarea id="book_authors" rows="2" oninput="booksAutosave()"
         class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white resize-y"></textarea>
 
       <div class="flex gap-2">
         <div class="flex-1">
-          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Series</label>
+          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.series') }}</label>
           <input id="book_series" type="text" list="book_series_options" oninput="booksAutosave()"
             class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
           <datalist id="book_series_options"></datalist>
@@ -99,12 +84,12 @@
 
       <div class="flex gap-2">
         <div class="flex-1">
-          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Published</label>
-          <input id="book_published" type="text" placeholder="YYYY-MM-DD" oninput="booksAutosave()"
+          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.published') }}</label>
+          <input id="book_published" type="text" placeholder="{{ t('books.ui.ed.date_ph') }}" oninput="booksAutosave()"
             class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
         </div>
         <div class="flex-1">
-          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Language</label>
+          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.language') }}</label>
           <input id="book_language" type="text" oninput="booksAutosave()"
             class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
         </div>
@@ -112,12 +97,12 @@
 
       <div class="flex gap-2">
         <div class="flex-1">
-          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Publisher</label>
+          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.publisher') }}</label>
           <input id="book_publisher" type="text" oninput="booksAutosave()"
             class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
         </div>
         <div class="flex-1">
-          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">ISBN</label>
+          <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.isbn') }}</label>
           <input id="book_isbn" type="text" oninput="booksAutosave()"
             class="w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white">
         </div>
@@ -126,28 +111,32 @@
 
     <!-- rating -->
     <div>
-      <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Rating</label>
+      <label class="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{{ t('books.ui.ed.rating') }}</label>
       <div class="flex items-center gap-2">
         <div id="book_stars" class="flex items-center gap-0.5 text-xl leading-none select-none"></div>
         <button onclick="booksClearRating()"
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">Clear</button>
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded text-gray-300">{{ t('books.ui.ed.clear') }}</button>
       </div>
     </div>
 
     <!-- tags: same interaction as the image editor, different store -->
     <div>
       <div class="flex justify-between items-center mb-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Tags</label>
-        <span id="book_tag_count" class="text-[10px] text-gray-500"></span>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.tags') }}</label>
+        <div class="flex items-center gap-1">
+          <span id="book_tag_count" class="text-[10px] text-gray-500"></span>
+          <!-- tag tools from other modules (AI tags: vlm) -->
+          <span data-book-tools="tags" class="flex items-center gap-1"></span>
+        </div>
       </div>
       <div id="book_tag_list"
         class="max-h-40 overflow-y-auto bg-gray-900 border border-gray-600 rounded p-1 flex flex-col gap-0.5"></div>
       <div class="flex gap-1 mt-1">
-        <input id="book_tag_input" type="text" placeholder="Add tag(s), comma-separated, then Enter"
+        <input id="book_tag_input" type="text" placeholder="{{ t('books.ui.ed.tag_ph') }}"
           class="flex-1 p-1.5 bg-gray-700 rounded border border-gray-600 text-xs text-white focus:border-blue-500"
           onkeydown="if(event.key==='Enter'){event.preventDefault();booksAddTags();}">
         <button onclick="booksAddTags()"
-          class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">Add</button>
+          class="text-xs bg-blue-600 hover:bg-blue-500 px-3 rounded font-bold">{{ t('common.add') }}</button>
       </div>
       <div id="book_subjects" class="mt-1 flex flex-wrap gap-1"></div>
     </div>
@@ -155,10 +144,9 @@
     <!-- description / blurb -->
     <div>
       <div class="flex justify-between items-center mb-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Description</label>
-        <button onclick="booksSummarize()" id="btn_book_summarize"
-          title="Summarise this book with the configured LLM"
-          class="text-xs bg-amber-600 hover:bg-amber-500 px-2 py-0.5 rounded font-bold">AI</button>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.description') }}</label>
+        <!-- description tools from other modules (AI blurb: vlm) -->
+        <span data-book-tools="description" class="flex items-center gap-1"></span>
       </div>
       <textarea id="book_description" rows="5" oninput="booksAutosave()"
         class="w-full p-2 bg-gray-700 rounded border border-gray-600 text-sm text-white resize-y"></textarea>
@@ -167,9 +155,9 @@
     <!-- bookmarks & notes -->
     <div class="border-t border-gray-800 pt-2">
       <div class="flex justify-between items-center mb-1">
-        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Bookmarks</label>
+        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('books.ui.ed.bookmarks') }}</label>
         <button onclick="addBookmark()"
-          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">+ Add</button>
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">+ {{ t('common.add') }}</button>
       </div>
       <div id="book_bookmarks" class="flex flex-col gap-0.5 max-h-40 overflow-y-auto"></div>
     </div>
@@ -179,59 +167,51 @@
          them, so detection order is what makes the transcript readable rather
          than one undifferentiated block of text per page. -->
     <div id="book_comic_tools" class="hidden border-t border-gray-700 pt-2 flex flex-col gap-2">
-      <h3 class="font-bold text-indigo-400 text-sm">Comic tools</h3>
-      <p class="text-[10px] text-gray-500">
-        Pages are images, so the image pipeline can run over them. Results are
-        stored per page against the book, not against loose files.
-      </p>
+      <h3 class="font-bold text-indigo-400 text-sm">{{ t('books.ui.ed.comic_tools') }}</h3>
 
       <div id="comic_summary" class="text-[10px] text-gray-400 leading-relaxed"></div>
 
       <div class="flex flex-col gap-1 text-[10px] text-gray-400">
-        <label class="flex items-center gap-1.5 cursor-pointer" title="Manga and
-          other right-to-left comics: reverses panel order within each row.">
+        <label class="flex items-center gap-1.5 cursor-pointer" title="{{ t('books.ui.ed.rtl_tip') }}">
           <input type="checkbox" id="comic_rtl" class="accent-indigo-500">
-          Right-to-left (manga)
+          {{ t('books.ui.ed.rtl') }}
         </label>
-        <label class="flex items-center gap-1.5 cursor-pointer" title="Crops and
-          upscales each panel before reading it. Several times slower, but comic
-          lettering is small and full-page OCR often misses it.">
+        <label class="flex items-center gap-1.5 cursor-pointer" title="{{ t('books.ui.ed.per_panel_tip') }}">
           <input type="checkbox" id="comic_per_panel" class="accent-indigo-500">
-          OCR per panel (slower, more accurate)
+          {{ t('books.ui.ed.per_panel') }}
         </label>
-        <label class="flex items-center gap-1.5 cursor-pointer" title="Redo pages
-          that already have results instead of skipping them.">
+        <label class="flex items-center gap-1.5 cursor-pointer" title="{{ t('books.ui.ed.force_tip') }}">
           <input type="checkbox" id="comic_force" class="accent-indigo-500">
-          Redo pages already done
+          {{ t('books.ui.ed.force') }}
         </label>
       </div>
 
       <button id="btn_comic_both" onclick="booksComicBoth()"
         class="w-full bg-indigo-700 hover:bg-indigo-600 py-1.5 rounded font-bold text-sm">
-        ▦Detect panels + OCR</button>
+        ▦{{ t('books.ui.ed.both') }}</button>
       <div class="flex gap-1">
         <button id="btn_comic_panels" onclick="booksComicPanels()"
           class="flex-1 bg-sky-600 hover:bg-sky-500 py-1.5 rounded font-bold text-xs">
-          ▦ Panels only</button>
+          ▦ {{ t('books.ui.ed.panels_only') }}</button>
         <button id="btn_comic_ocr" onclick="booksComicOCR()"
           class="flex-1 bg-sky-700 hover:bg-sky-600 py-1.5 rounded font-bold text-xs">
-          OCR only</button>
+          {{ t('books.ui.ed.ocr_only') }}</button>
       </div>
 
       <button id="comic_cancel" onclick="booksComicCancel()"
         class="hidden w-full bg-red-800 hover:bg-red-700 py-1 rounded text-xs">
-        ✕ Cancel run</button>
+        ✕ {{ t('books.ui.ed.cancel_run') }}</button>
       <button id="comic_transcript_btn" onclick="booksComicTranscript()"
         class="hidden w-full bg-gray-700 hover:bg-gray-600 py-1 rounded text-xs">
-        📄 View transcript</button>
+        📄 {{ t('books.ui.ed.view_transcript') }}</button>
 
       <label class="flex items-center gap-1.5 text-[10px] text-gray-400 cursor-pointer">
         <input type="checkbox" id="comic_show_panels" onchange="togglePanelOverlay()"
           class="accent-sky-500">
-        Show panel overlay in reader
+        {{ t('books.ui.ed.show_overlay') }}
       </label>
-      <p id="comic_status" class="text-[10px] text-amber-400">Ready.</p>
+      <p id="comic_status" class="text-[10px] text-amber-400">{{ t('books.ui.comic.ready') }}</p>
     </div>
 
-    <p class="text-xs text-gray-400">Status: <span id="book_status_text" class="text-amber-400">Ready.</span></p>
+    <p class="text-xs text-gray-400">{{ t('books.ui.ed.status') }} <span id="book_status_text" class="text-amber-400">{{ t('books.ui.comic.ready') }}</span></p>
   </div>

@@ -17,6 +17,11 @@ throttled to `throttle_mbps`. gc_orphans() removes objects nothing points at.
 
 import os, json, time, uuid, shutil, threading, logging
 
+try:
+    import media_types as mt          # what kind each unindexed file is
+except Exception:
+    mt = None
+
 log = logging.getLogger("tiering")
 if not log.handlers:
     log.setLevel(logging.INFO)
@@ -111,6 +116,7 @@ def save_cfg(cfg):
     """! @brief Validate and save the tier config (legacy file only when no host store is wired)."""
     clean = _sanitize_cfg(cfg)
     _state["cfg"] = clean
+    _status_cache["at"] = 0.0
     storer = _state.get("store_cfg")
     if storer:
         storer(clean)
@@ -135,8 +141,20 @@ def current_tier_of(abs_path, cfg):
             return i
     return None
 
+def _shared(obj, but=None):
+    """! @brief Other library links (from the last scan) that still point at `obj`."""
+    media_dir = _state.get("media_dir") or ""
+    out = []
+    for rel in (_state.get("links") or {}).get(obj, []):
+        p = os.path.join(media_dir, rel)
+        if p != but and os.path.islink(p) and os.path.realpath(p) == obj:
+            out.append(rel)
+    return out
+
 def safe_remove(path):
-    """! @brief os.remove that also deletes the tier object a symlink points at."""
+    """! @brief os.remove that also deletes the tier object a symlink points at - unless
+    another library link (a copy made with the symlink kept) still uses it; gc_orphans
+    removes such an object once nothing points at it."""
     if os.path.islink(path):
         target = os.path.realpath(path)
         try:
@@ -145,18 +163,70 @@ def safe_remove(path):
             cfg = _state["cfg"] or load_cfg()
             for root in _tier_roots(cfg):
                 if target.startswith(_object_root(root) + os.sep):
-                    try: os.remove(target)
-                    except FileNotFoundError: pass
+                    if not _shared(target, but=os.path.abspath(path)):
+                        try: os.remove(target)
+                        except FileNotFoundError: pass
                     break
         return
     os.remove(path)
 
-def _collect_files(db, media_dir, cfg):
-    """! @brief One record per indexed media file: size, bitrate, quality."""
+_SKIP_DIRS = {OBJECT_DIR, "runs"}  # plus dot dirs and media/branding, as the indexer
+_FRESH_SEC = 600  # an unindexed file this new may still be being written
+
+
+def _unindexed_files(media_dir, cfg, known):
+    """! @brief Library files on disk with no `files` row: music, books, comics, PDFs,
+    .opf / .cue / covers and anything not indexed yet. Sidecars (.xmp), app data and
+    files written in the last _FRESH_SEC are left where they are.
+    @return [(rel, kind)]."""
+    kind_of = mt.kind if mt is not None else (lambda p: "image")
+    tier_roots = {os.path.abspath(_object_root(t["path"])) for t in cfg["tiers"]}
+    now = time.time()
     out = []
-    rows = db.execute(
+    for dirpath, dirs, names in os.walk(media_dir):
+        if os.path.abspath(dirpath) in tier_roots:
+            dirs[:] = []
+            continue
+        at_root = os.path.abspath(dirpath) == os.path.abspath(media_dir)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _SKIP_DIRS
+                   and not (at_root and d == "branding")]
+        reldir = os.path.relpath(dirpath, media_dir).replace(os.sep, "/")
+        for n in names:
+            low = n.lower()
+            if (n.startswith(".") or low.endswith((".xmp", ".part", ".tmp"))
+                    or ".tierswap-" in n):
+                continue
+            rel = n if reldir == "." else reldir + "/" + n
+            if rel in known or _media_part(rel) != "library":
+                continue
+            p = os.path.join(dirpath, n)
+            try:
+                if os.path.islink(p):
+                    if not os.path.exists(p):
+                        continue
+                elif not os.path.isfile(p) or now - os.stat(p).st_mtime < _FRESH_SEC:
+                    continue
+            except OSError:
+                continue
+            try:
+                k = kind_of(n)
+            except Exception:
+                k = "image"
+            out.append((rel, k))
+    return out
+
+
+def _collect_files(db, media_dir, cfg):
+    """! @brief One record per library file (every kind: images, video, music, books,
+    comics, and files on disk the index has no row for): size, bitrate, quality."""
+    out = []
+    rows = [dict(r) for r in db.execute(
         "SELECT rel_path, media_kind, duration, iqa_score, width, height FROM files"
-    ).fetchall()
+    ).fetchall()]
+    known = {r["rel_path"] for r in rows}
+    rows += [{"rel_path": rel, "media_kind": k, "duration": None, "iqa_score": None,
+              "width": None, "height": None, "unindexed": True}
+             for rel, k in _unindexed_files(media_dir, cfg, known)]
     for r in rows:
         rel = r["rel_path"]
         ap  = os.path.join(media_dir, rel)
@@ -177,6 +247,7 @@ def _collect_files(db, media_dir, cfg):
             "iqa": r["iqa_score"] if r["iqa_score"] is not None else 2.5,
             "bpp": (size / px) if px else 1e9,
             "cur": current_tier_of(ap, cfg),
+            "indexed": not r.get("unindexed"),
         })
     return out
 
@@ -248,6 +319,7 @@ def plan(db=None, aggressive=False):
     # 3) compare with where files are, with hysteresis
     hyst = cfg["hysteresis"]
     moves = []
+    tier_actual = {}  # tier index -> bytes on disk, walked once per plan (not once per file)
     for f in files:
         tgt, cur = assign[f["rel"]], f["cur"]
         if cur == tgt:
@@ -256,11 +328,14 @@ def plan(db=None, aggressive=False):
         # meaningfully off budget or too slow for it.
         if cur is not None and not aggressive:
             too_slow = (f["kind"] == "video" and cur > _video_floor_tier(f["bitrate"], cfg))
-            actual_used = _tier_usage_bytes(cur, cfg)
+            if cur not in tier_actual:
+                tier_actual[cur] = _tier_usage_bytes(cur, cfg)
+            actual_used = tier_actual[cur]
             off_budget = actual_used > budget[cur] * (1 + hyst)
             if not too_slow and not off_budget and abs(cur - tgt) <= 1:
                 continue
-        moves.append({"rel": f["rel"], "from": cur, "to": tgt, "size": f["size"]})
+        moves.append({"rel": f["rel"], "from": cur, "to": tgt, "size": f["size"],
+                      "indexed": f["indexed"]})
 
     stats = []
     for i, t in enumerate(tiers):
@@ -278,8 +353,10 @@ def plan(db=None, aggressive=False):
 def _tier_usage_bytes(idx, cfg):
     return _walk_usage(_object_root(cfg["tiers"][idx]["path"]))[1]
 
-def _walk_usage(root):
-    """! @brief (file count, bytes) under root; (0, 0) when missing."""
+def _walk_usage(root, prog=None):
+    """! @brief (file count, bytes) under root; (0, 0) when missing.
+    @param prog  a dict whose "files" / "bytes" are kept at the running totals (a
+                 measurement in progress, shown while it walks)."""
     count = total = 0
     for dirpath, _, names in os.walk(root):
         for n in names:
@@ -288,6 +365,8 @@ def _walk_usage(root):
                 count += 1
             except OSError:
                 pass
+        if prog is not None:
+            prog["files"], prog["bytes"] = count, total
     return count, total
 
 # What media/ holds besides the library itself, by where it lives (first match wins).
@@ -318,9 +397,10 @@ def _media_part(rel):
     return "app_other" if rel.startswith(".") else "library"
 
 
-def _media_usage(cfg, parts=None):
+def _media_usage(cfg, parts=None, prog=None):
     """! @brief Files and bytes stored directly in media/ (tier roots inside it excluded).
-    @param parts  a dict filled with {bucket: [files, bytes]} (see _MEDIA_PARTS)."""
+    @param parts  a dict filled with {bucket: [files, bytes]} (see _MEDIA_PARTS).
+    @param prog   a dict whose "files" / "bytes" follow the running totals."""
     media_dir = _state["media_dir"]
     if not media_dir:
         return 0, 0
@@ -345,6 +425,8 @@ def _media_usage(cfg, parts=None):
                         part[1] += st.st_size
             except OSError:
                 pass
+        if prog is not None:
+            prog["files"], prog["bytes"] = count, total
     return count, total
 
 
@@ -352,67 +434,187 @@ _usage_cache = {"at": 0.0, "value": None}
 _usage_lock = threading.Lock()
 
 
-def usage(max_age=60.0):
+## @brief A full measurement walks media/ and every tier's objects (hours on big pools):
+# never more often than this, unless space was used / freed (usage_stale).
+USAGE_MIN_INTERVAL = 600.0
+_usage_bg = {"running": False}
+## @brief The walk under way, as far as it has got: {"media": {files, bytes}, "parts": {bucket:
+# [files, bytes]}, "tiers": [{name, path, files, bytes}]}, or None. Settings -> Storage shows
+# it while the first measurement runs instead of a blank pane.
+_usage_progress = {"value": None}
+
+
+def _usage_file():
+    """! @brief Where the last measurement is kept across restarts (media/.cim)."""
+    return os.path.join(_state.get("media_dir") or ".", ".cim", "storage_usage.json")
+
+
+def _load_usage_file():
+    try:
+        with open(_usage_file()) as f:
+            v = json.load(f)
+        if isinstance(v, dict) and "total" in v:
+            _usage_cache.update(at=float(v.get("at") or 0.0), value=v)
+    except (OSError, ValueError):
+        pass
+
+
+def _measure_usage():
+    """! @brief Walk everything and store the result (cache + file). The slow part."""
+    cfg = _state["cfg"] or load_cfg()
+    parts = {}
+    prog = {"media": {"files": 0, "bytes": 0}, "parts": parts, "tiers": []}
+    _usage_progress["value"] = prog
+    try:
+        return _measure_usage_into(cfg, parts, prog)
+    finally:
+        _usage_progress["value"] = None
+
+
+def _measure_usage_into(cfg, parts, prog):
+    m_files, m_bytes = _media_usage(cfg, parts, prog["media"])
+    media_dir = _state["media_dir"] or "."
+    try:
+        media_dev = os.stat(media_dir).st_dev
+    except OSError:
+        media_dev = None
+    tiers, on_media_drive = [], m_bytes
+    for t in cfg["tiers"]:
+        root = _object_root(t["path"])
+        tp = {"name": t["name"], "path": t["path"], "files": 0, "bytes": 0}
+        prog["tiers"].append(tp)
+        n, b = _walk_usage(root, tp)
+        tiers.append({"name": t["name"], "path": t["path"], "files": n, "bytes": b})
+        try:
+            if os.path.exists(root) and os.stat(root).st_dev == media_dev:
+                on_media_drive += b
+        except OSError:
+            pass
+    try:
+        du = shutil.disk_usage(media_dir)
+        drive = {"path": media_dir, "total": du.total, "used": du.total - du.free, "free": du.free}
+    except OSError:
+        drive = {"path": media_dir, "total": 0, "used": 0, "free": 0}
+    tier_bytes = sum(t["bytes"] for t in tiers)
+    lib = parts.get("library", [0, 0])
+    v = {"at": time.time(), "total": m_bytes + tier_bytes, "files": m_files + sum(t["files"] for t in tiers),
+         "library": lib[1] + tier_bytes,
+         "parts": [{"id": k, "label": _PART_LABELS.get(k, k), "files": f, "bytes": b}
+                   for k, (f, b) in sorted(parts.items(), key=lambda kv: -kv[1][1])],
+         "tiers": tiers, "drive": drive,
+         "outside": max(0, drive["used"] - on_media_drive)}
+    _usage_cache.update(at=v["at"], value=v)
+    try:
+        os.makedirs(os.path.dirname(_usage_file()), exist_ok=True)
+        tmp = _usage_file() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(v, f)
+        os.replace(tmp, _usage_file())
+    except OSError:
+        pass
+    return v
+
+
+def _refresh_usage_bg():
+    """! @brief Measure again in a daemon thread (one at a time)."""
+    with _usage_lock:
+        if _usage_bg["running"]:
+            return
+        _usage_bg["running"] = True
+
+    def run():
+        try:
+            _measure_usage()
+        except Exception as e:
+            log.error(f"storage usage: {e}")
+        finally:
+            _usage_bg["running"] = False
+    threading.Thread(target=run, name="storage-usage", daemon=True).start()
+
+
+def _partial_usage():
+    """! @brief usage()'s shape from the walk under way (what it has counted so far),
+    or all zeros before it starts. "partial": True."""
+    prog = _usage_progress["value"] or {"media": {"files": 0, "bytes": 0}, "parts": {}, "tiers": []}
+    m = dict(prog["media"])
+    parts = {k: list(v) for k, v in prog["parts"].copy().items()}
+    tiers = [dict(t) for t in list(prog["tiers"])]
+    media_dir = _state.get("media_dir") or "."
+    try:
+        du = shutil.disk_usage(media_dir)
+        drive = {"path": media_dir, "total": du.total, "used": du.total - du.free, "free": du.free}
+    except OSError:
+        drive = {"path": media_dir, "total": 0, "used": 0, "free": 0}
+    tier_bytes = sum(t["bytes"] for t in tiers)
+    lib = parts.get("library", [0, 0])
+    return {"at": 0.0, "total": m["bytes"] + tier_bytes, "files": m["files"] + sum(t["files"] for t in tiers),
+            "library": lib[1] + tier_bytes,
+            "parts": [{"id": k, "label": _PART_LABELS.get(k, k), "files": f, "bytes": b}
+                      for k, (f, b) in sorted(parts.items(), key=lambda kv: -kv[1][1])],
+            "tiers": tiers, "drive": drive,
+            "outside": max(0, drive["used"] - m["bytes"] - tier_bytes),
+            "partial": True, "refreshing": True}
+
+
+def usage(max_age=USAGE_MIN_INTERVAL, wait=True):
     """! @brief Everything this app stores, measured by walking media/ and every tier's
-    objects (cached for max_age seconds, one walk at a time). The limits use it
-    (Settings -> Storage: max total size) instead of the drive's free space, which
-    counts whatever else lives on the drive.
+    objects. The limits use it (Settings -> Storage: max total size) instead of the
+    drive's free space, which counts whatever else lives on the drive.
+    Never waits for a walk once one has been made (this run or a previous one: it is
+    kept in media/.cim/storage_usage.json): an older value is returned at once and a
+    background walk brings it up to date (at most every USAGE_MIN_INTERVAL seconds).
     @return {"at", "total": bytes the app stores, "library": library files (media/ + tiers),
              "parts": [{id, label, files, bytes}], "tiers": [{name, path, files, bytes}],
              "drive": {path, total, used, free}, "outside": bytes on media's drive that aren't
-             this app's}."""
+             this app's, "refreshing": a walk is under way}.
+    @param wait  False: before the very first measurement has finished, return what the
+                 walk has counted so far ("partial": True) instead of waiting for it
+                 (Settings -> Storage); the limits keep the default and wait."""
+    if _usage_cache["value"] is None:
+        _load_usage_file()
+    v = _usage_cache["value"]
+    if v is None and not wait:
+        _refresh_usage_bg()
+        return _partial_usage()
+    if v is None:
+        while _usage_bg["running"] and _usage_cache["value"] is None:
+            time.sleep(0.2)  # a background walk is already on it: no second walk
+        with _usage_lock:  # the very first measurement: nothing to show yet
+            v = _usage_cache["value"] or _measure_usage()
+    elif time.time() - _usage_cache["at"] >= max(float(max_age), USAGE_MIN_INTERVAL) or _usage_cache.get("stale"):
+        _usage_cache["stale"] = False
+        _refresh_usage_bg()
+    return dict(v, refreshing=_usage_bg["running"])
+
+
+def usage_reset():
+    """! @brief Forget the measurement (another media folder: tests, a changed setting)."""
     with _usage_lock:
-        v = _usage_cache["value"]
-        if v is not None and time.time() - _usage_cache["at"] < max_age:
-            return v
-        cfg = _state["cfg"] or load_cfg()
-        parts = {}
-        m_files, m_bytes = _media_usage(cfg, parts)
-        media_dir = _state["media_dir"] or "."
-        try:
-            media_dev = os.stat(media_dir).st_dev
-        except OSError:
-            media_dev = None
-        tiers, on_media_drive = [], m_bytes
-        for t in cfg["tiers"]:
-            root = _object_root(t["path"])
-            n, b = _walk_usage(root)
-            tiers.append({"name": t["name"], "path": t["path"], "files": n, "bytes": b})
-            try:
-                if os.path.exists(root) and os.stat(root).st_dev == media_dev:
-                    on_media_drive += b
-            except OSError:
-                pass
-        try:
-            du = shutil.disk_usage(media_dir)
-            drive = {"path": media_dir, "total": du.total, "used": du.total - du.free, "free": du.free}
-        except OSError:
-            drive = {"path": media_dir, "total": 0, "used": 0, "free": 0}
-        tier_bytes = sum(t["bytes"] for t in tiers)
-        lib = parts.get("library", [0, 0])
-        v = {"at": time.time(), "total": m_bytes + tier_bytes, "files": m_files + sum(t["files"] for t in tiers),
-             "library": lib[1] + tier_bytes,
-             "parts": [{"id": k, "label": _PART_LABELS.get(k, k), "files": f, "bytes": b}
-                       for k, (f, b) in sorted(parts.items(), key=lambda kv: -kv[1][1])],
-             "tiers": tiers, "drive": drive,
-             "outside": max(0, drive["used"] - on_media_drive)}
-        _usage_cache.update(at=time.time(), value=v)
-        return v
+        _usage_cache.update(at=0.0, value=None, stale=False)
 
 
 def usage_stale():
-    """! @brief Measure again on the next usage() call (space was freed or used)."""
-    _usage_cache["at"] = 0.0
+    """! @brief Measure again (in the background) on the next usage() call: space was freed or used."""
+    _usage_cache["stale"] = True
 
 def _key(doc_id):
     """! @brief A DocumentID in comparable form: alphanumerics, lower case ("xmp.did:AB-12" == "ab12")."""
     return "".join(ch for ch in str(doc_id or "") if ch.isalnum()).lower()
 
-def _dest_object_path(tier_path, rel):
-    """! @brief The object path for a library file, named by its DocumentID."""
+def _dest_object_path(tier_path, rel, create_id=True):
+    """! @brief The object path for a library file, named by its DocumentID.
+    @param create_id  write a DocumentID when the file has none; False (files the index
+                      has no row for: .cue, .opf, covers) only reads one, so no sidecar
+                      is created beside them."""
     ext = os.path.splitext(rel)[1].lower()
-    ensure = _state.get("ensure_document_id")
-    name = _key(ensure(os.path.join(_state["media_dir"], rel))) if ensure else ""
+    ensure = _state.get("ensure_document_id") if create_id else _state.get("read_document_id")
+    name = ""
+    if ensure:
+        try:
+            name = _key(ensure(os.path.join(_state["media_dir"], rel)))
+        except Exception as e:
+            # no DocumentID (sidecar not writable): the move still goes ahead under a uuid
+            log.warning(f"no DocumentID for {rel}, using a uuid object name: {e}")
     name = name or uuid.uuid4().hex
     d = os.path.join(_object_root(tier_path), name[:2])
     os.makedirs(d, exist_ok=True)
@@ -432,16 +634,100 @@ def _store_objects(cfg):
                     continue
                 yield os.path.join(dirpath, n)
 
-def _referenced_objects(media_dir):
-    """! @brief {realpath(object): rel_path} for every symlink in the library."""
+def _links_by_object(media_dir):
+    """! @brief {realpath(object): [rel_path, ...]} for every symlink in the library - more
+    than one when a file was copied with its symlink kept (cp -a, rsync -l): every one of
+    them must follow when the object is renamed or moved. Also remembered in
+    _state["links"] for safe_remove."""
     out = {}
     for dirpath, dirs, names in os.walk(media_dir):
         dirs[:] = [d for d in dirs if d != OBJECT_DIR and not d.startswith(".")]
         for n in names:
             p = os.path.join(dirpath, n)
             if os.path.islink(p):
-                out[os.path.realpath(p)] = os.path.relpath(p, media_dir).replace("\\", "/")
+                out.setdefault(os.path.realpath(p), []).append(
+                    os.path.relpath(p, media_dir).replace("\\", "/"))
+    _state["links"] = out
     return out
+
+def _referenced_objects(media_dir):
+    """! @brief {realpath(object): rel_path} for every symlink in the library (the first
+    link of an object several share)."""
+    return {obj: rels[0] for obj, rels in _links_by_object(media_dir).items()}
+
+def _relink(link, target):
+    """! @brief Point a library symlink at `target`, atomically."""
+    ltmp = link + f".tierswap-{uuid.uuid4().hex[:8]}"
+    os.symlink(target, ltmp)
+    os.replace(ltmp, link)
+
+def _repoint(old_obj, new_obj, links=None, skip=None):
+    """! @brief Every library link still pointing at old_obj now points at new_obj.
+    @return how many were repointed."""
+    media_dir = _state["media_dir"]
+    links = links if links is not None else (_state.get("links") or {})
+    n = 0
+    for rel in links.get(old_obj, []):
+        p = os.path.join(media_dir, rel)
+        if p == skip or not os.path.islink(p) or os.path.realpath(p) != old_obj:
+            continue
+        _relink(p, new_obj)
+        n += 1
+    if old_obj in links:
+        links.setdefault(new_obj, []).extend(r for r in links.pop(old_obj) if r not in links.get(new_obj, []))
+    return n
+
+def repair_dangling(cfg=None):
+    """! @brief Relink library symlinks whose tier object is gone from where they point but
+    exists elsewhere: under the name their sidecar's DocumentID gives (renamed by
+    adopt_ids while another copy of the link pointed at it), or under the same name on
+    another tier (moved while another copy pointed at it).
+    @return (repaired rel_paths, [(rel, reason)] still broken)."""
+    cfg = cfg or _state["cfg"] or load_cfg()
+    media_dir = _state["media_dir"]
+    read_id = _state.get("read_document_id")
+    roots = [_object_root(r) for r in _tier_roots(cfg)]
+    fixed, broken = [], []
+    for dirpath, dirs, names in os.walk(media_dir):
+        dirs[:] = [d for d in dirs if d != OBJECT_DIR and not d.startswith(".")]
+        for n in names:
+            p = os.path.join(dirpath, n)
+            if not os.path.islink(p) or os.path.exists(p):
+                continue
+            target = os.path.realpath(p)
+            if not any(target.startswith(r + os.sep) for r in roots):
+                continue                      # not a tier link: not ours to touch
+            rel = os.path.relpath(p, media_dir).replace("\\", "/")
+            ext = os.path.splitext(n)[1].lower()
+            names_to_try = []
+            k = _key(read_id(p)) if read_id else ""
+            if k:
+                names_to_try.append(k + ext)
+            names_to_try.append(os.path.basename(target))
+            hit = None
+            for root in roots:
+                for name in names_to_try:
+                    cand = os.path.join(root, name[:2], name)
+                    if os.path.isfile(cand):
+                        hit = cand
+                        break
+                if hit:
+                    break
+            if hit:
+                try:
+                    _relink(p, hit)
+                    fixed.append(rel)
+                except OSError as e:
+                    broken.append((rel, str(e)))
+            else:
+                broken.append((rel, f"its tier object {target} is missing"))
+    if fixed:
+        log.info(f"repair: relinked {len(fixed)} library links to their moved / renamed tier objects")
+    if broken:
+        log.warning(f"repair: {len(broken)} library links point at missing tier objects "
+                    f"(first: {broken[0][0]}: {broken[0][1]}); a tier that isn't mounted, or "
+                    "objects lost outside the app")
+    return fixed, broken
 
 def _homeless_sidecars(media_dir):
     """! @brief {DocumentID key: sidecar stem} for sidecars whose media is missing."""
@@ -466,9 +752,13 @@ def adopt_ids(cfg=None):
         return 0
     media_dir = _state["media_dir"]
     n = 0
-    for obj, rel in _referenced_objects(media_dir).items():
+    links = _links_by_object(media_dir)
+    for obj, rels in list(links.items()):
         if not any(obj.startswith(_object_root(r) + os.sep) for r in _tier_roots(cfg)):
             continue
+        if not os.path.exists(obj):
+            continue                          # a dangling link: repair_dangling's job
+        rel = rels[0]
         stem, ext = os.path.splitext(os.path.basename(obj))
         link = os.path.join(media_dir, rel)
         have = _key(read_id(link))
@@ -479,12 +769,18 @@ def adopt_ids(cfg=None):
             elif have != stem:
                 new = os.path.join(os.path.dirname(os.path.dirname(obj)), have[:2], have + ext)
                 os.makedirs(os.path.dirname(new), exist_ok=True)
+                if os.path.exists(new):
+                    # another object already has this id (a copy of the file): keep both
+                    # as they are rather than overwrite it
+                    continue
                 os.rename(obj, new)
-                ltmp = link + f".tierswap-{uuid.uuid4().hex[:8]}"
-                os.symlink(new, ltmp); os.replace(ltmp, link)
+                # every link to the object follows, not just the first (copies of a link)
+                _repoint(obj, new, links)
                 n += 1
-        except OSError as e:
-            log.error(f"adopt id for {rel}: {e}")
+        except Exception as e:
+            # one bad file (a sidecar exiv2 can't parse, a read-only dir) must not stop
+            # the rebalance: the object keeps its uuid name and still resolves
+            log.warning(f"adopt id for {rel}: {e}")
     if n:
         log.info(f"adopt: aligned {n} tier objects with their sidecar DocumentID")
     return n
@@ -505,10 +801,15 @@ def homeless_media(media_dir=None):
     out = []
     for dirpath, dirs, names in os.walk(media_dir):
         dirs[:] = [d for d in dirs if d != OBJECT_DIR and not d.startswith(".")]
+        # One pass per directory: comparing every sidecar with every name was
+        # O(n^2) and stalled the restore phase for hours on a large folder.
+        by_stem = {}
+        for m in names:
+            by_stem.setdefault(os.path.splitext(m)[0], []).append(m)
         for n in names:
             if n.lower().endswith(".xmp") and not any(
-                    os.path.exists(os.path.join(dirpath, m)) for m in names
-                    if m != n and os.path.splitext(m)[0] == n[:-4]):
+                    os.path.exists(os.path.join(dirpath, m)) for m in by_stem.get(n[:-4], ())
+                    if m != n):
                 out.append(os.path.relpath(os.path.join(dirpath, n[:-4]), media_dir).replace("\\", "/"))
     return out
 
@@ -571,24 +872,33 @@ def _execute_move(mv, cfg, mbps=None):
     if not os.path.exists(link_path):
         return False
     src_real = os.path.realpath(link_path)
-    dst = _dest_object_path(cfg["tiers"][mv["to"]]["path"], mv["rel"])
-    tmp = dst + ".part"
+    # A plain file is replaced by the link itself. Never compare realpath with the
+    # link path to tell: on Windows realpath expands 8.3 names (RUNNER~1), so the
+    # two differ for the same file and the new link would be deleted.
+    was_link = os.path.islink(link_path)
+    dst = tmp = None
     try:
+        dst = _dest_object_path(cfg["tiers"][mv["to"]]["path"], mv["rel"],
+                                create_id=mv.get("indexed", True))
+        tmp = dst + ".part"
         _throttled_copy(src_real, tmp, cfg["throttle_mbps"] if mbps is None else mbps)
         if os.stat(tmp).st_size != os.stat(src_real).st_size:
             raise IOError("size mismatch after copy")
         os.replace(tmp, dst)
         # atomic swap: build the new link beside the old one
-        ltmp = link_path + f".tierswap-{uuid.uuid4().hex[:8]}"
-        os.symlink(dst, ltmp)
-        os.replace(ltmp, link_path)
-        if src_real != dst and os.path.abspath(src_real) != os.path.abspath(link_path):
+        _relink(link_path, dst)
+        if was_link and src_real != dst:
+            # other copies of the link (cp -a) follow the object before the old copy goes
+            _repoint(src_real, dst, skip=link_path)
             try: os.remove(src_real)
             except OSError: pass
         return True
-    except OSError as e:
+    except Exception as e:
+        # one bad file must not end the whole rebalance
         log.error(f"move {mv['rel']} -> tier {mv['to']}: {e}")
         for p in (tmp, dst):
+            if not p or p == src_real:
+                continue
             try: os.remove(p)
             except OSError: pass
         return False
@@ -620,23 +930,33 @@ def _idle():
     ga = _state["get_last_activity"]
     return (time.time() - ga()) >= cfg.get("idle_sec", 120) if ga else True
 
-def rebalance(block=False, aggressive=False):
+def rebalance(block=False, aggressive=False, manual=False):
     """! @brief Start a rebalance.
     @param block       wait for it to finish.
     @param aggressive  no hysteresis, idle wait or throttle (used at boot).
+    @param manual      "Rebalance now": no idle wait (throttle still applies). A run already
+                       waiting for idle is told to stop waiting.
     """
-    def work():
-        run = _state["run"]
+    run = _state["run"]
+    if manual:
         with _state["lock"]:
             if run["active"]:
+                run["force"] = True
+                return
+    def work():
+        with _state["lock"]:
+            if run["active"]:
+                if manual:
+                    run["force"] = True
                 return
             run.update(active=True, phase="planning", planned=0, done=0,
-                       moved_bytes=0, errors=0, cancel=False)
+                       moved_bytes=0, errors=0, cancel=False, force=manual)
         try:
             cfg = load_cfg()
             if cfg["tiers"]:
                 # Relink lost objects first, even with tiering off: the objects exist.
                 run["phase"] = "restore"
+                repair_dangling(cfg)
                 adopt_ids(cfg)
                 restore_orphans(cfg)
             if not cfg["enabled"] or not cfg["tiers"]:
@@ -658,8 +978,13 @@ def rebalance(block=False, aggressive=False):
             for mv in moves:
                 if run["cancel"]:
                     run["phase"] = "cancelled"; break
-                while not aggressive and not _idle() and not run["cancel"]:
-                    time.sleep(5)
+                if not aggressive and not run.get("force") and not _idle():
+                    run["phase"] = "waiting for idle"
+                    while not run.get("force") and not _idle() and not run["cancel"]:
+                        time.sleep(5)
+                    if run["cancel"]:
+                        run["phase"] = "cancelled"; break
+                    run["phase"] = "moving"
                 run["current"] = mv["rel"]
                 try:
                     moved = _execute_move(mv, cfg, mbps=0 if aggressive else None)
@@ -680,6 +1005,7 @@ def rebalance(block=False, aggressive=False):
         finally:
             run["active"] = False
             run["last_run"] = time.time()
+            _status_cache["at"] = 0.0
     if block:
         work()
     else:
@@ -718,17 +1044,45 @@ def moving():
     return {"active": bool(run.get("active")) and run.get("phase") == "moving",
             "rel": run.get("current")}
 
+_status_cache = {"at": 0.0, "stats": []}
+_status_lock = threading.Lock()
+
+
+def _status_stats(max_age=30.0):
+    """! @brief Per-tier stats for status(), cached and computed by one caller at a time.
+    plan() loads every file row and walks the library; the Storage tab polls every few
+    seconds, so an uncached plan per poll piled up concurrent plans (each holding the
+    whole file list) whenever one took longer than the poll interval."""
+    if time.time() - _status_cache["at"] < max_age:
+        return _status_cache["stats"]
+    if not _status_lock.acquire(blocking=False):
+        return _status_cache["stats"]  # another poll is computing it: serve the last one
+
+    def run():
+        try:
+            _, stats = plan()
+            _status_cache.update(at=time.time(), stats=stats)
+        except Exception as e:
+            log.error(f"status plan failed: {e}")
+            _status_cache["at"] = time.time()
+        finally:
+            _status_lock.release()
+    # the plan loads every file row and walks the tiers: never in the request
+    threading.Thread(target=run, name="storage-plan", daemon=True).start()
+    return _status_cache["stats"]
+
+
 def status():
     cfg = _state["cfg"] or load_cfg()
-    try:
-        _, stats = plan()
-    except Exception as e:
-        stats = []
-        log.error(f"status plan failed: {e}")
-    # the Storage tab polls this every few seconds: the walk is shared and cached
-    u = usage(max_age=15.0)
+    stats = _status_stats(max_age=USAGE_MIN_INTERVAL)
+    # the Storage tab polls this every few seconds: it gets the last measurement at once
+    u = usage(wait=False)
     media_bytes = u["total"] - sum(t["bytes"] for t in u["tiers"])
     media = {"path": _state.get("media_dir"), "files": u["files"] - sum(t["files"] for t in u["tiers"]),
              "bytes": media_bytes, "parts": u["parts"]}
     return {"config": cfg, "tiers": stats, "media": media, "run": dict(_state["run"]),
-            "usage": {k: u[k] for k in ("total", "library", "drive", "outside", "at")}}
+            "usage": dict({k: u[k] for k in ("total", "library", "drive", "outside", "at", "refreshing")},
+                          partial=bool(u.get("partial"))),
+            # each tier's bytes from the usage walk: shown while the per-tier plan is still running
+            "usage_tiers": u["tiers"],
+            "tiers_measuring": _status_lock.locked()}

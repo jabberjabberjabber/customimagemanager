@@ -9,9 +9,10 @@ Models come from the faces / bodies modules through their services
 (host.get_service("faces") / ("bodies")); region masks and the background
 capability sweep come from host.core.
 """
-import contextlib
 import json
+import fnmatch
 import os
+import re
 import threading
 import time
 from typing import Optional
@@ -19,7 +20,6 @@ from typing import Optional
 import numpy as np
 from flask import request, jsonify
 from modules.model_broker import NoProviderError
-import model_registry
 import object_grouping as og
 from . import personlib, appearances
 import common
@@ -30,6 +30,8 @@ update_file = access_logger = thread_manager = _background_instances = None
 _fold_background = _detect_obb_or_box = None
 _faces = _bodies = _body_on = HOST = None
 _merge_regions = _read_pose_from_xmp = _kpts_in_box = _last_activity = None
+# the person_pipeline module, set by register() (it imports this one, so not the other way)
+_pipeline = None
 
 
 def _rows(table, where, params=(), set=None, remove=False, commit=False):
@@ -53,7 +55,7 @@ def _bind(host):
         "_kpts_in_box": og.kpts_in_box, "_last_activity": c.last_activity,
         "_faces": lambda: host.get_service("faces"),
         "_bodies": lambda: host.get_service("bodies"),
-        "_body_on": lambda: bool((host.get_service("bodies") or {}).get("enabled", lambda: False)()),
+        "_body_on": lambda: bool(host.get_service("bodies") and _pipeline and _pipeline.bodies_on()),
     })
 
 
@@ -80,25 +82,15 @@ def _face_skip(msg):
 def _face_log(msg, *args):
     access_logger.info("face: " + (msg % args if args else msg))
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("people.<key>" in locales/) in the request's language."""
+    return HOST.core.t("people." + key, None, **params)
+
 def _face_err(msg, *args):
     """! @brief Problems, not progress. access_logger carries the shared ERROR handler, so
     anything logged here also lands in logs/error.log - which is where you look
     when the scan misbehaves, instead of grepping it out of access.log."""
     access_logger.error("face: " + (msg % args if args else msg))
-
-def _run_faces(img_bgr) -> list:
-    """!
-    @brief Detect faces through the picked 'detect.faces' provider (faces module),
-           which already applies the min-size / drawn-face filter.
-    @return Boxes [{class_name:'face',cx,cy,w,h}]; [] when no provider.
-    """
-    try:
-        return HOST.broker.request("detect.faces")(img_bgr) or []
-    except NoProviderError:
-        return []
-    except Exception as e:
-        access_logger.error(f"detect.faces: {e}")
-        return []
 
 def _run_person(img_bgr) -> list:
     """!
@@ -115,94 +107,6 @@ def _run_person(img_bgr) -> list:
     except Exception as e:
         access_logger.error(f"detect.persons: {e}")
         return []
-
-def _face_regions_for(img, rel: str) -> list:
-    """!
-    @brief Detect faces + people (+ optional custom model) in one image.
-    @return MWG-shaped region dicts, all unconfirmed (user promotes them in the Faces tab).
-    """
-    out = []
-    for b in _run_faces(img):
-        out.append({"class_name": "face", "region_name": "",
-                    "cx": b["cx"], "cy": b["cy"], "w": b["w"], "h": b["h"],
-                    "confirmed": False, "region_tags": [], "region_description": "",
-                    "conf": b.get("conf"), "_drawn": b.get("_drawn")})
-    person_regions = []
-    for b in _run_person(img):
-        person_regions.append({"class_name": "person", "region_name": "",
-                    "cx": b["cx"], "cy": b["cy"], "w": b["w"], "h": b["h"],
-                    "confirmed": False, "region_tags": [], "region_description": "",
-                    "conf": b.get("conf")})
-
-    _fold_background(_background_instances(img), person_regions, out)
-
-    out.extend(person_regions)
-    return out
-
-def _face_regions_for_batch(imgs, rels, face_run=None, person_run=None,
-                            faces=True, bodies=True) -> list:
-    """!
-    @brief Batched equivalent of _face_regions_for for a list of images.
-    @return List (len == len(imgs)) of MWG-shaped region-dict lists.
-    @note Runs each detector ONCE over the whole batch (face, person, optional
-          custom) - the real YOLO batching. Per-image background segmentation is
-          still done per image (segmenters are not batch-aware); it is skipped in
-          the batched path only when no background capability is on (the default).
-    """
-    n = len(imgs)
-    results = [[] for _ in range(n)]
-
-    # Faces - one forward pass over the batch through the picked provider
-    # (the sweep hands in the background pick; a forced scan uses the foreground one).
-    try:
-        run = face_run or HOST.broker.request("detect.faces")
-        face_batches = ([[] for _ in imgs] if not faces else
-                        run.batch(imgs) if hasattr(run, "batch") else
-                        [run(im) if im is not None else [] for im in imgs])
-    except NoProviderError:
-        face_batches = [[] for _ in imgs]
-    except Exception as e:
-        access_logger.error(f"detect.faces batch: {e}")
-        face_batches = [[] for _ in imgs]
-    for i, boxes in enumerate(face_batches):
-        for b in boxes or []:
-            results[i].append({"class_name": "face", "region_name": "",
-                               "cx": b["cx"], "cy": b["cy"], "w": b["w"], "h": b["h"],
-                               "confirmed": False, "region_tags": [],
-                               "region_description": "", "conf": b.get("conf"),
-                               "_drawn": b.get("_drawn")})
-
-    # People - the picked 'detect.persons' provider, batched when it can.
-    try:
-        prun = person_run or HOST.request_model("detect.persons")
-        pconf = HOST.broker.variant("detect.persons", "bg" if person_run else None)["conf"]
-        person_batches = ([[] for _ in imgs] if not bodies else
-                          prun.batch(imgs, conf=pconf) if hasattr(prun, "batch")
-                          else [prun(im, conf=pconf) if im is not None else [] for im in imgs])
-    except NoProviderError:
-        person_batches = [[] for _ in imgs]
-    except Exception as e:
-        access_logger.error(f"detect.persons batch: {e}")
-        person_batches = [[] for _ in imgs]
-    person_regions_per = [[] for _ in range(n)]
-    for i, boxes in enumerate(person_batches):
-        for b in boxes:
-            person_regions_per[i].append({"class_name": "person", "region_name": "",
-                                          "cx": b["cx"], "cy": b["cy"],
-                                          "w": b["w"], "h": b["h"], "confirmed": False,
-                                          "region_tags": [], "region_description": "",
-                                          "conf": b.get("conf")})
-
-    # Region-shaped background capabilities (detect/segment, Models tab) ride
-    # the face pass - per image; ponytail: no batch API on handles.
-    for i in range(n):
-        if faces and imgs[i] is not None:
-            _fold_background(_background_instances(imgs[i]), person_regions_per[i], results[i])
-
-    for i in range(n):
-        results[i].extend(person_regions_per[i])
-
-    return results
 
 def _upsert_region_embeddings(table: str, rel: str, boxes: list, vecs: list,
                               mode: str, extra=None) -> None:
@@ -227,42 +131,87 @@ def _upsert_region_embeddings(table: str, rel: str, boxes: list, vecs: list,
                     dont_write=True, commit=False)
     db.commit()
 
-def _cache_faces(rel: str, img, regions: list) -> None:
-    """! @brief Embed and cache the face boxes for one image (confirmed names untouched)."""
-    fboxes = [r for r in regions if r["class_name"] == "face"]
-    if not fboxes:
-        return
-    # Honour not_face tombstones: if the user already said a box here isn't a face,
-    # a re-detection of (approximately) the same box must not resurrect it.
+def _drop_tombstoned(rel: str, boxes: list) -> list:
+    """! @brief Boxes minus those the user already said are not a face: a re-detection of
+    (approximately) the same box must not resurrect it."""
+    if not boxes:
+        return boxes
     tomb = _db().execute(
         "SELECT cx,cy,w,h FROM face_regions WHERE rel_path=? AND COALESCE(not_face,0)=1",
         (rel,)).fetchall()
-    if tomb:
-        def _is_tomb(b):
-            for cx, cy, w, h in tomb:
-                if (abs(b["cx"] - cx) < 1e-2 and abs(b["cy"] - cy) < 1e-2
-                        and abs(b["w"] - w) < 2e-2 and abs(b["h"] - h) < 2e-2):
-                    return True
-            return False
-        fboxes = [b for b in fboxes if not _is_tomb(b)]
-        if not fboxes:
-            return
-    fs = _faces()
-    if not fs:
-        return
-    vecs, mode, shapes = fs["embed_faces"](img, fboxes, want_shape=True)
+    if not tomb:
+        return boxes
+    def _is_tomb(b):
+        for cx, cy, w, h in tomb:
+            if (abs(b["cx"] - cx) < 1e-2 and abs(b["cy"] - cy) < 1e-2
+                    and abs(b["w"] - w) < 2e-2 and abs(b["h"] - h) < 2e-2):
+                return True
+        return False
+    return [b for b in boxes if not _is_tomb(b)]
+
+def _row_ids(table: str, rel: str, boxes: list) -> list:
+    """! @brief The cache row id of each box (matched on its rounded centre), None when
+    the box was not stored (no vector)."""
+    rows = _db().execute(f"SELECT id,cx,cy FROM {table} WHERE rel_path=?", (rel,)).fetchall()
+    out = []
+    for b in boxes:
+        cx, cy = round(b["cx"], 5), round(b["cy"], 5)
+        hit = next((r[0] for r in rows if abs(r[1] - cx) < 1e-5 and abs(r[2] - cy) < 1e-5), None)
+        out.append(hit)
+    return out
+
+def _store_faces(rel: str, img, fboxes: list, infos: list, mode: str) -> list:
+    """! @brief Cache one image's embedded faces: vector, geometry, landmarks, detector
+    confidence and gender / age; a vector near a rejected
+    cluster is tombstoned on arrival. Confirmed names are untouched.
+    @return the face_regions id per box (None where no vector was stored)."""
+    fs = _faces() or {}
     rejects = _reject_centroids(mode)
-    extra = []
-    for b, v, sh in zip(fboxes, vecs, shapes):
-        e = {"drawn": b["_drawn"] if b.get("_drawn") is not None
-             else float(fs["drawn_score"](img, b))}
-        if sh is not None:
-            e["shape"] = np.asarray(sh, np.float32).tobytes()
+    vecs, extra = [], []
+    for i, b in enumerate(fboxes):
+        info = infos[i] if i < len(infos) else {}
+        v = info.get("vec")
+        e = {}
+        if info.get("shape") is not None:
+            e["shape"] = np.asarray(info["shape"], np.float32).tobytes()
+        if b.get("kps"):
+            e["kps"] = np.asarray(b["kps"], np.float32).tobytes()
+        if b.get("conf") is not None:
+            e["det_conf"] = float(b["conf"])
+        if info.get("gender") is not None:
+            e["gender"] = info["gender"]
+        if info.get("p_male") is not None:
+            e["p_male"] = float(info["p_male"])
+        if info.get("age") is not None:
+            e["age"] = float(info["age"])
         if v is not None and rejects is not None and _near_reject(v, rejects):
             e.update({"not_face": 1, "cluster_id": -1})
+        vecs.append(v)
         extra.append(e)
     _upsert_region_embeddings("face_regions", rel, fboxes, vecs, mode, extra=extra)
     _sync_names_from_metadata(rel)
+    return _row_ids("face_regions", rel, fboxes)
+
+def _user_kept_rows(ids: list) -> set:
+    """! @brief Of these face rows, the ones a user decision covers: named / confirmed,
+    'unknown', 'not a face', or moved to a person by hand (assign). Automation
+    must not re-cluster or re-suggest these."""
+    ids = [i for i in ids if i is not None]
+    if not ids:
+        return set()
+    return {r[0] for r in _db().execute(
+        f"SELECT id FROM face_regions WHERE id IN ({','.join('?' * len(ids))}) AND "
+        "(COALESCE(confirmed,0)=1 OR COALESCE(unknown,0)=1 OR COALESCE(not_face,0)=1 "
+        "OR COALESCE(user_set,0)=1)", ids).fetchall()}
+
+def _cache_faces(rel: str, img, regions: list) -> None:
+    """! @brief Embed and cache the face boxes for one image (confirmed names untouched)."""
+    fboxes = _drop_tombstoned(rel, [r for r in regions if r["class_name"] == "face"])
+    fs = _faces()
+    if not fboxes or not fs:
+        return
+    vecs, mode, shapes = fs["embed_faces"](img, fboxes, want_shape=True)
+    _store_faces(rel, img, fboxes, [{"vec": v, "shape": sh} for v, sh in zip(vecs, shapes)], mode)
 
 def _reject_eps() -> float:
     return float(state.get("face_cluster_eps") or (_faces() or {}).get("DEFAULT_EPS", 0.4))
@@ -285,6 +234,44 @@ def _near_reject(v, rejects) -> bool:
     v = v / (np.linalg.norm(v) or 1.0)
     return bool((1.0 - rejects @ v).min() < _reject_eps())
 
+## @brief Artwork, not photos of people: Kodi / Plex / Jellyfin names for covers,
+# posters and fan art ("poster.jpg", "Movie (2001)-fanart.jpg", "season01-poster.jpg").
+_ARTWORK_RE = re.compile(
+    r"^(?:cover|covers|folder|front|back|poster|fanart|backdrop|background|banner|clearart|clearlogo|logo|"
+    r"landscape|thumb|disc|discart|cdart|albumart\w*|"
+    r"season(?:\d+|-all|-specials)?(?:-(?:poster|banner|fanart|landscape))?)$"     # the whole name
+    r"|[-_.](?:poster|fanart|banner|cover|backdrop|clearlogo|clearart|landscape|discart)$",  # Title-poster
+    re.I)
+
+
+def _skip_folders():
+    return [f.strip().strip("/").replace("\\", "/") for f in
+            re.split(r"[,\n]", str(state.get("face_skip_folders") or "")) if f.strip().strip("/")]
+
+
+def people_excluded(rel: str) -> str:
+    """! @brief Why the faces in a picture stay out of the People tab ('' = they don't):
+    a folder the user listed, or artwork (anything in a library section - album
+    covers, movie posters, book covers - or named like artwork). The picture is
+    still scanned: its face boxes, tags and the rest of the AI automation happen
+    as usual; its faces just never join a person by themselves."""
+    rel = str(rel or "").replace("\\", "/")
+    low = rel.lower()
+    for f in _skip_folders():
+        fl = f.lower()
+        if any(c in fl for c in "*?[") and (fnmatch.fnmatch(low, fl) or fnmatch.fnmatch(low, fl + "/*")):
+            return "folder:" + f
+        if low == fl or low.startswith(fl + "/"):
+            return "folder:" + f
+    if state.get("face_skip_artwork") is not False:
+        sec = HOST.core.library_section(rel)
+        if sec and sec[0]:
+            return "section:" + sec[0]
+        if _ARTWORK_RE.search(os.path.splitext(os.path.basename(rel))[0]):
+            return "artwork"
+    return ""
+
+
 def _skip_scan_reason(rel: str) -> str:
     """! @brief Why an image should get no face scan at all ('' = scan it): flagged
     AI-generated, or carrying one of the user's skip tags."""
@@ -306,6 +293,28 @@ def _skip_scan_reason(rel: str) -> str:
         if hit:
             return "tag:" + sorted(hit)[0]
     return ""
+
+
+def detach_excluded_faces() -> int:
+    """! @brief Take the faces of excluded pictures (people_excluded) out of their
+    people: they stay cached, boxes and all, but belong to nobody. Faces someone
+    named or moved by hand stay where they are: that was a decision about that face.
+    @return faces detached."""
+    db = _db()
+    rels = [r[0] for r in db.execute(
+        "SELECT DISTINCT rel_path FROM face_regions WHERE cluster_id>=0 "
+        "AND COALESCE(confirmed,0)=0 AND COALESCE(user_set,0)=0")]
+    out = [r for r in rels if people_excluded(r)]
+    n = 0
+    for i in range(0, len(out), 400):
+        part = out[i:i + 400]
+        ph = ",".join("?" * len(part))
+        n += db.execute(f"UPDATE face_regions SET cluster_id=-1 WHERE rel_path IN ({ph}) AND cluster_id>=0 "
+                        "AND COALESCE(confirmed,0)=0 AND COALESCE(user_set,0)=0", part).rowcount
+    db.commit()
+    if n:
+        access_logger.info(f"people: {n} face(s) in {len(out)} cover / excluded picture(s) left the People tab")
+    return n
 
 _NOT_A_NAME = {"face", "person", "object", "unknown", "unconfirmed", "confirmed"}
 
@@ -331,63 +340,115 @@ def _sync_names_from_metadata(rel: str) -> int:
                 or name.lower() in {str(r.get(k, "")).lower()
                                     for k in ("class_name", "region_type")}):
             continue
-        n += _rows("face_regions", "rel_path=? AND abs(cx-?)<1e-3 AND abs(cy-?)<1e-3",
-                   (rel, float(r["cx"]), float(r["cy"])), set={"name": name, "confirmed": 1})
+        got = _rows("face_regions", "rel_path=? AND abs(cx-?)<1e-3 AND abs(cy-?)<1e-3",
+                    (rel, float(r["cx"]), float(r["cy"])), set={"name": name, "confirmed": 1})
+        if not got and float(r.get("w") or 0) > 0 and float(r.get("h") or 0) > 0:
+            got = _add_hand_face(rel, r, name)      # a face box drawn and named by hand
+        n += got
     db.commit()
     return n
+
+
+## @brief Files the person pipeline is saving right now (its region write comes before
+# its face rows): a named box in them is the scan's, not one drawn by hand.
+_scan_saving = set()
+
+
+def _add_hand_face(rel, region, name):
+    """! @brief A face box drawn by hand and given a name: cache it as that person's face
+    (the person is made when nobody has the name yet) and embed it in the background,
+    so it shows in the People tab and helps find their other photos.
+    @return 1 when added, else 0."""
+    if rel in _scan_saving:
+        return 0                    # the scan is writing this file; it caches its own rows
+    try:
+        cx, cy, w, h = (float(region[k]) for k in ("cx", "cy", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return 0
+    # a box over a face the scan already found names that face (no second row)
+    for fid, fx, fy, fw, fh in _db().execute(
+            "SELECT id, cx, cy, w, h FROM face_regions WHERE rel_path=? AND COALESCE(not_face,0)=0", (rel,)):
+        ix = max(0.0, min(cx + w / 2, fx + fw / 2) - max(cx - w / 2, fx - fw / 2))
+        iy = max(0.0, min(cy + h / 2, fy + fh / 2) - max(cy - h / 2, fy - fh / 2))
+        inter = ix * iy
+        if inter and inter / (w * h + fw * fh - inter) >= 0.5:
+            return _rows("face_regions", "id=? AND COALESCE(user_set,0)=0", (fid,), set={"name": name, "confirmed": 1})
+    row = _face_row(rel, None, region)
+    if row is None:
+        return 0
+    target, nm, _uid = _assign_target({"name": name})
+    if target is None:
+        return 0
+    _rows("face_regions", "id=?", (row[0],), commit=True,
+          set={"cluster_id": target, "name": nm or name, "confirmed": 1, "unknown": 0, "not_face": 0,
+               "user_set": 1})
+    _embed_hand_face_later(row[0])
+    return 1
+
+
+def _embed_hand_face_later(face_id):
+    """! @brief Embed one hand-added face (no detector made it, so it has no vector) off
+    the request thread; without a vector it can't help clustering or look-alikes."""
+    def run():
+        try:
+            r = _db().execute("SELECT rel_path, cx, cy, w, h, embedding FROM face_regions WHERE id=?",
+                              (face_id,)).fetchone()
+            fs = _faces()
+            if not r or r[5] is not None or not fs:
+                return
+            fp = get_safe_path(MEDIA_DIR, r[0])
+            img = read_jxl(fp) if fp else None
+            if img is None:
+                return
+            box = {"class_name": "face", "cx": r[1], "cy": r[2], "w": r[3], "h": r[4]}
+            vecs, mode = fs["embed_faces"](_to_bgr(img), [box], want_shape=False)[:2]
+            if vecs and vecs[0] is not None:
+                _upsert_region_embeddings("face_regions", r[0], [box], vecs, mode)
+        except Exception as e:
+            access_logger.warning(f"embedding hand-added face {face_id}: {e}")
+    threading.Thread(target=run, daemon=True, name=f"hand-face-{face_id}").start()
+
+def _store_bodies(rel: str, persons: list, vecs: list, faces=None, face_ids=None) -> None:
+    """! @brief Cache person boxes with their body vectors, each bound to the face row
+    it contains: the detector's own binding when it made one (`_face`, an index
+    into `faces`, set by the person pipeline from cheetah's binding), else
+    face-in-box geometry. `vecs` is one (vector, mode) or None per person."""
+    bs = _bodies()
+    face_rows = _db().execute(
+        "SELECT id,cx,cy,w,h FROM face_regions WHERE rel_path=?", (rel,)).fetchall()
+    faces_geom = [{"id": r[0], "cx": r[1], "cy": r[2], "w": r[3], "h": r[4]} for r in face_rows]
+    pairs = bs["associate_faces_bodies"](faces_geom, persons) if bs and faces_geom else []
+    body_to_face = {bi: faces_geom[fi]["id"] for fi, bi in pairs}
+    for i, p in enumerate(persons):
+        fi = p.get("_face")
+        if fi is not None and face_ids and fi < len(face_ids) and face_ids[fi] is not None:
+            body_to_face[i] = face_ids[fi]
+    by_mode = {}
+    for i, (p, vm) in enumerate(zip(persons, vecs)):
+        if vm is not None and vm[0] is not None:
+            by_mode.setdefault(vm[1], []).append(i)
+    for mode, idx in by_mode.items():
+        _upsert_region_embeddings("body_regions", rel, [persons[i] for i in idx],
+                                  [vecs[i][0] for i in idx], mode,
+                                  [{"face_id": body_to_face.get(i)} for i in idx])
 
 def _cache_bodies(rel: str, img, regions: list) -> None:
     """! @brief Embed and cache person boxes, binding each to the face row it contains."""
     pboxes = [r for r in regions if r["class_name"] == "person"]
-    if not pboxes:
-        return
     bs = _bodies()
-    if not bs:
+    if not pboxes or not bs:
         return
     vecs, mode = bs["embed_bodies"](img, pboxes)
-    face_rows = _db().execute(
-        "SELECT id,cx,cy,w,h FROM face_regions WHERE rel_path=?", (rel,)).fetchall()
-    faces_geom = [{"id": r[0], "cx": r[1], "cy": r[2], "w": r[3], "h": r[4]}
-                  for r in face_rows]
-    pairs = bs["associate_faces_bodies"](faces_geom, pboxes)  # (face_idx, body_idx)
-    body_to_face = {bi: faces_geom[fi]["id"] for fi, bi in pairs}
-    extra = [{"face_id": body_to_face.get(i)} for i in range(len(pboxes))]
-    _upsert_region_embeddings("body_regions", rel, pboxes, vecs, mode, extra)
+    _store_bodies(rel, pboxes, [(v, mode) if v is not None else None for v in vecs])
 
 def _mark_body_done(rel: str) -> None:
     """! @brief Mark a file's body-embedding pass complete."""
     update_file(rel, db={"body_done": 1}, dont_write=True)
 
 def _face_scan_lease_keys():
-    """! @brief Registry keys the face-scan pass touches per image, so we can lease them
-    resident for the whole pass. On a small resident-model budget, acquiring
-    insightface (or the body backbone) after the YOLO detector would otherwise
-    evict the detector, forcing a reload+refuse on the very next image - the thrash
-    that both wastes time and trips ultralytics' double-fuse ('Conv has no bn')."""
-    keys = []
-    fs = _faces()
-    if fs:
-        try:
-            fk = getattr(HOST.request_model("detect.faces"), "registry_key", None)
-            if fk:
-                keys.append(fk)
-        except Exception:
-            pass
-        keys.append(fs["insight_registry_key"]())
-    if _body_on():
-        try:
-            keys.append(_bodies()["reid_registry_key"]())
-        except Exception:
-            pass
-    try:
-        pk = getattr(HOST.request_model("detect.persons"), "registry_key", None)
-        if pk:
-            keys.append(pk)
-    except Exception:
-        pass
-    # De-dup while preserving order (person may equal face in odd configs).
-    seen = set()
-    return [k for k in keys if not (k in seen or seen.add(k))]
+    """! @brief Registry keys the person pipeline touches per image (see
+    person_pipeline.lease_keys)."""
+    return _pipeline.lease_keys() if _pipeline else []
 
 FACE_BATCH = 16
 def _face_process_one(job) -> None:
@@ -398,33 +459,21 @@ def _face_process_one(job) -> None:
         _face_log_last["dev"] = True
         _face_log("device: %s", (_faces() or {}).get("device_desc", lambda: "?")())
     _face_log("batch start: %d image(s)", len(rels))
-    lease_keys = []
+    # resolving the lease keys loads the picked detectors: a setup failure backs
+    # off here instead of spinning on the same batch
     try:
-        lease_keys = _face_scan_lease_keys()
+        _face_scan_lease_keys()
     except Exception as e:
-        _face_err("lease-key build failed: %s", e)
-        lease_keys = []
-    try:
-        ctx = model_registry.lease(*lease_keys) if lease_keys else contextlib.nullcontext()
-        ctx.__enter__()
-    except Exception as e:
-        # A persistent failure (e.g. a detector that just won't load) would other-
-        # wise re-enter setup every poll. Back off so we retry ~once a minute and
-        # keep the queue intact; the source self-heals the moment the model loads.
         _face_setup_backoff["until"] = time.time() + 60
         _face_err("SETUP FAILED (%s) - backing off 60s", e)
         err = (_faces() or {}).get("face_model_error", lambda: "")() or "model/detector unavailable"
         HOST.set_status(f"Face scan: stalled ({err}) - retrying, check Settings.")
         return
-    _face_setup_backoff["until"] = 0.0   # setup worked → clear any prior backoff
+    _face_setup_backoff["until"] = 0.0   # setup worked -> clear any prior backoff
     failed = 0
     try:
         failed = _face_detect_batch(rels)
     finally:
-        try:
-            ctx.__exit__(None, None, None)
-        except Exception:
-            pass
         # Did the batch actually advance the queue? If these rows are still
         # face_done=0 the scan will re-serve them forever and the count will sit
         # still - this line is the one that proves it either way.
@@ -449,95 +498,15 @@ def _face_process_one(job) -> None:
 def _face_detect_batch(rels: list, face_run=None, person_run=None,
                        faces=True, bodies=None) -> int:
     """!
-    @brief Detect faces/people for a whole batch with ONE YOLO forward pass per
-           detector, then finish (metadata + embed) per image.
-    @return Count of images that failed and were marked done to keep the queue moving.
-    @note This is the real batching. Detection - the slow, GPU-bound part even
-          under migraphx - was previously N sequential single-image calls; now the
-          batch's decoded images are handed to YOLO as one list. Decode, metadata
-          write and embedding stay per image (they are not GPU-batchable here).
+    @brief Detect, identify and store faces / people for a batch: the person pipeline
+           (Settings > Task pipelines) over these files.
+    @param face_run / person_run  detector handles to use instead of the pipeline's picks.
+    @return Count of images that failed (they are marked done to keep the queue moving).
     """
-    failed = 0
-    if bodies is None:
-        bodies = _body_on()
-    def _done(rel):
-        if faces:
-            _mark_face_done(rel)
-        if bodies:
-            _mark_body_done(rel)
-    # -- decode phase: load every image up front so detection sees a full batch --
-    abs_paths, imgs, decoded_rels = [], [], []
-    for rel in rels:
-        abs_p = get_safe_path(MEDIA_DIR, rel)
-        if not abs_p or not os.path.exists(abs_p):
-            _done(rel)
-            continue
-        why = _skip_scan_reason(rel)
-        if why:
-            _face_log("skip %s (%s)", rel, why)
-            _done(rel)
-            continue
-        _t = time.time()
-        try:
-            img = read_jxl(abs_p)
-        except Exception as e:
-            _face_err("decode failed (%s): %s", rel, e); img = None
-        _face_t["decode"] += time.time() - _t
-        if img is None:
-            _done(rel)
-            continue
-        try:
-            bgr = _to_bgr(img)             # read_jxl may return gray/RGBA; YOLO needs 3-ch BGR
-        except Exception as e:
-            _face_err("to_bgr failed (%s): %s", rel, e)
-            _done(rel)
-            continue
-        abs_paths.append(abs_p); imgs.append(bgr); decoded_rels.append(rel)
-
-    if not decoded_rels:
-        return failed
-
-    # -- detect phase: single batched forward pass per detector --
-    _t = time.time()
-    try:
-        regions_per = _face_regions_for_batch(imgs, decoded_rels, face_run, person_run,
-                                              faces=faces, bodies=bodies)
-    except Exception as e:
-        # Detection blew up for the whole batch - fall back so the queue still drains.
-        _face_err("batch detect failed, marking %d done: %s", len(decoded_rels), e)
-        for rel in decoded_rels:
-            failed += 1
-            _done(rel)
-        _face_t["detect"] += time.time() - _t
-        return failed
-    _face_t["detect"] += time.time() - _t
-
-    # -- finish phase: metadata + embeds, per image (one bad image can't sink the rest) --
-    for rel, abs_p, bgr, found in zip(decoded_rels, abs_paths, imgs, regions_per):
-        try:
-            if found:
-                _t = time.time()
-                meta = read_metadata(abs_p)
-                merged = _merge_regions(meta["regions"], found)
-                update_file(abs_p, set={"regions": merged}, meta=meta)
-                _face_t["meta"] += time.time() - _t
-                _t = time.time()
-                if faces:
-                    _cache_faces(rel, bgr, found)
-                    _face_dirty["v"] = True
-                if bodies:
-                    _cache_bodies(rel, bgr, found)   # same decoded image
-                    _body_dirty["v"] = True
-                _face_t["embed"] += time.time() - _t
-            _done(rel)
-        except Exception as e:
-            failed += 1
-            _face_err("image failed (%s): %s", rel, e)
-            try:
-                _done(rel)
-            except Exception as e2:
-                _face_err("mark-done FAILED for %s: %s", rel, e2)
-    return failed
+    if not _pipeline:
+        return len(rels)
+    return _pipeline.run_batch(rels, face_run=face_run, person_run=person_run,
+                               faces=faces, bodies=bodies)
 
 def _claim_face_job():
     """! @brief One unit of a FORCED face scan ("Scan faces" button) for the
@@ -583,37 +552,9 @@ def _register_face_source():
         "face", _claim_face_job, _face_process_one,
         key_of=lambda job: "face-scan")
 
-# -- Models-tab sweeps: Face detection and Person detection, each on its own --
-# switch, each marking only its own *_done column. The host batches files for
-# them (FACE_BATCH) so the detector still gets one forward pass per batch.
+# The background pass is the Models tab's People pipeline switch (person_pipeline
+# registers its sweep); bodies dirty mirrors _face_dirty for the body recluster.
 _body_dirty = {"v": False}
-
-def _face_sweep_pending(db, n):
-    rows = db.execute("SELECT rel_path FROM files WHERE COALESCE(face_done,0)=0 "
-                      "AND media_kind='image' ORDER BY rel_path LIMIT ?", (n,)).fetchall()
-    if not rows and _face_dirty["v"]:            # drained: trailing cluster pass
-        _face_dirty["v"] = False
-        HOST.set_status("Face scan: clustering...")
-        HOST.set_status(f"Face scan: done ({_recluster()} cluster(s)).")
-    return [r[0] for r in rows]
-
-def _face_sweep_run(rels, fps, handle):
-    _face_detect_batch(rels, face_run=handle, faces=True, bodies=False)
-
-def _body_sweep_pending(db, n):
-    rows = db.execute("SELECT rel_path FROM files WHERE COALESCE(body_done,0)=0 "
-                      "AND media_kind='image' ORDER BY rel_path LIMIT ?", (n,)).fetchall()
-    if not rows and _body_dirty["v"]:
-        _body_dirty["v"] = False
-        HOST.set_status(f"Body scan: done ({_recluster_bodies()} cluster(s)).")
-    return [r[0] for r in rows]
-
-def _body_sweep_run(rels, fps, handle):
-    _face_detect_batch(rels, person_run=handle, faces=False, bodies=True)
-
-def _register_sweeps():
-    HOST.add_background_sweep("detect.faces", _face_sweep_pending, _face_sweep_run, batch=FACE_BATCH)
-    HOST.add_background_sweep("detect.persons", _body_sweep_pending, _body_sweep_run, batch=FACE_BATCH)
 
 def _mark_face_done(rel: str) -> None:
     """! @brief Mark a file's face-boxing pass complete."""
@@ -631,9 +572,20 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
     extra_where = ""
     if table == "face_regions":
         extra_where = " AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0"
+    deny_cols = ", COALESCE(not_name,''), COALESCE(not_cluster,-1)" if table == "face_regions" else ", '', -1"
     rows = _db().execute(
-        f"SELECT id,embedding,embed_mode,name,confirmed,cluster_id FROM {table} "
+        f"SELECT id,embedding,embed_mode,name,confirmed,cluster_id,rel_path{deny_cols} FROM {table} "
         f"WHERE embedding IS NOT NULL{extra_where}").fetchall()
+    # "not this person" (api_face_split): never back into that name / cluster
+    not_name = {r[0]: r[7] for r in rows if r[7]}
+    not_cluster = {r[0]: r[8] for r in rows if r[8] is not None and r[8] >= 0}
+    rows = [r[:7] for r in rows]
+    if table == "face_regions":
+        # faces in covers / excluded folders join nobody (unless someone named them)
+        excl = {}
+        rows = [r for r in rows if r[4] or not excl.setdefault(r[6], bool(people_excluded(r[6])))]
+        detach_excluded_faces()
+    rows = [r[:6] for r in rows]
     if not rows:
         return 0
     by_mode = {}
@@ -653,6 +605,7 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
             continue
         labels = fs["cluster"](vecs, mode=mode, eps=eps_for(mode))
         labels = _enforce_confirmed_names(ids, labels, name_by_id)
+        labels = _drop_denied(ids, labels, name_by_id, not_name)
         for i, lab in zip(ids, labels):
             if int(lab) >= 0:
                 new_members.setdefault(int(lab) + base, []).append(i)
@@ -673,10 +626,23 @@ def _recluster_table(table: str, default_mode: str, eps_for) -> int:
         taken.add(want); assign[lab] = want
     updates = [(-1, i) for i in old_by_id]
     for lab, members in new_members.items():
-        updates += [(assign[lab], i) for i in members]
+        updates += [(-1 if not_cluster.get(i) == assign[lab] else assign[lab], i) for i in members]
     for cid, rid in updates:
         _rows(table, "id=?", (rid,), set={"cluster_id": cid})
     return len(new_members)
+
+def _drop_denied(ids, labels, name_by_id, not_name):
+    """! @brief A face a user said is NOT someone leaves any cluster that carries that
+    confirmed name (it stays unclustered, for the user to name or leave)."""
+    if not not_name:
+        return labels
+    names = {}
+    for rid, lab in zip(ids, labels):
+        if lab >= 0 and name_by_id.get(rid):
+            names.setdefault(lab, set()).add(name_by_id[rid])
+    return [-1 if lab >= 0 and not_name.get(rid) and not_name[rid] in names.get(lab, ()) else lab
+            for rid, lab in zip(ids, labels)]
+
 
 def _enforce_confirmed_names(ids, labels, name_by_id):
     """! @brief Never let one cluster hold two different confirmed names.
@@ -1177,6 +1143,127 @@ def _cluster_outlier_dists(cluster_ids):
             dists[fid] = float(1.0 - float(np.dot(vv / vn, centroid)))
     return dists
 
+# -- gender / birth year per person ------------------------------------------------
+# A per-face gender call is a guess with a confidence, and a per-face age is only
+# meaningful against the date the photo was taken. So a person gets:
+#   gender  only when enough faces call it confidently and nearly all agree
+#           (a 51/49 split is "unsure", not "male");
+#   born    a birth-year range from (photo year - estimated age) over dated photos,
+#           never an average age across decades of photos.
+_GENDER_SURE = 0.25        # a face votes when its p_male is <= .25 or >= .75
+_YEAR_S = 365.25 * 86400.0
+# capture dates only: d_digitized is the scan date of an old print, d_modified a file time
+_PHOTO_EPOCH = "COALESCE(files.d_original_epoch, files.d_capture_epoch, files.d_actual_epoch)"
+
+def _gender_of(rows, min_faces: int, min_share: float) -> dict:
+    """! @brief {gender: 'M'|'F'|'?', gender_share, gender_faces} from per-face (p_male,
+    gender) rows; {} when no face has a call. '?' = too few confident faces, or
+    they don't agree by min_share."""
+    votes = []
+    for p_male, g in rows:
+        if p_male is not None:
+            if abs(float(p_male) - 0.5) >= _GENDER_SURE:
+                votes.append(float(p_male) >= 0.5)
+        elif g in ("M", "F"):                     # rows from before p_male was kept
+            votes.append(g == "M")
+    if not votes:
+        return {}
+    n, m = len(votes), sum(votes)
+    share = max(m, n - m) / float(n)
+    sure = n >= min_faces and share >= min_share
+    return {"gender": ("M" if m > n - m else "F") if sure else "?",
+            "gender_lean": "M" if m > n - m else "F" if m < n - m else "",
+            "gender_share": round(share, 2), "gender_faces": n}
+
+def _wquantile(vals, weights, q: float) -> float:
+    """! @brief Weighted quantile (q in 0..1) of vals."""
+    order = np.argsort(vals)
+    v, w = np.asarray(vals, np.float64)[order], np.asarray(weights, np.float64)[order]
+    c = np.cumsum(w) - 0.5 * w
+    return float(np.interp(q * w.sum(), c, v))
+
+def _birth_of(rows) -> dict:
+    """! @brief {born, born_lo, born_hi, born_faces} from per-face (age, photo epoch) rows.
+    Each dated face says born = photo year - age. Young faces weigh more (an age
+    model is off by a year or two on a child, by five or more on an adult); faces
+    more than 15 years from the first median are dropped as a wrong date or a
+    stranger in the cluster. One dated face gives a wide range, none gives {}."""
+    pts = [(1970.0 + float(ep) / _YEAR_S - float(a), 1.0 / (4.0 + float(a)))
+           for a, ep in rows if a is not None and ep is not None and float(ep) > 0]
+    if not pts:
+        return {}
+    b, w = [p[0] for p in pts], [p[1] for p in pts]
+    if len(pts) == 1:
+        age = 1.0 / w[0] - 4.0
+        pad = max(2.0, 0.25 * age)
+        return {"born": int(round(b[0])), "born_lo": int(round(b[0] - pad)),
+                "born_hi": int(round(b[0] + pad)), "born_faces": 1}
+    med = _wquantile(b, w, 0.5)
+    keep = [(x, y) for x, y in zip(b, w) if abs(x - med) <= 15.0] or list(zip(b, w))
+    b, w = [k[0] for k in keep], [k[1] for k in keep]
+    return {"born": int(round(_wquantile(b, w, 0.5))), "born_lo": int(np.floor(_wquantile(b, w, 0.25))),
+            "born_hi": int(np.ceil(_wquantile(b, w, 0.75))), "born_faces": len(b)}
+
+def _attach_attributes(clusters: list) -> None:
+    """! @brief Gender (with how sure) and birth-year range on each face cluster. A gender
+    or birthday the user set on the person record is shown instead of the estimate
+    (`*_src` = "user"); nothing here writes to the record."""
+    ids = [c["id"] for c in clusters]
+    if not ids:
+        return
+    by = {}
+    for i in range(0, len(ids), 900):
+        part = ids[i:i + 900]
+        for cid, p_male, g, age, ep in _db().execute(
+                f"SELECT f.cluster_id, f.p_male, f.gender, f.age, {_PHOTO_EPOCH} "
+                "FROM face_regions f LEFT JOIN files ON files.rel_path=f.rel_path "
+                f"WHERE f.cluster_id IN ({','.join('?' * len(part))}) "
+                "AND COALESCE(f.unknown,0)=0 AND COALESCE(f.not_face,0)=0", part).fetchall():
+            by.setdefault(cid, []).append((p_male, g, age, ep))
+    min_faces = int(state.get("person_gender_min_faces") or 3)
+    min_share = float(state.get("person_gender_min_share") or 0.8)
+    descs, by_cluster = _person_meta()
+    for c in clusters:
+        rows = by.get(c["id"]) or []
+        g = _gender_of([(r[0], r[1]) for r in rows], min_faces, min_share)
+        b = _birth_of([(r[2], r[3]) for r in rows])
+        c.update(g)
+        c.update(b)
+        c["gender_src"] = "faces" if g else ""
+        c["born_src"] = "faces" if b else ""
+        # What the user set on the person record wins; the estimate is only kept
+        # beside it (gender_est / born_est) when it disagrees, as a hint, never a write.
+        bio = (descs.get(by_cluster.get(c["id"]), {}) or {}).get("bio") or {}
+        ug = {"male": "M", "female": "F"}.get(str(bio.get("gender") or "").lower())
+        if ug:
+            if g.get("gender") in ("M", "F") and g["gender"] != ug:
+                c["gender_est"] = g["gender"]
+            c.update(gender=ug, gender_src="user")
+        m = re.match(r"\s*(\d{4})", str(bio.get("birthday") or ""))
+        if m:
+            y = int(m.group(1))
+            if b and not (b["born_lo"] <= y <= b["born_hi"]):
+                c["born_est"] = f"{b['born_lo']}-{b['born_hi']}"
+            c.update(born=y, born_lo=y, born_hi=y, born_src="user")
+
+def _attach_name_hints(clusters: list) -> None:
+    """! @brief An unnamed cluster's most suggested name (metadata / LLM / known-person
+    match), with how many of its faces carry it, as `name_hint` / `name_hint_n`."""
+    ids = [c["id"] for c in clusters if not c.get("name")]
+    if not ids:
+        return
+    ph = ",".join("?" * len(ids))
+    best = {}
+    for cid, hint, n in _db().execute(
+            f"SELECT cluster_id, name_hint, COUNT(*) FROM face_regions WHERE cluster_id IN ({ph}) "
+            "AND COALESCE(name_hint,'')<>'' AND COALESCE(confirmed,0)=0 "
+            "GROUP BY cluster_id, name_hint", ids).fetchall():
+        if n > best.get(cid, ("", 0))[1]:
+            best[cid] = (hint, n)
+    for c in clusters:
+        if c["id"] in best:
+            c["name_hint"], c["name_hint_n"] = best[c["id"]]
+
 def api_face_clusters():
     """! @brief Clusters for the Faces tab, biggest first. Unnamed clusters lead.
 
@@ -1185,21 +1272,14 @@ def api_face_clusters():
     the least-certain / most-distinct faces to the bottom of each group, making the
     one or two wrongly-merged faces easy to spot and deny."""
     clusters, singles = _cluster_summary(
-        "face_regions", "AVG(COALESCE(drawn,0))",
+        "face_regions", "",
         "id,rel_path,cx,cy,w,h,cluster_id", "faces",
         lambda r: {"id": r[0], "rel": r[1], "cx": r[2], "cy": r[3],
                    "w": r[4], "h": r[5]},
-        extra_to_fields=lambda row: {"drawn": round(float(row[5] or 0.0), 3)},
         flag_filter="COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0",
         sample_limit=60)
-    # Drawn-looking clusters are folded away (not deleted) so the threshold can
-    # be tuned after the fact; ?show_drawn=1 lists them too.
-    hide_at = float(state.get("face_hide_drawn") if state.get("face_hide_drawn") is not None else 0.55)
-    drawn_hidden = 0
-    if hide_at < 1.0 and request.args.get("show_drawn", "") not in ("1", "true"):
-        keep = [c for c in clusters if c["name"] or c["drawn"] < hide_at]
-        drawn_hidden = len(clusters) - len(keep)
-        clusters = keep
+    _attach_name_hints(clusters)
+    _attach_attributes(clusters)
     dists = _cluster_outlier_dists([c["id"] for c in clusters])
     if dists:
         for c in clusters:
@@ -1223,7 +1303,7 @@ def api_face_clusters():
     # Per-viewer favourites lead; hidden people only with ?show_hidden=1.
     clusters, hidden_n = _people_filter_sort(_annotate(clusters, cluster_key="id"))
     return jsonify({"clusters": clusters, "unclustered": singles,
-                    "unknown": unknown_n, "drawn_hidden": drawn_hidden,
+                    "unknown": unknown_n,
                     "hidden_people": hidden_n,
                     "bodies": _body_on(),
                     "identity": bool(_faces() and _faces()["have_identity_embedder"]())})
@@ -1289,7 +1369,7 @@ def api_body_deny():
     d = request.json or {}
     bid = int(d.get("id", -1))
     if bid < 0:
-        return jsonify({"success": False, "error": "id required"})
+        return jsonify({"success": False, "error": tr("msg.id_required")})
     db = _db()
     _rows("body_regions", "id=? AND COALESCE(confirmed,0)=0", (bid,),
           set={"cluster_id": -1, "face_id": None, "name": ""}, commit=True)
@@ -1302,7 +1382,7 @@ def api_body_name():
     cid  = int(d.get("cluster_id", -1))
     name = (d.get("name") or "").strip()
     if cid < 0 or not name:
-        return jsonify({"success": False, "error": "cluster_id and name required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_and_name")})
     rows = _db().execute(
         "SELECT rel_path,cx,cy,w,h FROM body_regions WHERE cluster_id=?",
         (cid,)).fetchall()
@@ -1402,7 +1482,7 @@ def api_person_tag_suggestions(cluster_id):
     can grey them out."""
     person_uuid = person_for_cluster(cluster_id, create=True)
     if not person_uuid:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     desc = personlib.read(MEDIA_DIR, person_uuid) or {}
     have = set()
     for k in personlib.LIST_FIELDS:
@@ -1420,7 +1500,7 @@ def api_person_get(cluster_id):
     stored date disagrees with their embedding era (advisory, never auto-applied)."""
     person_uuid = person_for_cluster(cluster_id, create=True)
     if not person_uuid:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     desc = personlib.read(MEDIA_DIR, person_uuid)
     for app in desc["appearances"]:
         app["has_tpose"] = personlib.read_member(
@@ -1651,14 +1731,15 @@ def api_face_progress():
     idle_wait = 0 if forced else max(0, int(60 - (time.time() - _last_activity())))
     return jsonify({"success": True, "pending": pending, "total": total,
                     "faces": cached, "done": total - pending,
-                    "enabled": bool(HOST.broker.variant("detect.faces")["background"]),
+                    "enabled": bool(HOST.broker.variant("people.pipeline")["background"]),
                     "forced": forced, "idle_wait": idle_wait,
                     "identity": bool(fs and fs["have_identity_embedder"]()),
                     # '' when healthy. Non-empty means the detector never loaded,
                     # so every image will scan clean with zero faces -- the pane
                     # must say so rather than report a cheerful "all caught up".
                     "model_error": fs["face_model_error"]() if fs else "faces module disabled",
-                    "face_detector": HOST.broker.selected_id("detect.faces"),
+                    "face_detector": (_pipeline.face_backend() if _pipeline
+                                      else HOST.broker.selected_id("detect.faces")),
                     "face_recognition": fs["recognition_model"]() if fs else "",
                     "status": state.get("status_text", "")})
 
@@ -1669,7 +1750,7 @@ def api_face_name():
     cid  = int(d.get("cluster_id", -1))
     name = (d.get("name") or "").strip()
     if cid < 0 or not name:
-        return jsonify({"success": False, "error": "cluster_id and name required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_and_name")})
 
     rows = _db().execute(
         "SELECT rel_path,cx,cy,w,h FROM face_regions WHERE cluster_id=?",
@@ -1703,7 +1784,7 @@ def api_face_split():
         ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
 
     db = _db()
     ph = ",".join("?" * len(ids))
@@ -1718,8 +1799,25 @@ def api_face_split():
               set={"cluster_id": new_id, "name": "", "confirmed": 0}, commit=True)
         return jsonify({"success": True, "cluster_id": new_id, "moved": len(ids)})
 
-    _rows("face_regions", f"id IN ({ph})", ids, set={"cluster_id": -1}, commit=True)
-    return jsonify({"success": True, "moved": len(ids)})
+    # "Not this person": out of the cluster, and no longer named as that person, in the
+    # index and in the file - a face that kept its confirmed name was put straight
+    # back by the next recluster (confirmed names seed it). not_name / not_cluster
+    # remember who it is NOT, so clustering never files it there again.
+    rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, cluster_id, COALESCE(name,''), "
+                      f"COALESCE(confirmed,0), COALESCE(not_name,'') FROM face_regions WHERE id IN ({ph})",
+                      ids).fetchall()
+    touched = set()
+    for fid, rel, cx, cy, w, h, cid, name, conf, not_name in rows:
+        if name and conf and HOST.check_path(rel, True):
+            _write_region_name(rel, cx, cy, w, h, "", False)
+            touched.add(rel)
+        _rows("face_regions", "id=?", (fid,),
+              set={"cluster_id": -1, "name": "", "confirmed": 0, "user_set": 1,
+                   "not_name": name or not_name, "not_cluster": cid if cid is not None and cid >= 0 else -1})
+    db.commit()
+    if touched:
+        push_face_flags(sorted(touched))
+    return jsonify({"success": True, "moved": len(rows)})
 
 # -- per-region user decisions in the file (Xmp.cim.Data, key "people") -------
 ## @brief Key of this module's per-file data in Xmp.cim.Data.
@@ -1884,7 +1982,7 @@ def api_face_not_face():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     rows = _face_rows_by_ids(ids)
     for _id, rel, cx, cy, _w, _h, _n in rows:
         _strip_mwg_region(rel, cx, cy)
@@ -1909,7 +2007,7 @@ def api_face_unknown():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     db = _db()
     ph = ",".join("?" * len(ids))
     _rows("face_regions", f"id IN ({ph})", [int(i) for i in ids], commit=True,
@@ -1929,9 +2027,9 @@ def api_face_unknown_cluster():
     try:
         cluster_id = int(d.get("cluster_id", -1))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     if cluster_id < 0:
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     db = _db()
     rels = _rels_of_cluster(cluster_id)
     n = _rows("face_regions", "cluster_id=?", (cluster_id,), commit=True,
@@ -1951,13 +2049,13 @@ def api_face_not_real_cluster():
     except (TypeError, ValueError):
         cluster_id = -1
     if cluster_id < 0:
-        return jsonify({"success": False, "error": "cluster_id required"})
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
     db = _db()
     rows = db.execute(
         "SELECT id, rel_path, cx, cy, embedding, embed_mode FROM face_regions WHERE cluster_id=?",
         (cluster_id,)).fetchall()
     if not rows:
-        return jsonify({"success": False, "error": "no such cluster"})
+        return jsonify({"success": False, "error": tr("msg.no_such_cluster")})
     vecs = [np.frombuffer(r[4], np.float32) for r in rows if r[4]]
     remembered = False
     if vecs:
@@ -1987,13 +2085,86 @@ def api_face_unmark():
         one = int(d.get("id", -1)); ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no face id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_face_ids")})
     db = _db()
     ph = ",".join("?" * len(ids))
     _rows("face_regions", f"id IN ({ph})", [int(i) for i in ids],
           set={"unknown": 0, "not_face": 0}, commit=True)
     push_face_flags(_rels_of_face_ids(ids))
     return jsonify({"success": True, "unmarked": len(ids)})
+
+def api_face_cluster_faces():
+    """! @brief Every face of one person, a page at a time, for working through a
+    big person in the People tab (the cluster listing carries only a sample).
+    Query: cluster_id, offset (0), limit (200, max 500), order: 'uncertain'
+    (farthest from the person's average face first: the likely mistakes),
+    'newest' or 'oldest' (by photo date).
+    @return {"success", "faces": [{id, rel, cx, cy, w, h, dist}], "total", "offset"}."""
+    try:
+        cid = int(request.args.get("cluster_id", -1))
+        offset = max(0, int(request.args.get("offset", 0)))
+        limit = max(1, min(500, int(request.args.get("limit", 200))))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": tr("msg.bad_paging")}), 400
+    if cid < 0:
+        return jsonify({"success": False, "error": tr("msg.cluster_required")}), 400
+    order = request.args.get("order", "uncertain")
+    rows = _db().execute(
+        "SELECT r.id, r.rel_path, r.cx, r.cy, r.w, r.h, f.d_original_epoch FROM face_regions r "
+        "LEFT JOIN files f ON f.rel_path=r.rel_path "
+        "WHERE r.cluster_id=? AND COALESCE(r.unknown,0)=0 AND COALESCE(r.not_face,0)=0",
+        (cid,)).fetchall()
+    rows = [r for r in rows if HOST.check_path(r[1])]
+    dists = _cluster_outlier_dists([cid])
+    if order == "newest":
+        rows.sort(key=lambda r: (r[6] is None, -(r[6] or 0), r[0]))
+    elif order == "oldest":
+        rows.sort(key=lambda r: (r[6] is None, r[6] or 0, r[0]))
+    else:
+        rows.sort(key=lambda r: (-dists.get(r[0], 0.0), r[0]))
+    page = rows[offset:offset + limit]
+    faces = [{"id": r[0], "rel": r[1], "cx": r[2], "cy": r[3], "w": r[4], "h": r[5],
+              **({"dist": round(dists[r[0]], 4)} if r[0] in dists else {})} for r in page]
+    return jsonify({"success": True, "faces": faces, "total": len(rows), "offset": offset})
+
+def api_face_merge_candidates():
+    """! @brief How alike every other face cluster looks to `cluster_id`: cosine
+    similarity of the cluster centroids (same embedding only), for the merge picker
+    to rank look-alikes. Ranking only: nothing is merged here.
+    @return {"success", "similar": {cluster_id: similarity -1..1}}."""
+    try:
+        target = int(request.args.get("cluster_id", -1))
+    except (TypeError, ValueError):
+        target = -1
+    if target < 0:
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
+    rows = _db().execute(
+        "SELECT cluster_id, embed_mode, embedding FROM face_regions WHERE cluster_id>=0 "
+        "AND embedding IS NOT NULL AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0").fetchall()
+    sums = {}
+    for cid, mode, blob in rows:
+        v = np.frombuffer(blob, np.float32)
+        if not v.size:
+            continue
+        n = float(np.linalg.norm(v)) or 1.0
+        key = (cid, mode or "", v.size)
+        if key in sums:
+            sums[key] += v / n
+        else:
+            sums[key] = (v / n).astype(np.float32)
+    cents = {}
+    for (cid, mode, size), acc in sums.items():
+        n = float(np.linalg.norm(acc)) or 1.0
+        cents.setdefault(cid, {})[(mode, size)] = acc / n
+    mine = cents.get(target) or {}
+    similar = {}
+    for cid, by in cents.items():
+        if cid == target:
+            continue
+        shared = [k for k in by if k in mine]
+        if shared:
+            similar[cid] = round(max(float(np.dot(mine[k], by[k])) for k in shared), 3)
+    return jsonify({"success": True, "similar": similar})
 
 def api_face_merge():
     """! @brief Merge face cluster `src` into `dst` (both become one).
@@ -2008,13 +2179,13 @@ def api_face_merge():
     over. Everything in `src` is repointed to `dst`."""
     d = request.json or {}
     if not d.get("confirm"):
-        return jsonify({"success": False, "error": "merge not confirmed"})
+        return jsonify({"success": False, "error": tr("msg.merge_unconfirmed")})
     try:
         src = int(d.get("src", -1)); dst = int(d.get("dst", -1))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "src and dst required"})
+        return jsonify({"success": False, "error": tr("msg.src_dst")})
     if src < 0 or dst < 0 or src == dst:
-        return jsonify({"success": False, "error": "need two distinct clusters"})
+        return jsonify({"success": False, "error": tr("msg.two_clusters")})
     db = _db()
     dname = db.execute(
         "SELECT name FROM face_regions WHERE cluster_id=? AND name<>'' LIMIT 1",
@@ -2034,6 +2205,142 @@ def api_face_merge():
     return jsonify({"success": True, "cluster_id": dst, "moved": moved,
                     "name": keep_name})
 
+def _kmeans_cos(X, k, iters=30):
+    """! @brief Spherical k-means on unit rows (deterministic k-means++ start).
+    @return a label per row."""
+    rng = np.random.default_rng(0)
+    cent = [X[int(rng.integers(len(X)))]]
+    for _ in range(1, k):
+        d = 1.0 - np.max(X @ np.asarray(cent).T, axis=1)
+        d = np.clip(d, 0, None) ** 2
+        cent.append(X[int(np.argmax(d))] if d.sum() <= 0 else X[int(rng.choice(len(X), p=d / d.sum()))])
+    C = np.asarray(cent, dtype=np.float32)
+    lab = np.zeros(len(X), dtype=int)
+    for it in range(iters):
+        new = np.argmax(X @ C.T, axis=1)
+        if it and np.array_equal(new, lab):
+            break
+        lab = new
+        for j in range(k):
+            m = X[lab == j]
+            if len(m):
+                c = m.sum(axis=0); C[j] = c / (np.linalg.norm(c) or 1.0)
+    return lab.tolist()
+
+
+def _split_groups(cid: int, k: int = 0):
+    """! @brief Split one face cluster into look-alike groups by its embeddings.
+    @param k  number of groups; 0 = what the clusterer finds at the library's radius
+              (two people merged by mistake come apart again), else spherical k-means.
+    @return [[face row id, ...], ...], biggest first ([] when there is nothing to split)."""
+    rows = _db().execute(
+        "SELECT id, embedding FROM face_regions WHERE cluster_id=? AND embedding IS NOT NULL "
+        "AND COALESCE(unknown,0)=0 AND COALESCE(not_face,0)=0", (cid,)).fetchall()
+    vecs = [(r[0], np.frombuffer(r[1], np.float32)) for r in rows]
+    if not vecs:
+        return []
+    width = max({len(v) for _i, v in vecs}, key=[len(v) for _i, v in vecs].count)
+    vecs = [(i, v) for i, v in vecs if len(v) == width]
+    ids = [i for i, _v in vecs]
+    X = np.asarray([v for _i, v in vecs], dtype=np.float32)
+    X /= np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
+    if len(ids) < 2:
+        return [ids]
+    labels = None
+    if not k:
+        fs = _faces()
+        if fs:
+            labels = fs["cluster"](list(X), eps=state.get("face_cluster_eps") or None)
+            if len({l for l in labels if l >= 0}) < 2:
+                labels = None               # one tight group: fall back to two halves
+        k = 2
+    if labels is None:
+        labels = _kmeans_cos(X, max(2, min(int(k), len(ids))))
+    groups = {}
+    for i, lab in zip(range(len(ids)), labels):
+        if lab >= 0:
+            groups.setdefault(int(lab), []).append(i)
+    # faces the clusterer left alone join the group whose centre they're nearest
+    loose = [i for i, lab in enumerate(labels) if lab < 0]
+    if loose and groups:
+        keys = list(groups)
+        C = np.asarray([X[groups[g]].sum(axis=0) for g in keys])
+        C /= np.maximum(np.linalg.norm(C, axis=1, keepdims=True), 1e-9)
+        for i, g in zip(loose, np.argmax(X[loose] @ C.T, axis=1)):
+            groups[keys[int(g)]].append(i)
+    return sorted(([ids[i] for i in g] for g in groups.values()), key=len, reverse=True)
+
+
+def api_face_regroup():
+    """! @brief Split a person who is really several (two people merged by mistake).
+    POST {cluster_id, k?: 0 = find the groups, n = that many} -> a preview:
+      {groups: [{ids: [face id], count, names: {name: n}, faces: [sample]}]}
+    POST {cluster_id, groups: [[face id]], keep: i, names?: {i: name}} applies it: group
+    `keep` stays the person; every other group becomes a person of its own, unnamed
+    (its faces lose the person's name, in the files too) or named from `names`."""
+    d = request.json or {}
+    try:
+        cid = int(d.get("cluster_id", -1))
+    except (TypeError, ValueError):
+        cid = -1
+    if cid < 0:
+        return jsonify({"success": False, "error": tr("msg.cluster_required")})
+    db = _db()
+    if "groups" not in d:
+        try:
+            k = max(0, min(12, int(d.get("k") or 0)))
+        except (TypeError, ValueError):
+            k = 0
+        out = []
+        for ids in _split_groups(cid, k):
+            ph = ",".join("?" * len(ids))
+            rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, name, confirmed FROM face_regions "
+                              f"WHERE id IN ({ph})", ids).fetchall() if ids else []
+            names = {}
+            for r in rows:
+                if r[7] and r[6]:
+                    names[r[6]] = names.get(r[6], 0) + 1
+            step = max(1, len(rows) // 12)
+            out.append({"ids": ids, "count": len(ids), "names": names,
+                        "faces": [{"id": r[0], "rel": r[1], "cx": r[2], "cy": r[3], "w": r[4], "h": r[5]}
+                                  for r in rows[::step][:12]]})
+        return jsonify({"success": True, "cluster_id": cid, "groups": out})
+    groups = d.get("groups")
+    if not isinstance(groups, list) or len(groups) < 2:
+        return jsonify({"success": False, "error": tr("msg.regroup_two_groups")})
+    try:
+        groups = [[int(i) for i in g] for g in groups]
+        keep = int(d.get("keep", 0))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": tr("msg.regroup_two_groups")})
+    names = {int(k): str(v).strip() for k, v in (d.get("names") or {}).items() if str(v).strip()}
+    member = {r[0] for r in db.execute("SELECT id FROM face_regions WHERE cluster_id=?", (cid,))}
+    top = db.execute("SELECT COALESCE(MAX(cluster_id), -1) FROM face_regions").fetchone()[0]
+    made, files = [], 0
+    for gi, ids in enumerate(groups):
+        ids = [i for i in ids if i in member]       # only this person's faces
+        if not ids:
+            continue
+        name = names.get(gi)
+        ph = ",".join("?" * len(ids))
+        if gi == keep:
+            if name:
+                _rows("face_regions", f"id IN ({ph})", ids, set={"name": name})
+            continue
+        top += 1
+        rows = db.execute(f"SELECT id, rel_path, cx, cy, w, h, name, confirmed FROM face_regions "
+                          f"WHERE id IN ({ph})", ids).fetchall()
+        # the files hold the names: a face that leaves the person loses (or changes) it there
+        for r in rows:
+            if (r[7] and r[6]) or name:
+                files += bool(_write_region_name(r[1], r[2], r[3], r[4], r[5], name or "", bool(name)))
+        _rows("face_regions", f"id IN ({ph})", ids,
+              set={"cluster_id": top, "name": name or "", "confirmed": 1 if name else 0})
+        made.append({"cluster_id": top, "count": len(ids), "name": name or ""})
+    db.commit()
+    return jsonify({"success": True, "cluster_id": cid, "made": made, "files_written": files})
+
+
 def api_body_split():
     """! @brief Kick a wrong body out of its cluster (back to unclustered), or carve a
     selection into a new cluster. Same contract as /api/faces/split."""
@@ -2044,7 +2351,7 @@ def api_body_split():
         ids = [one] if one >= 0 else []
     ids = [int(i) for i in ids if int(i) >= 0]
     if not ids:
-        return jsonify({"success": False, "error": "no body id(s) given"})
+        return jsonify({"success": False, "error": tr("msg.no_body_ids")})
 
     db = _db()
     ph = ",".join("?" * len(ids))
@@ -2136,7 +2443,7 @@ def api_person_favorite():
     d = request.json or {}
     uid = _person_uuid_from(d)
     if not uid:
-        return jsonify({"success": False, "error": "no such person"})
+        return jsonify({"success": False, "error": tr("msg.no_such_person")})
     on = bool(d.get("on", True))
     set_favorite(uid, on)
     return jsonify({"success": True, "uuid": uid, "favorite": on})
@@ -2148,7 +2455,7 @@ def api_person_hide():
     d = request.json or {}
     uid = _person_uuid_from(d)
     if not uid:
-        return jsonify({"success": False, "error": "no such person"})
+        return jsonify({"success": False, "error": tr("msg.no_such_person")})
     hidden = bool(d.get("hidden", True))
     personlib.set_hidden(MEDIA_DIR, uid, hidden)
     return jsonify({"success": True, "uuid": uid, "hidden": hidden})
@@ -2286,7 +2593,7 @@ def _assign_target(d):
     if pid:
         desc = descs.get(str(pid))
         if desc is None:
-            return None, "no such person", None
+            return None, tr("msg.no_such_person"), None
         cids = desc["clusters"].get("face") or sorted(c for c, u in by_cluster.items() if u == desc["uuid"])
         target = cids[0] if cids else _new_cluster_id(descs)
         _link_cluster(desc, target)
@@ -2295,9 +2602,9 @@ def _assign_target(d):
         try:
             cid = int(cid)
         except (TypeError, ValueError):
-            return None, "bad cluster_id", None
+            return None, tr("msg.bad_cluster"), None
         if cid < 0:
-            return None, "bad cluster_id", None
+            return None, tr("msg.bad_cluster"), None
         uid = by_cluster.get(cid)
         nm = (descs[uid].get("name") or "").strip() if uid else ""
         if not nm:
@@ -2319,12 +2626,12 @@ def _face_request():
     d = request.json or {}
     rel = (d.get("filename") or "").strip()
     if rel and not HOST.check_path(rel, True):
-        return None, (jsonify({"success": False, "error": "forbidden"}), 403)
+        return None, (jsonify({"success": False, "error": tr("msg.forbidden")}), 403)
     row = _face_row(rel, d.get("face_id", d.get("id")), d.get("region"))
     if row is None:
-        return None, jsonify({"success": False, "error": "face not found"})
+        return None, jsonify({"success": False, "error": tr("msg.face_not_found")})
     if not HOST.check_path(row[1], True):
-        return None, (jsonify({"success": False, "error": "forbidden"}), 403)
+        return None, (jsonify({"success": False, "error": tr("msg.forbidden")}), 403)
     return row, None
 
 
@@ -2342,8 +2649,9 @@ def api_face_assign():
     _write_region_name(rel, cx, cy, w, h, name, bool(name))
     _rows("face_regions", "id=?", (fid,), commit=True,
           set={"cluster_id": target, "name": name, "confirmed": 1 if name else 0,
-               "unknown": 0, "not_face": 0})
+               "unknown": 0, "not_face": 0, "user_set": 1, "not_name": "", "not_cluster": -1})
     push_face_flags([rel])
+    _embed_hand_face_later(fid)                 # a box drawn by hand has no vector yet
     return jsonify({"success": True, "face_id": fid, "cluster_id": target, "old_cluster_id": old,
                     "name": name, "uuid": uid})
 
@@ -2368,7 +2676,7 @@ def api_faces_in_file():
     @return {faces: [{id, cx, cy, w, h, cluster_id, name, unknown, uuid, favorite, hidden}]}."""
     rel = request.args.get("filename", "")
     if not rel or not HOST.check_path(rel, False):
-        return jsonify({"success": False, "error": "filename required"})
+        return jsonify({"success": False, "error": tr("msg.filename_required")})
     faces = [{"id": r[0], "cx": r[1], "cy": r[2], "w": r[3], "h": r[4],
               "cluster_id": r[5], "name": r[6] or "", "unknown": bool(r[7])}
              for r in _db().execute(

@@ -52,10 +52,15 @@ cv2, _HAVE_CV2 = optional_import("cv2")
 
 from . import seq_align
 
-try:
-    import media_types as mt
-except Exception:                       # pragma: no cover - app always has it
-    mt = None
+## @brief The app's media-type registry (host.media), set by the dedup module's register();
+## None until then (kind checks answer False, animated JXL is not decoded).
+mt = None
+
+
+def bind(media):
+    """! @brief Use the app's media-type registry (host.media)."""
+    global mt
+    mt = media
 
 ANIM_MAX_FRAMES = 30          # <= this many source frames: HEURDU (animation); more: HEURDUV (video)
 VIDEO_FPS = 1.0               # video sampling rate for signatures / naive / HEURDUV
@@ -166,16 +171,27 @@ def _resize(f: np.ndarray, fit=None, square=None) -> np.ndarray:
     return f
 
 
+## @brief ffmpeg's "every frame as it is" flag: -fps_mode passthrough (5.1+; FFmpeg 8 dropped
+## -vsync), -vsync 0 for older builds (Ubuntu 22.04 ships 4.4). Settled on the first call.
+_PASSTHROUGH = [["-fps_mode", "passthrough"], ["-vsync", "0"]]
+
+
 def _ffmpeg_frames(path, w, h, fps=None, max_frames=MAX_STEPS, timeout=600):
     """! @brief RGB uint8 [n, h, w, 3] from one ffmpeg pipe; fps None = every frame."""
     vf = (f"fps={fps:.6f}," if fps else "") + f"scale={w}:{h}:flags=area"
-    cmd = ["ffmpeg", "-v", "error", "-i", path, "-an", "-sn", "-vf", vf]
-    if not fps:
-        cmd += ["-vsync", "0"]
-    cmd += ["-frames:v", str(int(max_frames)), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    try:
-        out = subprocess.run(cmd, capture_output=True, timeout=timeout).stdout
-    except Exception:
+    for flag in (_PASSTHROUGH if not fps else [[]]):
+        cmd = ["ffmpeg", "-v", "error", "-i", path, "-an", "-sn", "-vf", vf, *flag,
+               "-frames:v", str(int(max_frames)), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        except Exception:
+            return None
+        if flag and b"Unrecognized option" in r.stderr and len(_PASSTHROUGH) > 1:
+            _PASSTHROUGH.remove(flag)          # this ffmpeg has the other one; keep using it
+            continue
+        out = r.stdout
+        break
+    else:
         return None
     n = len(out) // (w * h * 3)
     if n == 0:

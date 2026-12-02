@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "ISBNdb (books)",
+    "description": "Book metadata from isbndb.com. Needs an ISBNdb API key."
+  },
+  "fields": {
+    "metasrc_isbndb_key": {
+      "label": "ISBNdb API key"
+    }
+  }
+}

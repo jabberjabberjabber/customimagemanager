@@ -1,0 +1,51 @@
+{
+  "module": {
+    "name": "gallery-dl fetcher",
+    "description": "Fetch images/galleries from boorus and many sites via gallery-dl. Registers as a fetcher in the download queue."
+  },
+  "tabs": {
+    "gdl_sites": "Fetch sites"
+  },
+  "msg": {
+    "no_gallery_dl_extractor_matches_that_url": "No gallery-dl extractor matches that URL.",
+    "no_url": "no url",
+    "site_required": "site required",
+    "url_required": "url required"
+  },
+  "ui": {
+    "sites": "Sites",
+    "add": "+ Add",
+    "pick": "Pick a site on the left, or add one by URL.",
+    "no_sites": "No sites yet.",
+    "add_prompt": "Site URL (any gallery-dl-supported page), or a gallery-dl site name:",
+    "unknown_site": "Unknown site.",
+    "load_failed": "Could not load site.",
+    "forget": "forget site",
+    "login": "Login",
+    "auth_none": "None (public)",
+    "auth_userpass": "Username & password",
+    "auth_cookies_text": "Cookies (paste)",
+    "auth_cookies_browser": "Cookies from a browser",
+    "username": "username",
+    "password_on_file": "password (on file - leave blank to keep)",
+    "password": "password",
+    "cookies_on_file": "Cookies on file - paste again to replace",
+    "cookies_ph": "Paste cookies.txt (Netscape) or name=value; name2=value2",
+    "fields": "Fields",
+    "fields_counts": "({n} known, {hidden} hidden)",
+    "show_hidden": "show hidden",
+    "sample_ph": "Sample post/gallery URL to (re)discover fields",
+    "check_fields": "Check fields",
+    "fields_help": "New fields are added to this list; nothing is ever removed. Use 👁 to hide a field you don't care about.",
+    "gdl_field": "gallery-dl field",
+    "maps_to": "maps to",
+    "advanced": "Advanced: raw gallery-dl options",
+    "save": "Save site",
+    "eye_title": "hide / show this field",
+    "enter_sample": "Enter a sample URL first.",
+    "checking": "Checking fields...",
+    "fields_failed": "Could not read fields.",
+    "new_fields": "{n} new field(s); {total} known.",
+    "forget_confirm": "Forget everything about {site} (fields, mapping, login, options)?"
+  }
+}

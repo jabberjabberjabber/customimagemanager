@@ -1,0 +1,60 @@
+{
+  "module": {
+    "name": "Remote access",
+    "description": "Reach this server from paired phones anywhere, without port forwarding. End-to-end encrypted."
+  },
+  "fields": {
+    "remote_access_builtin_gateways": {
+      "help": "Rendezvous servers that only introduce the two ends; no photo ever passes through them."
+    },
+    "remote_access_gateways": {
+      "label": "Extra gateways",
+      "help": "One host:port per line: your own machines running modules/remote_access/gateway.py (a small VPS is plenty). Any one gateway that answers is enough."
+    },
+    "remote_access_dht": {
+      "label": "Also use the BitTorrent DHT",
+      "help": "Works with no gateway at all (connecting takes up to a minute). The records are sealed: nobody else can read them or tell they belong to this server. On by default (it is what remote pairing codes rely on when there's no gateway); turn it off where firewalls block or flag BitTorrent traffic."
+    },
+    "remote_access_stun": {
+      "label": "STUN servers",
+      "help": "Used to learn this server's public address. One host:port per line."
+    },
+    "remote_access_port": {
+      "label": "UDP port",
+      "help": "0 picks a free one. If your router can forward a port (no CGNAT), forwarding this one UDP port makes every connection succeed."
+    },
+    "remote_access_target": {
+      "label": "This app's address (for the link)",
+      "help": "Where link connections are delivered; the app listens on 127.0.0.1:8000 by default."
+    }
+  },
+  "status": {
+    "not_running_why": "not running: {error}",
+    "not_running": "not running",
+    "link": "Link",
+    "listening": "listening on UDP {port} for {n} phone(s) / peer(s)",
+    "ipv4_only": ", IPv4 only",
+    "reachable_at": "Reachable at",
+    "no_address": "(no address yet)",
+    "gateway": "Gateway {host}",
+    "answered": "answered {s}s ago",
+    "no_answer": "no answer yet",
+    "announcing": "announcing...",
+    "announced": "announced on {n} node(s)",
+    "no_node": "no node took the record yet (attempt {n}, retrying with backoff)",
+    "dht": "DHT",
+    "dht_nodes": "DHT nodes",
+    "dht_nodes_value": "{nodes} known, {queries} queries sent",
+    "linked": "Linked: {name}",
+    "link_stats": "via {peer}, rtt {rtt} ms, {mb_in} MB in / {mb_out} MB out",
+    "to_peer": "To family peer {name}",
+    "linked_via": "linked via {via}",
+    "not_linked": "not linked",
+    "warning": "Warning",
+    "no_way": "no gateway and the DHT is off: phones cannot find this server"
+  },
+  "info": {
+    "title": "Remote access",
+    "description": "The direct link to paired phones and family peers."
+  }
+}

@@ -55,25 +55,17 @@
     if (document.getElementById('cim-user-badge')) return;
     const b = document.createElement('div');
     b.id = 'cim-user-badge';
-    b.style.cssText = 'position:fixed;top:6px;right:10px;z-index:9999;' +
-      'font:12px system-ui;color:var(--cim-gray-300, #cbd5e1);display:flex;gap:8px;align-items:center';
+    b.style.cssText = 'display:flex;gap:8px;align-items:center';
     const admin = '';
     b.innerHTML =
-      '<span title="' + (state.user.source || '') + ' account">' +
+      '<span title="' + _t('users.account_source', { source: state.user.source || '' }) + '">' +
       (state.user.display_name || state.user.username) +
       (state.user.is_admin ? ' \u2605' : '') + '</span>' + admin +
       '<button id="cim-logout-btn" style="background:var(--cim-gray-600, #4b5563);color:var(--cim-gray-200, #e5e7eb);' +
-      'border:0;border-radius:6px;padding:3px 8px;cursor:pointer">Logout</button>';
-    document.body.appendChild(b);
+      'border:0;border-radius:6px;padding:3px 8px;cursor:pointer">' + _t('users.logout') + '</button>';
+    // the core's top-right corner (corner.js keeps whatever is under it clear)
+    if (window.CIMCorner) window.CIMCorner.add(b); else document.body.appendChild(b);
     document.getElementById('cim-logout-btn').onclick = state.logout;
-    /** @brief The badge floats over the top-right corner. Publish its width so a
-     *  layout whose header runs under that corner can leave room for it:
-     *  padding-right: calc(var(--cim-user-badge-w, 0px) + 16px).
-     */
-    const publish = () => document.documentElement.style.setProperty(
-      '--cim-user-badge-w', Math.ceil(b.getBoundingClientRect().width) + 'px');
-    publish();
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(publish).observe(b);
   }
 
   // --- admin user-management panel ----------------------------------------
@@ -93,32 +85,32 @@
         '<div style="background:var(--cim-gray-800, #1f2937);color:var(--cim-gray-200, #e5e7eb);border-radius:12px;' +
         'padding:20px;width:640px;max-width:92vw;max-height:86vh;overflow:auto">' +
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<h2 style="margin:0;font-size:16px">User management</h2>' +
+        '<h2 style="margin:0;font-size:16px">' + _t('users.title') + '</h2>' +
         '<button id="cim-um-close" style="background:none;border:0;color:var(--cim-gray-400, #9ca3af);' +
         'font-size:20px;cursor:pointer">&times;</button></div>' +
         '<div id="cim-um-mode" style="color:var(--cim-gray-400, #9ca3af);margin:4px 0 12px"></div>' +
         '<table style="width:100%;border-collapse:collapse" id="cim-um-table"></table>' +
-        '<h3 style="font-size:13px;margin:18px 0 6px">Add local user</h3>' +
+        '<h3 style="font-size:13px;margin:18px 0 6px">' + _t('users.add_local') + '</h3>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-        '<input id="cim-nu" placeholder="username" style="flex:1;min-width:120px;' +
+        '<input id="cim-nu" placeholder="' + _t('users.username') + '" style="flex:1;min-width:120px;' +
         'padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)">' +
-        '<input id="cim-np" placeholder="password" type="password" style="flex:1;min-width:120px;' +
+        '<input id="cim-np" placeholder="' + _t('users.password') + '" type="password" style="flex:1;min-width:120px;' +
         'padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)">' +
-        '<label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cim-na">admin</label>' +
-        '<select id="cim-na-role" title="role" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)"></select>' +
-        '<select id="cim-na-group" title="group" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)"></select>' +
+        '<label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cim-na">' + _t('users.admin') + '</label>' +
+        '<select id="cim-na-role" title="' + _t('users.role') + '" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)"></select>' +
+        '<button id="cim-na-group" type="button" title="' + _t('users.groups') + '" data-gids="[]" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);cursor:pointer">groups: none \u25be</button>' +
         '<button id="cim-add" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;' +
-        'padding:6px 12px;cursor:pointer">Add</button></div>' +
+        'padding:6px 12px;cursor:pointer">' + _t('common.add') + '</button></div>' +
         '<hr style="border:0;border-top:1px solid var(--cim-gray-700, #374151);margin:18px 0">' +
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<h3 style="font-size:13px;margin:0">Groups</h3></div>' +
+        '<h3 style="font-size:13px;margin:0">' + _t('users.groups_title') + '</h3></div>' +
         '<table style="width:100%;border-collapse:collapse;margin-top:6px" id="cim-grp-table"></table>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' +
-        '<input id="cim-ng" placeholder="new group name" style="flex:1;min-width:120px;' +
+        '<input id="cim-ng" placeholder="' + _t('users.new_group') + '" style="flex:1;min-width:120px;' +
         'padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)">' +
         '<select id="cim-ng-role" style="padding:6px;border-radius:6px;border:1px solid var(--cim-gray-700, #374151);background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb)"></select>' +
         '<button id="cim-grp-add" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;' +
-        'padding:6px 12px;cursor:pointer">Add group</button></div>' +
+        'padding:6px 12px;cursor:pointer">' + _t('users.add_group') + '</button></div>' +
         '<div id="cim-um-err" style="color:var(--cim-danger-400, #f87171);min-height:16px;margin-top:8px"></div>' +
         '</div>';
       const inner = modal.firstElementChild;
@@ -147,7 +139,7 @@
       if (cr.ok) _catalog = await cr.json();
     }
     const r = await window.fetch('/api/auth/groups');
-    if (!r.ok) { err('Failed to load groups'); return; }
+    if (!r.ok) { err(_t('users.groups_load_failed')); return; }
     const d = await r.json();
     _catalog = d.catalog || _catalog;
     _groups = d.groups || [];
@@ -157,31 +149,41 @@
     if (ngRole && !ngRole.options.length) ngRole.innerHTML = roleOptions('custom');
     const t = document.getElementById('cim-grp-table');
     if (!t) return;
-    t.innerHTML = '<tr style="text-align:left;color:var(--cim-gray-400, #9ca3af)"><th>Group</th><th>Role</th>' +
+    t.innerHTML = '<tr style="text-align:left;color:var(--cim-gray-400, #9ca3af)"><th>' + _t('users.col.group') + '</th><th>' + _t('users.col.members') + '</th><th>' + _t('users.col.role') + '</th>' +
+      '<th title="' + _t('users.col.ldap_dn_title') + '">' + _t('users.col.ldap_dn') + '</th>' +
       xfFor('group').map(f => '<th>' + esc(f.label) + '</th>').join('') + '<th></th></tr>';
     _groups.forEach(g => {
       const tr = document.createElement('tr');
       tr.style.borderTop = '1px solid var(--cim-gray-700, #374151)';
       tr.innerHTML =
         '<td style="padding:5px 0">' + esc(g.name) + '</td>' +
+        '<td>' + (g.member_count != null ? g.member_count : '') + '</td>' +
         '<td><select data-grole="' + g.id + '" style="background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);' +
         'border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:2px">' + roleOptions(g.role) + '</select></td>' +
+        '<td><input data-gdn="' + g.id + '" value="' + esc(g.ldap_dn || '') + '" placeholder="CN=...,OU=..." ' +
+        'style="width:100%;min-width:90px;background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);' +
+        'border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:2px"></td>' +
         xfFor('group').map(f => '<td>' + xfSelect(f, (g.extra || {})[f.key], 'data-gxf="' + f.key + '" data-gid="' + g.id + '"') + '</td>').join('') +
         '<td style="text-align:right;white-space:nowrap">' +
         '<button data-gfeat="' + g.id + '" style="background:var(--cim-accent2-800, #3730a3);color:var(--cim-accent2-100, #e0e7ff);border:0;' +
-        'border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">features</button>' +
+        'border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">' + _t('users.features') + '</button>' +
         '<button data-gdel="' + g.id + '" style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;' +
-        'border-radius:5px;padding:3px 8px;cursor:pointer">del</button></td>';
+        'border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('common.delete') + '</button></td>';
       t.appendChild(tr); tr._grp = g;
     });
     t.querySelectorAll('[data-grole]').forEach(s => s.onchange = async () => {
       const r2 = await post('/api/auth/groups/update', { id: +s.dataset.grole, role: s.value });
-      if (!r2.ok) err((await r2.json()).error || 'Update failed');
+      if (!r2.ok) err((await r2.json()).error || _t('users.update_failed'));
       refreshGroups(); refreshUsers();
+    });
+    t.querySelectorAll('[data-gdn]').forEach(s => s.onchange = async () => {
+      const r2 = await post('/api/auth/groups/update', { id: +s.dataset.gdn, ldap_dn: s.value });
+      if (!r2.ok) err((await r2.json()).error || _t('users.update_failed'));
+      refreshGroups();
     });
     t.querySelectorAll('[data-gxf]').forEach(s => s.onchange = async () => {
       const r2 = await post('/api/auth/groups/update', { id: +s.dataset.gid, extra: { [s.dataset.gxf]: s.value } });
-      if (!r2.ok) err((await r2.json()).error || 'Update failed');
+      if (!r2.ok) err((await r2.json()).error || _t('users.update_failed'));
       refreshGroups();
     });
     t.querySelectorAll('[data-gfeat]').forEach(b => b.onclick = () => {
@@ -189,9 +191,9 @@
       openFeatureEditor('group', g.id, g.name, g.perms || {});
     });
     t.querySelectorAll('[data-gdel]').forEach(b => b.onclick = async () => {
-      if (!confirm('Delete this group? Members will be ungrouped.')) return;
+      if (!confirm(_t('users.confirm_delete_group'))) return;
       const r2 = await post('/api/auth/groups/delete', { id: +b.dataset.gdel });
-      if (!r2.ok) err((await r2.json()).error || 'Delete failed');
+      if (!r2.ok) err((await r2.json()).error || _t('errors.delete_failed'));
       refreshGroups(); refreshUsers();
     });
   }
@@ -200,7 +202,7 @@
     const name = document.getElementById('cim-ng').value;
     const role = document.getElementById('cim-ng-role').value;
     const r = await post('/api/auth/groups/create', { name, role, extra: collectAdd('cim-ng-xf-', 'group') });
-    if (!r.ok) { err((await r.json()).error || 'Create failed'); return; }
+    if (!r.ok) { err((await r.json()).error || _t('users.create_failed')); return; }
     document.getElementById('cim-ng').value = '';
     refreshGroups();
   }
@@ -208,14 +210,42 @@
   function err(m) { const e = document.getElementById('cim-um-err'); if (e) e.textContent = m || ''; }
 
   function roleOptions(sel) {
-    const roles = (_catalog && _catalog.roles) || ['admin', 'uploader', 'viewer', 'custom'];
+    const roles = (_catalog && _catalog.roles) || ['admin', 'custom', 'user', 'uploader', 'viewer'];
     return roles.map(r =>
       '<option value="' + r + '"' + (r === sel ? ' selected' : '') + '>' + r + '</option>').join('');
   }
-  function groupOptions(sel) {
-    return '<option value="">- none -</option>' + _groups.map(g =>
-      '<option value="' + g.id + '"' + (g.id === sel ? ' selected' : '') + '>' +
-      esc(g.name) + '</option>').join('');
+  /** @brief Button text for a set of group ids ("groups: a, b" / "groups: none"). */
+  function groupLabel(ids) {
+    const names = (ids || []).map(id => (_groups.find(g => g.id === id) || {}).name).filter(Boolean);
+    return 'groups: ' + (names.length ? names.join(', ') : 'none') + ' \u25be';
+  }
+  /** @brief A checkbox popover under `btn` to pick several groups; onDone(ids) on close. */
+  function pickGroups(btn, ids, onDone) {
+    document.getElementById('cim-grp-pick')?.remove();
+    const cur = new Set(ids || []);
+    const box = document.createElement('div');
+    box.id = 'cim-grp-pick';
+    const r = btn.getBoundingClientRect();
+    box.style.cssText = 'position:fixed;z-index:10002;left:' + Math.round(r.left) + 'px;top:' + Math.round(r.bottom + 2) +
+      'px;background:var(--cim-gray-800, #1f2937);border:1px solid var(--cim-gray-600, #4b5563);border-radius:8px;' +
+      'padding:8px;max-height:260px;overflow:auto;min-width:180px;font:12px system-ui;color:var(--cim-gray-200, #e5e7eb)';
+    box.innerHTML = (_groups.length ? _groups.map(g =>
+      '<label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" value="' + g.id + '"' +
+      (cur.has(g.id) ? ' checked' : '') + '>' + esc(g.name) +
+      '<span style="color:var(--cim-gray-500, #6b7280)">(' + esc(g.role) + ')</span></label>').join('')
+      : '<div style="color:var(--cim-gray-500, #6b7280)">' + _t('users.no_groups') + '</div>') +
+      '<div style="text-align:right;margin-top:6px"><button type="button" style="background:var(--cim-accent-500, #4f7cff);' +
+      'color:#fff;border:0;border-radius:5px;padding:3px 10px;cursor:pointer">' + _t('users.done') + '</button></div>';
+    document.body.appendChild(box);
+    const close = () => {
+      const out = [...box.querySelectorAll('input:checked')].map(i => +i.value);
+      box.remove();
+      document.removeEventListener('mousedown', outside, true);
+      onDone(out);
+    };
+    const outside = e => { if (!box.contains(e.target) && e.target !== btn) close(); };
+    box.querySelector('button').onclick = close;
+    setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
   }
 
   // Account fields modules registered (host.add_account_field, e.g. layout):
@@ -255,7 +285,7 @@
   async function refreshUsers() {
     err('');
     const r = await window.fetch('/api/auth/users');
-    if (!r.ok) { err('Failed to load users'); return; }
+    if (!r.ok) { err(_t('users.load_failed')); return; }
     const d = await r.json();
     _groups = d.groups || [];
     _accountFields = d.account_fields || _accountFields;
@@ -264,18 +294,23 @@
       const cr = await window.fetch('/api/auth/features');
       if (cr.ok) _catalog = await cr.json();
     }
-    document.getElementById('cim-um-mode').textContent = 'Auth mode: ' + d.mode;
+    document.getElementById('cim-um-mode').textContent = _t('users.auth_mode', { mode: d.mode });
     // keep the "add user" role/group selectors current
     const naRole = document.getElementById('cim-na-role');
     if (naRole) naRole.innerHTML = roleOptions('custom');
     const naGrp = document.getElementById('cim-na-group');
-    if (naGrp) naGrp.innerHTML = groupOptions('');
+    if (naGrp) {
+      naGrp.textContent = groupLabel(JSON.parse(naGrp.dataset.gids || '[]'));
+      naGrp.onclick = () => pickGroups(naGrp, JSON.parse(naGrp.dataset.gids || '[]'), ids => {
+        naGrp.dataset.gids = JSON.stringify(ids); naGrp.textContent = groupLabel(ids);
+      });
+    }
 
     const t = document.getElementById('cim-um-table');
     t.innerHTML = '<tr style="text-align:left;color:var(--cim-gray-400, #9ca3af)">' +
-      '<th>User</th><th>Source</th><th>Admin</th><th>Role</th><th>Group</th>' +
+      ['user', 'source', 'admin', 'role', 'groups'].map(c => '<th>' + _t('users.col.' + c) + '</th>').join('') +
       xfFor('user').map(f => '<th>' + esc(f.label) + '</th>').join('') +
-      '<th>Disabled</th><th></th></tr>';
+      '<th>' + _t('users.col.disabled') + '</th><th></th></tr>';
     d.users.forEach(u => {
       const tr = document.createElement('tr');
       tr.style.borderTop = '1px solid var(--cim-gray-700, #374151)';
@@ -287,16 +322,16 @@
         '<td><select data-role="' + u.id + '"' + (u.is_admin ? ' disabled' : '') +
         ' style="background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:2px">' +
         roleOptions(u.role) + '</select></td>' +
-        '<td><select data-grp="' + u.id + '"' + (u.is_admin ? ' disabled' : '') +
-        ' style="background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:2px">' +
-        groupOptions(u.group_id) + '</select></td>' +
+        '<td><button type="button" data-grp="' + u.id + '"' + (u.is_admin ? ' disabled' : '') +
+        ' style="background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:2px 6px;cursor:pointer;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        esc(groupLabel(u.group_ids || (u.group_id ? [u.group_id] : []))) + '</button></td>' +
         xfFor('user').map(f => '<td>' + xfSelect(f, (u.extra || {})[f.key], 'data-uxf="' + f.key + '" data-uid="' + u.id + '"') + '</td>').join('') +
         '<td><input type="checkbox" ' + (u.disabled ? 'checked' : '') + ' data-d="' + u.id + '"></td>' +
         '<td style="text-align:right;white-space:nowrap">' +
         (u.is_admin ? '' : '<button data-feat="' + u.id + '" ' +
-          'style="background:var(--cim-accent2-800, #3730a3);color:var(--cim-accent2-100, #e0e7ff);border:0;border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">features</button>') +
+          'style="background:var(--cim-accent2-800, #3730a3);color:var(--cim-accent2-100, #e0e7ff);border:0;border-radius:5px;padding:3px 8px;cursor:pointer;margin-right:4px">' + _t('users.features') + '</button>') +
         '<button data-del="' + u.id + '" ' +
-        'style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;border-radius:5px;padding:3px 8px;cursor:pointer">del</button></td>';
+        'style="background:var(--cim-danger-900, #7f1d1d);color:var(--cim-danger-200, #fecaca);border:0;border-radius:5px;padding:3px 8px;cursor:pointer">' + _t('common.delete') + '</button></td>';
       t.appendChild(tr);
       tr._user = u;
     });
@@ -306,8 +341,14 @@
       update({ id: +cb.dataset.d, disabled: cb.checked }));
     t.querySelectorAll('[data-role]').forEach(s => s.onchange = () =>
       update({ id: +s.dataset.role, role: s.value }));
-    t.querySelectorAll('[data-grp]').forEach(s => s.onchange = () =>
-      update({ id: +s.dataset.grp, group_id: s.value ? +s.value : null }));
+    t.querySelectorAll('[data-grp]').forEach(b => b.onclick = () => {
+      const u = b.closest('tr')._user;
+      const before = u.group_ids || (u.group_id ? [u.group_id] : []);
+      pickGroups(b, before, ids => {
+        if (ids.length === before.length && ids.every(i => before.includes(i))) return;
+        update({ id: u.id, group_ids: ids }).then(refreshGroups);
+      });
+    });
     t.querySelectorAll('[data-uxf]').forEach(s => s.onchange = () =>
       update({ id: +s.dataset.uid, extra: { [s.dataset.uxf]: s.value } }));
     t.querySelectorAll('[data-del]').forEach(b => b.onclick = () => del(+b.dataset.del));
@@ -319,7 +360,7 @@
 
   // ---- per-user / per-group feature override editor ----------------------
   function openFeatureEditor(kind, id, label, perms) {
-    if (!_catalog) { err('Feature catalog not loaded'); return; }
+    if (!_catalog) { err(_t('users.features_not_loaded')); return; }
     let m = document.getElementById('cim-feat-modal');
     if (m) m.remove();
     m = document.createElement('div');
@@ -336,13 +377,13 @@
       '<div style="background:var(--cim-gray-800, #1f2937);color:var(--cim-gray-200, #e5e7eb);border-radius:12px;padding:20px;' +
       'width:460px;max-width:92vw;max-height:86vh;overflow:auto">' +
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
-      '<h2 style="margin:0;font-size:15px">Features | ' + esc(label) + '</h2>' +
+      '<h2 style="margin:0;font-size:15px">' + _t('users.features_for', { name: esc(label) }) + '</h2>' +
       '<button id="cim-feat-close" style="background:none;border:0;color:var(--cim-gray-400, #9ca3af);font-size:20px;cursor:pointer">&times;</button></div>' +
-      '<p style="color:var(--cim-gray-400, #9ca3af);margin:6px 0 12px">Per feature: default (role/group), inherit (feature default), or an explicit level - block &lt; read &lt; write.</p>' +
+      '<p style="color:var(--cim-gray-400, #9ca3af);margin:6px 0 12px">' + esc(_t('users.features_help')) + '</p>' +
       '<table style="width:100%;border-collapse:collapse">' + rows + '</table>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">' +
-      '<button id="cim-feat-cancel" style="background:var(--cim-gray-600, #4b5563);color:var(--cim-gray-200, #e5e7eb);border:0;border-radius:6px;padding:6px 12px;cursor:pointer">Cancel</button>' +
-      '<button id="cim-feat-save" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer">Save</button></div>' +
+      '<button id="cim-feat-cancel" style="background:var(--cim-gray-600, #4b5563);color:var(--cim-gray-200, #e5e7eb);border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('common.cancel') + '</button>' +
+      '<button id="cim-feat-save" style="background:var(--cim-accent-500, #4f7cff);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer">' + _t('common.save') + '</button></div>' +
       '</div>';
     document.body.appendChild(m);
     m.querySelector('#cim-feat-close').onclick = () => m.remove();
@@ -356,7 +397,7 @@
       });
       const url = kind === 'user' ? '/api/auth/users/update' : '/api/auth/groups/update';
       const r = await post(url, { id, perms: out });
-      if (!r.ok) { err((await r.json()).error || 'Save failed'); return; }
+      if (!r.ok) { err((await r.json()).error || _t('errors.save_failed')); return; }
       m.remove();
       if (kind === 'user') refreshUsers(); else refreshGroups();
     };
@@ -372,42 +413,43 @@
     const pad = isSection ? '' : 'padding-left:18px;';
     const weight = isSection ? 'font-weight:600;' : '';
     const opt = (o, lbl) => '<option value="' + o + '"' +
-      (v === o ? ' selected' : '') + '>' + (lbl || o) + '</option>';
+      (v === o ? ' selected' : '') + '>' + _t('users.level.' + o, null, lbl || o) + '</option>';
     return '<tr style="border-top:1px solid var(--cim-gray-700, #374151)">' +
       '<td style="padding:5px 0;' + pad + weight + '">' + esc(label) + '</td>' +
       '<td style="text-align:right"><select data-fk="' + key + '" ' +
       'style="background:var(--cim-gray-900, #111827);color:var(--cim-gray-200, #e5e7eb);border:1px solid var(--cim-gray-700, #374151);border-radius:5px;padding:3px">' +
-      opt('default', 'default (role/group)') +
-      opt('inherit', 'inherit (feature default)') +
+      opt('default') + opt('inherit') +
       opt('block') + opt('read') + opt('write') +
       '</select></td></tr>';
   }
 
   async function update(payload) {
     const r = await post('/api/auth/users/update', payload);
-    if (!r.ok) err((await r.json()).error || 'Update failed');
+    if (!r.ok) err((await r.json()).error || _t('users.update_failed'));
     refreshUsers();
   }
   async function del(id) {
-    if (!confirm('Delete this user?')) { refreshUsers(); return; }
+    if (!confirm(_t('users.confirm_delete_user'))) { refreshUsers(); return; }
     const r = await post('/api/auth/users/delete', { id });
-    if (!r.ok) err((await r.json()).error || 'Delete failed');
+    if (!r.ok) err((await r.json()).error || _t('errors.delete_failed'));
     refreshUsers();
   }
   async function addUser() {
-    const grpVal = document.getElementById('cim-na-group').value;
+    const grpBtn = document.getElementById('cim-na-group');
+    const gids = JSON.parse((grpBtn && grpBtn.dataset.gids) || '[]');
     const r = await post('/api/auth/users/create', {
       username: document.getElementById('cim-nu').value,
       password: document.getElementById('cim-np').value,
       is_admin: document.getElementById('cim-na').checked,
       role: document.getElementById('cim-na-role').value,
-      group_id: grpVal ? +grpVal : null,
+      group_ids: gids,
       extra: collectAdd('cim-na-xf-', 'user') });
-    if (!r.ok) { err((await r.json()).error || 'Create failed'); return; }
+    if (!r.ok) { err((await r.json()).error || _t('users.create_failed')); return; }
     document.getElementById('cim-nu').value = '';
     document.getElementById('cim-np').value = '';
     document.getElementById('cim-na').checked = false;
-    refreshUsers();
+    if (grpBtn) grpBtn.dataset.gids = '[]';
+    refreshUsers(); refreshGroups();
   }
   function post(url, body) {
     return window.fetch(url, { method: 'POST',

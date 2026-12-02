@@ -1,0 +1,25 @@
+{
+  "module": {
+    "name": "Segmentation (masks)",
+    "description": "Turns segmenter output into region masks for the Segment buttons, the pipeline and the background sweep."
+  },
+  "msg": {
+    "unavailable": "Segmentation unavailable: {error}",
+    "failed": "Segment failed: {error}",
+    "segmented": "Segmented {n}/{done} image(s){errors}.",
+    "errors": ", {n} errors"
+  },
+  "buttons": {
+    "segment": {
+      "label": "Segment",
+      "title": "Run the picked segmenter (Models > Segmentation) on this image and add masked regions for the whitelisted classes.",
+      "busy": "Segmenting..."
+    }
+  },
+  "ai_actions": {
+    "segment_all": "Segment objects (picked model)"
+  },
+  "pipeline_stages": {
+    "segment_boxes": "Segment (masks)"
+  }
+}

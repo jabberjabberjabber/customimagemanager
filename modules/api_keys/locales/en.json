@@ -1,0 +1,42 @@
+{
+  "module": {
+    "name": "API keys",
+    "description": "Bearer keys for other apps, each carrying at most its owner's permissions."
+  },
+  "tabs": {
+    "api_keys": "API keys"
+  },
+  "ui": {
+    "intro": "Keys let another app act as you with at most your permissions - send {header}. Each key can be narrower: upload only, read only, or confined to your personal folder.",
+    "sign_in": "Sign in with an account to manage API keys.",
+    "none": "No keys yet.",
+    "scope_personal": "personal folder only",
+    "scope_all": "your whole view",
+    "features": {
+      "one": "{n} feature",
+      "other": "{n} features"
+    },
+    "created": "created {when}",
+    "last_used": "last used {when}",
+    "expires": "expires {when}",
+    "never": "-",
+    "revoke": "Revoke",
+    "revoke_confirm": "Revoke \"{name}\"? Anything using it stops working immediately.",
+    "revoke_failed": "Could not revoke.",
+    "new_key": "New key",
+    "name_placeholder": "name (what will use it)",
+    "opt_all": "everything I can see",
+    "opt_personal": "my personal folder only",
+    "expires_in": "expires in",
+    "days": "days",
+    "never_placeholder": "never",
+    "all_perms": "all my permissions",
+    "clear": "clear",
+    "you_have": "(you: {level})",
+    "level_read": "read",
+    "level_write": "write",
+    "create": "Create key",
+    "create_failed": "Could not create key.",
+    "copy_now": "Copy this key now - it is not shown again."
+  }
+}

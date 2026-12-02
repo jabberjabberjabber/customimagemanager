@@ -142,7 +142,7 @@ def register(host):
                 "SELECT rel_path FROM album_members WHERE album=? ORDER BY added",
                 (album,)).fetchall()]
         if not files:
-            return jsonify({"success": False, "error": "nothing to export"}), 400
+            return jsonify({"success": False, "error": core.t("export.msg.nothing", None)}), 400
         tmp = tempfile.mkdtemp(prefix="cim-export-")
         try:
             items = []

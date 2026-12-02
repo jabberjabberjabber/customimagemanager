@@ -6,6 +6,7 @@
  */
 (function () {
   "use strict";
+  const T = (k, p) => _t("metadata.ui.ed." + k, p);
 
   const root = () => document.getElementById("xmp-editor");
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -13,6 +14,7 @@
   function setStatus(msg, kind) {
     const s = $("#xmp-status");
     if (!s) return;
+    delete s.dataset.unsaved;
     s.textContent = msg || "";
     s.className = "xmp-status" + (kind ? " " + kind : "");
   }
@@ -56,7 +58,7 @@
       ta.readOnly = true;
       ta.rows = Math.min(8, Math.max(2, String(shown).split("\n").length));
       ta.value = shown;
-      ta.placeholder = f.present ? "" : "(empty)";
+      ta.placeholder = f.present ? "" : T("empty");
       wrap.appendChild(ta);
       return wrap;
     }
@@ -65,7 +67,7 @@
     inp.type = "text";
     inp.readOnly = true;
     inp.value = shown;
-    inp.placeholder = f.present ? "" : "(empty)";
+    inp.placeholder = f.present ? "" : T("empty");
     wrap.appendChild(inp);
     return wrap;
   }
@@ -81,14 +83,14 @@
     const inputHolder = $(".xmp-field-input", node);
     inputHolder.replaceWith(renderFieldInput(f));
 
-    const type = f.dtype + (f.is_list ? "[]" : "") + (f.writable ? "" : " | read-only");
+    const type = f.dtype + (f.is_list ? "[]" : "") + (f.writable ? "" : " | " + T("read_only"));
     $(".xmp-field-type", node).textContent = type;
 
     const feeds = $(".xmp-field-feeds", node);
     if (f.feeds) {
       feeds.textContent = `→ ${f.feeds}`;
       feeds.classList.add("xmp-feeds-" + f.feeds);
-      feeds.title = `Folded into our ${f.feeds} field on ingest`;
+      feeds.title = T("feeds_title", { field: f.feeds });
     } else {
       feeds.textContent = "";
     }
@@ -102,7 +104,7 @@
     if (!unknown || !unknown.length) return;
     const head = document.createElement("div");
     head.className = "xmp-unknown-head";
-    head.textContent = `Unmapped tags on file (${unknown.length})`;
+    head.textContent = T("unmapped_tags", { n: unknown.length });
     container.appendChild(head);
     unknown.forEach((u) => {
       const row = document.createElement("div");
@@ -124,7 +126,7 @@
     $(".xmp-namespace-desc", node).textContent = ns.description || "";
 
     const badge = $(".xmp-namespace-badge", node);
-    badge.textContent = ns.mapped ? "mapped" : "unmapped";
+    badge.textContent = ns.mapped ? T("mapped") : T("unmapped");
     badge.classList.add(ns.mapped ? "mapped" : "unmapped");
 
     // collapse / expand
@@ -143,8 +145,8 @@
       const div = document.createElement("div");
       div.className = "xmp-empty";
       div.textContent = showEmpty
-        ? "No fields."
-        : "No populated fields (toggle 'Show empty fields').";
+        ? T("no_fields")
+        : T("no_populated");
       fieldsHolder.appendChild(div);
     }
 
@@ -161,7 +163,7 @@
       (n.unknown && n.unknown.length));
     if (!nss.length) {
       nsEl.innerHTML =
-        `<div class="xmp-empty">No namespaces to show. Toggle "Show unmapped namespaces".</div>`;
+        `<div class="xmp-empty">${esc(T("xmp.nothing_to_show"))}</div>`;
     } else {
       nss.forEach((n) => nsEl.appendChild(renderNamespace(n)));
     }
@@ -171,16 +173,16 @@
     const unknown = current.namespaces.reduce(
       (n, ns) => n + (ns.unknown ? ns.unknown.length : 0), 0);
     $("#xmp-summary").innerHTML =
-      `<span><b>${present}</b> populated field${present === 1 ? "" : "s"}</span>` +
-      `<span><b>${unknown}</b> unmapped tag${unknown === 1 ? "" : "s"}</span>`;
+      `<span>${_tn("metadata.ui.ed.populated", present, { b: `<b>${present}</b>` })}</span>` +
+      `<span>${_tn("metadata.ui.ed.unmapped_n", unknown, { b: `<b>${unknown}</b>` })}</span>`;
     const src = $("#xmp-source");
-    if (src) src.textContent = current.source ? `← ${current.source}` : "(no XMP found)";
+    if (src) src.textContent = current.source ? `← ${current.source}` : T("xmp.none_found");
   }
 
   async function load(filename) {
-    if (!filename) { setStatus("no file", "err"); return; }
+    if (!filename) { setStatus(_t("errors.no_file"), "err"); return; }
     root().dataset.filename = filename;
-    setStatus("loading...");
+    setStatus(_t("common.loading"));
     try {
       const r = await fetch("/api/xmp/read", {
         method: "POST",
@@ -188,16 +190,16 @@
         body: JSON.stringify({ filename }),
       });
       const d = await r.json();
-      if (!d.success) throw new Error(d.error || "read failed");
+      if (!d.success) throw new Error(d.error || T("read_failed"));
       current = d.data;
       render();
-      setStatus("loaded", "ok");
+      setStatus(T("loaded"), "ok");
     } catch (e) {
       current = null;
       $("#xmp-namespaces").innerHTML =
-        `<div class="xmp-empty">Failed to read XMP: ${esc(e.message)}</div>`;
+        `<div class="xmp-empty">${esc(T("xmp.read_error", { error: e.message }))}</div>`;
       $("#xmp-summary").innerHTML = "";
-      setStatus("error", "err");
+      setStatus(T("error"), "err");
     }
   }
 

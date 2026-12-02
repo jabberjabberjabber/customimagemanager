@@ -3,7 +3,7 @@
 
 A module is a folder under modules/ whose module.py (or __init__.py) defines
 
-    MANIFEST = {"id", "name", "version", "description", "core", "requires",
+    MANIFEST = {"id", "name", "version", "description", "core", "requires", "after",
                 "pip", "pip_optional", "assets", "default_enabled"}
     def register(host): ...
 
@@ -165,8 +165,26 @@ def _dep_installed(dep):
     return any(_one_installed(a) for a in _alternatives(dep))
 
 
+## @brief Packages whose automatic install (pip) failed: this process's, plus the last
+## start-time check's (module_deps.py runs in its own process before the app and
+## leaves them in FAILED_FILE).
+FAILED_INSTALLS = set()
+FAILED_FILE = os.path.join("logs", "module_deps_failed.json")
+
+
+def _failed_installs():
+    try:
+        with open(FAILED_FILE, encoding="utf-8") as fh:
+            return FAILED_INSTALLS | set(json.load(fh) or [])
+    except (OSError, ValueError, TypeError):
+        return set(FAILED_INSTALLS)
+
+
 def _missing_message(dep, what="pip dependency"):
-    """! @brief One line on a dep that isn't installed (or is too old), with the fix."""
+    """! @brief One line on a dep that isn't installed (or is too old), with the fix: the
+    Python the app runs on and the command for it. A `pip install` typed in a shell
+    often lands in another Python (the system's, another venv), which is why a package
+    can be "installed" and still missing here."""
     alts = _alternatives(dep)
     olds = [f"{_dist_name(a)} {_installed_version(a)}" for a in alts
             if _SPEC_RE.search(_split_dep(a)[0].split("@")[0]) and _installed_version(a)]
@@ -174,6 +192,23 @@ def _missing_message(dep, what="pip dependency"):
     if all(_protected(_dist_name(a)) for a in alts):
         msg += "; it is part of the core install: rerun ./install.sh (or ./update.sh)"
     return msg
+
+
+def _install_hint(dep):
+    """! @brief What to add to a "not installed" line a person reads (the Modules tab, the
+    start-up warning): whether the automatic install failed, and the Python the app
+    runs on with the command for it. A `pip install` typed in a shell often lands in
+    another Python (the system's, another venv), which is why a package can be
+    "installed" and still missing here."""
+    alts = _alternatives(dep)
+    if all(_protected(_dist_name(a)) for a in alts):
+        return ""
+    spec = _split_dep(alts[0])[0].strip()
+    out = ""
+    if any(_canon(_dist_name(a)) in _failed_installs() for a in alts):
+        out += "; the app's automatic install of it failed (pip's output is in the console)"
+    return out + (f"; the app runs on {sys.executable}: install it there with "
+                  f"\"{sys.executable}\" -m pip install \"{spec}\"")
 
 
 def _dep_problem(dep):
@@ -224,6 +259,12 @@ def _import_failure(manifest, exc):
             if any(_import_name(a).split(".")[0] == top for a in _alternatives(dep)):
                 return _missing_message(dep)
         return f"python package '{top}' not installed (and not declared in the manifest's pip list)"
+    m = re.match(r"cannot import name '([^']+)' from '(modules\.[^']+)' \(unknown location\)", str(exc))
+    if isinstance(exc, ImportError) and m:
+        # a sibling file of the module isn't in its folder (a partial copy, a renamed folder)
+        folder = m.group(2).replace(".", "/")
+        return (f"{folder}/{m.group(1)}.py is missing: the module's folder must hold all its files "
+                f"(copy the whole folder, under its own name)")
     return None
 
 
@@ -316,6 +357,7 @@ def _pip(pkgs, logger):
     importlib.invalidate_caches()
     if not ok:
         logger.warning("pip install failed for: %s" % " ".join(pkgs))
+        FAILED_INSTALLS.update(_canon(_dist_name(p)) for p in pkgs)
     return ok
 
 
@@ -387,6 +429,11 @@ _RESERVED_DIRS = {"auth", "capabilities", "metadata", "encoding", "threading", "
 
 _MODULES_DIR = os.path.dirname(os.path.abspath(__file__))
 
+## @brief Module folders that were merged into another module or removed. A copy left
+## behind by an update that only adds files is skipped (and said so), never loaded next
+## to its replacement.
+_RETIRED = {"corruption": "merged into the integrity module (Review -> Corrupt files)"}
+
 
 class LoadedModule:
     """! @brief A discovered module and its runtime state."""
@@ -419,6 +466,11 @@ class ModuleRegistry:
         for name in sorted(os.listdir(_MODULES_DIR)):
             if name in _RESERVED_DIRS or name.startswith((".", "_")):
                 continue
+            if name in _RETIRED:
+                if os.path.exists(os.path.join(_MODULES_DIR, name, "module.py")):
+                    _log.warning(f"modules/{name}/ is left from an older version ({_RETIRED[name]}): "
+                                 f"skipped - delete the folder")
+                continue
             folder = os.path.join(_MODULES_DIR, name)
             if not os.path.isdir(folder):
                 continue
@@ -447,6 +499,7 @@ class ModuleRegistry:
             manifest.setdefault("description", "")
             manifest.setdefault("core", False)
             manifest.setdefault("requires", [])
+            manifest.setdefault("after", [])
             manifest["pip"] = list(manifest.get("pip") or [])
             manifest["pip_optional"] = list(manifest.get("pip_optional") or [])
             manifest.setdefault("assets", [])
@@ -511,7 +564,7 @@ class ModuleRegistry:
 
     def install_deps(self, module_id, logger=None):
         """! @brief pip-install a module's missing deps when it is enabled.
-        Never fatal; CIM_NO_AUTO_INSTALL=1 turns it off.
+        Never fatal;
         """
         lm = self._plugins.get(module_id)
         if not lm:
@@ -547,6 +600,13 @@ class ModuleRegistry:
                 got = _pip_install(need, log)
                 if got:
                     done[pid] = got
+        # what failed this time, for the app's "not installed" messages (a success clears it)
+        try:
+            os.makedirs(os.path.dirname(FAILED_FILE), exist_ok=True)
+            with open(FAILED_FILE, "w", encoding="utf-8") as fh:
+                json.dump(sorted(FAILED_INSTALLS), fh)
+        except OSError:
+            pass
         return done
 
     def current_state(self):
@@ -557,6 +617,8 @@ class ModuleRegistry:
     def _ordered_enabled_plugins(self):
         """! @brief Enabled plugins sorted by `requires`. A plugin whose dependency is
         missing or disabled, or that sits in a cycle, is skipped with an error.
+        `after` only orders: those modules load first when they are enabled, and their
+        absence (or failure) skips nothing.
         """
         enabled = {pid: lm for pid, lm in self._plugins.items()
                    if self.is_enabled(pid) and not lm.broken}
@@ -580,6 +642,9 @@ class ModuleRegistry:
                     enabled[pid].error = f"dependency '{dep}' failed to load"
                     visiting.discard(pid)
                     return False
+            for dep in enabled[pid].manifest.get("after", []):
+                if dep in enabled and dep not in visiting:
+                    visit(dep)
             visiting.discard(pid)
             done.add(pid)
             ordered.append(enabled[pid])
@@ -603,7 +668,7 @@ class ModuleRegistry:
             if lm.registered:
                 continue
             # 1. required deps, checked before any of the module's code runs
-            why = next((_missing_message(d) for d in lm.manifest.get("pip", [])
+            why = next((_missing_message(d) + _install_hint(d) for d in lm.manifest.get("pip", [])
                         if not _dep_installed(d)), None)
             # 2. its code
             if not why and not self._import(lm):
@@ -647,6 +712,18 @@ class ModuleRegistry:
                                             for n in dict.fromkeys(failed))
             return reason
         return None
+
+    def folders(self):
+        """! @brief {id: folder} of every discovered plugin."""
+        return {pid: lm.path for pid, lm in self._plugins.items()}
+
+    def core_folders(self):
+        """! @brief {id: folder} of the built-in core modules that have a folder under
+        modules/ (encoding, metadata, theming, ...): their locales/ are read like a
+        plugin's, under "<id>."."""
+        base = os.path.dirname(os.path.abspath(__file__))
+        return {mid: os.path.join(base, mid) for mid in self._core
+                if os.path.isdir(os.path.join(base, mid))}
 
     def status(self):
         """! @brief Module descriptors for /api/modules."""

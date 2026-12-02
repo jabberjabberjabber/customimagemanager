@@ -55,6 +55,9 @@ test("my devices tab lists the account's phones and adds one", { skip: skipUnles
     return { ok: true, id: 4, peer: { name: c.body.name } };
   });
   b.api.on("POST /api/family_share/devices/key", () => ({ ok: true, name: "home", pairing_code: "fs1.x", fingerprint: "ffff", peer_name: "ann-tab" }));
+  b.api.on("POST /api/family_share/devices/pair_start", () => ({ ok: true, session: "s1", link: "cimfamily://pair?s=s1",
+    urls: ["http://192.168.1.2:8000"], qr_png: "data:image/png;base64,AA", qr_modules: 25, qr_box: 5 }));
+  b.api.on("/api/family_share/devices/pair_status", () => ({ ok: true, state: "waiting" }));
   await b.run("openSettings()"); await b.tick(30);
   const tabBtn = b.document.querySelector('[data-settings-tab="module_family_devices"]');
   assert.ok(tabBtn, "My devices tab button rendered");
@@ -70,5 +73,44 @@ test("my devices tab lists the account's phones and adds one", { skip: skipUnles
   assert.equal(posts.length, 1);
   assert.equal(posts[0].name, "ann-tab"); assert.equal(posts[0].scope, "all");
   assert.ok(!("user_id" in posts[0]), "the browser never picks the owner");
-  assert.ok(pane.querySelector(".fs-keybox input").value === "fs1.x", "pairing code for the app shown");
+  // a new phone goes straight to quick pairing (the small QR), not the long code
+  assert.equal(b.api.find("/api/family_share/devices/pair_start", "POST")[0].body.id, 4);
+  assert.ok(pane.querySelector(".fd-pairbox .fd-qr-img"), "the pairing QR is shown");
+  pane.querySelector(".fd-pairbox .fd-close").click();
+});
+
+test("my devices: quick pairing shows the words and confirms a match", { skip: skipUnless("family_share") }, async () => {
+  const b = page({ modules: ["family_share"] });
+  const server = { ok: true, scopes: ["personal", "all"], inbound: true, me: { id: 7, username: "ann" },
+    server: { name: "home", fingerprint: "ffff", my_url: "" },
+    devices: [{ id: 3, name: "ann-pixel", folder: "", scope: "personal", enabled: 1, paired: false }] };
+  let state = { ok: true, state: "waiting" };
+  b.api.on("/api/family_share/devices", () => server);
+  b.api.on("POST /api/family_share/devices/pair_start", () => ({ ok: true, session: "s1", link: "cimfamily://pair?s=s1",
+    urls: ["http://192.168.1.2:8000"], qr_png: "data:image/png;base64,AA", qr_modules: 25, qr_box: 5 }));
+  b.api.on("/api/family_share/devices/pair_status", () => state);
+  b.api.on("POST /api/family_share/devices/pair_confirm", (c) => {
+    state = { ok: true, state: c.body.ok ? "confirmed" : "rejected", phone_ok: false };
+    return { ok: true, state: state.state };
+  });
+  await b.run("openSettings()"); await b.tick(30);
+  b.document.querySelector('[data-settings-tab="module_family_devices"]').click(); await b.tick(30);
+  const pane = b.document.getElementById("settings_pane_module_family_devices");
+  pane.querySelector('tr[data-id="3"] .fd-pair').click(); await b.tick(30);
+  const box = pane.querySelector(".fd-pairbox");
+  assert.ok(box.textContent.includes("192.168.1.2:8000"), "says where the phone reaches the server");
+  // the phone claims it: the words appear with Match / Don't match
+  state = { ok: true, state: "claimed", phone_ok: false, words: ["gift", "lock", "fish", "hammer"],
+            pictures: ["🎁", "🔒", "🐟", "🔨"], phone_name: "Pixel 9" };
+  await b.tick(1700);
+  assert.ok(box.querySelector(".fd-words").textContent.includes("hammer"), box.textContent);
+  box.querySelector(".fd-yes").click(); await b.tick(30);
+  assert.deepEqual(b.api.last("/api/family_share/devices/pair_confirm", "POST").body, { s: "s1", ok: true });
+  assert.ok(box.textContent.includes("on the phone too"));
+  // the phone collected its code: the session is gone, the row is paired
+  state = { ok: true, state: "expired" };
+  server.devices[0].paired = true;
+  await b.tick(1700);
+  assert.ok(pane.textContent.includes("is paired") || pane.querySelector('tr[data-id="3"]'), pane.textContent.slice(0, 200));
+  box.querySelector(".fd-close")?.click();
 });

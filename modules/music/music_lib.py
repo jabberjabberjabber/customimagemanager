@@ -7,16 +7,24 @@ module.py; nothing here touches the app.
 """
 from __future__ import annotations
 import os
+import re
 import struct
+import unicodedata
+import base64
 import numpy as np
 from optional_deps import optional_import
 
 MutagenFile, HAVE_MUTAGEN = optional_import("mutagen", attr="File")
+# cover art frames (used only on a file mutagen opened)
+Picture, _ = optional_import("mutagen.flac", attr="Picture", quiet=True)
+MP4Cover, _ = optional_import("mutagen.mp4", attr="MP4Cover", quiet=True)
+MP4FreeForm, _ = optional_import("mutagen.mp4", attr="MP4FreeForm", quiet=True)
+APIC, _ = optional_import("mutagen.id3", attr="APIC", quiet=True)
 librosa, HAVE_LIBROSA = optional_import("librosa")
 KMeans, HAVE_SKLEARN = optional_import("sklearn.cluster", attr="KMeans", quiet=True)
 
 # Containers we understand. Kept lowercase, with dot.
-MUSIC_EXTS = {".mp3", ".flac", ".m4a", ".mp4", ".aac",
+MUSIC_EXTS = {".mp3", ".flac", ".m4a", ".m4p", ".mp4", ".aac",
               ".ogg", ".oga", ".opus", ".wav", ".wma", ".aiff", ".aif"}
 
 EMB_DIM = 62          # MFCC(20*2) + chroma(12) + contrast(7) + tempo(1) + zcr(1) + rms(1)
@@ -208,8 +216,6 @@ def _embedded_cover(abs_path: str):
                     pics.append((3, bytes(c)))
             elif ks.lower() == "metadata_block_picture":      # Ogg / Opus
                 try:
-                    import base64
-                    from mutagen.flac import Picture
                     for b in (v if isinstance(v, list) else [v]):
                         p = Picture(base64.b64decode(b))
                         pics.append((p.type, p.data))
@@ -292,6 +298,192 @@ def read_cover(abs_path: str, any_image: bool = False):
     except Exception:
         pass
     return None
+
+
+# -- generated cover art ------------------------------------------------------------
+# A song with no art gets a waveform written into its own cover slot (as books get a
+# drawn cover): the file stays the source, and other players show it too. The picture
+# is named GEN_COVER_DESC (the MP4 cover atom has no name: GEN_COVER_ATOM beside it
+# says so), so a redraw only ever replaces a cover this app made.
+GEN_COVER_DESC = "cim-waveform"
+GEN_COVER_ATOM = "----:com.customimagemanager:generated-cover"
+## @brief Containers write_cover can put a picture into (others keep it in the cache).
+COVER_EXTS = {".mp3", ".flac", ".m4a", ".m4p", ".ogg", ".oga", ".opus", ".aiff", ".aif", ".wav"}
+
+
+def _picture(jpeg: bytes, desc: str):
+    """! @brief A FLAC / Vorbis front-cover picture block holding `jpeg`."""
+    p = Picture()
+    p.type, p.mime, p.desc, p.data = 3, "image/jpeg", desc, jpeg
+    return p
+
+
+def write_cover(abs_path: str, jpeg: bytes, replace_generated: bool = False) -> bool:
+    """! @brief Put `jpeg` into the file as its front cover, named GEN_COVER_DESC.
+    Only into a file with no art at all, or (replace_generated) one whose art is a
+    cover this app made, which is swapped; a song's own art is never touched.
+    @return True when the file was written."""
+    if not HAVE_MUTAGEN or not jpeg or os.path.splitext(abs_path)[1].lower() not in COVER_EXTS:
+        return False
+    try:
+        mf = MutagenFile(abs_path)
+        if mf is None:
+            return False
+        own = _embedded_cover(abs_path)
+        if own and not (replace_generated and generated_cover(abs_path)):
+            return False
+        if mf.tags is None:
+            mf.add_tags()
+        tags = mf.tags
+        if hasattr(mf, "add_picture"):                                  # FLAC
+            if replace_generated:
+                keep = [p for p in mf.pictures if p.desc != GEN_COVER_DESC]
+                mf.clear_pictures()
+                for p in keep:
+                    mf.add_picture(p)
+            mf.add_picture(_picture(jpeg, GEN_COVER_DESC))
+        elif type(tags).__name__ == "MP4Tags":                          # MP4 / M4A
+            tags["covr"] = [MP4Cover(jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
+            tags[GEN_COVER_ATOM] = [MP4FreeForm(GEN_COVER_DESC.encode())]
+        elif hasattr(tags, "getall"):                                   # ID3: MP3 / AIFF / WAV
+            if replace_generated:
+                for k in [k for k in tags.keys() if k.startswith("APIC")]:
+                    if getattr(tags[k], "desc", "") == GEN_COVER_DESC:
+                        del tags[k]
+            tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc=GEN_COVER_DESC, data=jpeg))
+        else:                                                           # Ogg Vorbis / Opus
+            key = "metadata_block_picture"
+            old = list(tags.get(key, [])) if replace_generated else []
+            kept = []
+            for b in old:
+                try:
+                    if Picture(base64.b64decode(b)).desc != GEN_COVER_DESC:
+                        kept.append(b)
+                except Exception:
+                    kept.append(b)
+            tags[key] = kept + [base64.b64encode(_picture(jpeg, GEN_COVER_DESC).write()).decode("ascii")]
+        mf.save()
+        return True
+    except Exception:
+        return False
+
+
+def generated_cover(abs_path: str) -> bool:
+    """! @brief True when the file's cover art is one this app made (GEN_COVER_DESC)."""
+    if not HAVE_MUTAGEN:
+        return False
+    try:
+        mf = MutagenFile(abs_path)
+        if mf is None:
+            return False
+        for p in getattr(mf, "pictures", None) or []:                   # FLAC
+            if p.desc == GEN_COVER_DESC:
+                return True
+        tags = getattr(mf, "tags", None)
+        if tags is None:
+            return False
+        if type(tags).__name__ == "MP4Tags":
+            return GEN_COVER_ATOM in tags
+        if hasattr(tags, "getall"):
+            return any(getattr(p, "desc", "") == GEN_COVER_DESC for p in tags.getall("APIC"))
+        for b in tags.get("metadata_block_picture", []) or []:
+            try:
+                if Picture(base64.b64decode(b)).desc == GEN_COVER_DESC:
+                    return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
+# -- song identity: one song across albums, versions and copies -------------------
+# A song a band put on 15 albums (studio, live, remaster, best-of) is 15 rows with
+# near-identical embeddings, so a walk through embedding space plays them back to
+# back. song_key() names the song itself: artist + title with the version noise
+# (remaster / live / edit / feat. / "Official Video" ...) taken off, so every
+# version of it, and its music video, share one key.
+_VERSION_RX = re.compile(
+    r"\b(re-?master\w*|live|version|ver|edit|mix|remix|mono|stereo|demo|single|radio|acoustic|"
+    r"extended|instrumental|feat|ft|featuring|bonus|deluxe|anniversary|take|session|unplugged|"
+    r"explicit|clean|re-?recorded|re-?record|original|official|video|music\s+video|lyrics?|"
+    r"audio|visuali[sz]er|hd|hq|4k|1080p|720p|mv|clip|\d{4})\b", re.I)
+_BRACKET_RX = re.compile(r"[\(\[\{]([^\(\)\[\]\{\}]*)[\)\]\}]")
+_YT_ID_RX = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_DASH_RX = re.compile(r"\s+[-–—]\s+")
+_TRACKNO_RX = re.compile(r"^\s*\d{1,3}\s*(?:[-._)]\s*|\s+-\s+)(?=\S)")
+_FEAT_RX = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.I)
+
+
+def _fold(s: str) -> str:
+    """! @brief Lower-case, accents off, '&' as 'and', punctuation as spaces."""
+    s = unicodedata.normalize("NFKD", str(s or ""))
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = s.replace("&", " and ").replace("'", "").replace("’", "").replace("`", "")
+    return " ".join(re.sub(r"[\W_]+", " ", s).split())
+
+
+def clean_title(title: str) -> str:
+    """! @brief A title with its version / release noise taken off (still readable):
+    'Saturday in the Park (2002 Remaster)' -> 'Saturday in the Park';
+    'Chicago - 25 or 6 to 4 (Official Video) [dQw4w9WgXcQ]' keeps '25 or 6 to 4'
+    once the artist part is split off by the caller."""
+    t = str(title or "").strip()
+
+    def br(m):
+        inner = m.group(1).strip()
+        if not inner or _YT_ID_RX.match(inner) or _VERSION_RX.search(inner):
+            return " "
+        return " " + inner + " "
+    prev = None
+    while prev != t:                     # nested / repeated brackets
+        prev, t = t, _BRACKET_RX.sub(br, t)
+    parts = _DASH_RX.split(t)
+    if len(parts) > 1:                   # "Title - 2002 Remaster", "Title - Live at ..."
+        keep = [parts[0]]
+        for p in parts[1:]:
+            if _VERSION_RX.search(p):
+                break
+            keep.append(p)
+        t = " - ".join(keep)
+    t = _TRACKNO_RX.sub("", t)
+    t = _FEAT_RX.sub("", t)
+    return " ".join(t.split())
+
+
+def clean_artist(artist: str) -> str:
+    a = _FEAT_RX.sub("", str(artist or "").strip())
+    a = _fold(a)
+    return a[4:] if a.startswith("the ") else a
+
+
+def song_key(title: str, artist: str = "", albumartist: str = "") -> str:
+    """! @brief The song's identity across albums and versions: '<artist>\\x1f<title>',
+    both folded; "" when the title folds to nothing (the caller then treats the
+    track as its own song). The track artist wins over the album artist, so a
+    track on a 'Various Artists' compilation still matches the band's albums."""
+    t = _fold(clean_title(title))
+    if not t:
+        return ""
+    return clean_artist(artist or albumartist) + "\x1f" + t
+
+
+def spread_versions(order, key_of, window=1):
+    """! @brief Reorder as little as possible so no two tracks of the same song sit
+    within `window` places of each other: a clashing track swaps with the nearest
+    later track that does not clash. `key_of(item)` gives the song key ("" = unique)."""
+    out = list(order)
+    n = len(out)
+    for i in range(1, n):
+        k = key_of(out[i])
+        if not k or not any(key_of(out[j]) == k for j in range(max(0, i - window), i)):
+            continue
+        for j in range(i + 1, n):
+            kj = key_of(out[j])
+            if not kj or not any(key_of(out[m]) == kj for m in range(max(0, i - window), i)):
+                out[i], out[j] = out[j], out[i]
+                break
+    return out
+
 
 # -- embedding ------------------------------------------------------------------
 def _pack_emb(vec: np.ndarray) -> bytes:

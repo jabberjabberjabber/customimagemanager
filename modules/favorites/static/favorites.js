@@ -23,6 +23,7 @@
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const T = (k, p) => _t("favorites.ui." + k, p);
   const thumb = rel => "/api/thumb/" + encodeURIComponent(rel);
   const isVid = (f, kind) => kind === "video" || (typeof isVideoFile === "function" && isVideoFile(f));
 
@@ -60,7 +61,7 @@
       });
       const d = await r.json().catch(() => ({ success: false }));
       if (!d.success) {
-        if (typeof showToast === "function") showToast("Favorite failed: " + (d.error || r.status));
+        if (typeof showToast === "function") showToast(T("failed", { error: d.error || r.status }));
         return false;
       }
       for (const f of d.files || files) favorite ? S.favs.add(f) : S.favs.delete(f);
@@ -70,7 +71,7 @@
       if (S.host) render();
       return true;
     } catch (e) {
-      if (typeof showToast === "function") showToast("Network error while saving the favorite.");
+      if (typeof showToast === "function") showToast(T("network_error"));
       return false;
     }
   }
@@ -108,7 +109,7 @@
     const b = document.getElementById("fav_toggle_btn");
     if (!b) return;
     b.classList.toggle("cim-fav-active", !!S.current);
-    b.title = (S.current ? "Remove from favorites" : "Add to favorites") + " (f)";
+    b.title = T(S.current ? "remove_tip" : "add_tip");
     b.disabled = !window.currentFile;
   }
 
@@ -122,9 +123,9 @@
   /** @brief Favorite or unfavorite the gallery selection. */
   async function bulk(favorite) {
     const files = [...(window.selectedFiles || [])];
-    if (!files.length) { if (typeof showToast === "function") showToast("Select some files first."); return; }
+    if (!files.length) { if (typeof showToast === "function") showToast(T("select_files")); return; }
     if (await setFavorite(files, favorite) && typeof showToast === "function")
-      showToast((favorite ? "Favorited " : "Unfavorited ") + files.length + " file" + (files.length === 1 ? "" : "s") + ".");
+      showToast(_tn(favorite ? "favorites.ui.favorited" : "favorites.ui.unfavorited", files.length));
   }
 
   window.favToggleCurrent = toggleCurrent;
@@ -186,7 +187,7 @@
 
   function buildChrome(host) {
     host.innerHTML = '<div class="cim-fav-view">' +
-      '<div class="cim-fav-bar">' + heart(true) + '<span>Favorites</span><span id="fav_view_count"></span></div>' +
+      '<div class="cim-fav-bar">' + heart(true) + '<span>' + esc(T("favorites")) + '</span><span id="fav_view_count"></span></div>' +
       '<div class="cim-fav-body" id="fav_view_body"></div></div>';
     S.body = host.querySelector("#fav_view_body");
     S.count = host.querySelector("#fav_view_count");
@@ -197,12 +198,12 @@
     if (!S.host || !S.body) return;
     const gen = ++S.gen;
     const offset = more ? S.files.length : 0;
-    if (!more) { S.files = []; S.body.innerHTML = '<div class="cim-fav-empty">Loading...</div>'; }
+    if (!more) { S.files = []; S.body.innerHTML = '<div class="cim-fav-empty">' + esc(_t("common.loading")) + '</div>'; }
     let d;
     try {
       const r = await fetch("/api/favorites/list?" + params({ offset, limit: PAGE }));
       d = await r.json().catch(() => ({ success: false, error: "HTTP " + r.status }));
-      if (!d.success) throw new Error(d.error || "request failed");
+      if (!d.success) throw new Error(d.error || _t("errors.request_failed"));
     } catch (e) {
       if (gen === S.gen) S.body.innerHTML = '<div class="cim-fav-empty">' + esc(e.message) + '</div>';
       return;
@@ -211,8 +212,8 @@
     S.files = more ? S.files.concat(d.files) : d.files;
     S.total = d.total;
     for (const f of d.files) S.favs.add(f.filename);
-    S.count.textContent = Number(S.total).toLocaleString() + " file" + (S.total === 1 ? "" : "s");
-    if (!S.files.length) { S.body.innerHTML = '<div class="cim-fav-empty">No favorites yet. Press f in the viewer or use the heart.</div>'; return; }
+    S.count.textContent = _tn("favorites.ui.files", S.total, { n: Number(S.total).toLocaleString() });
+    if (!S.files.length) { S.body.innerHTML = '<div class="cim-fav-empty">' + esc(T("empty")) + '</div>'; return; }
     let grid = S.body.querySelector(".cim-fav-grid");
     if (!more || !grid) {
       S.body.innerHTML = "";
@@ -226,7 +227,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "cim-btn cim-btn-neutral cim-btn-sm cim-fav-more";
-      b.textContent = "Load more (" + (S.total - S.files.length) + " left)";
+      b.textContent = T("load_more", { n: S.total - S.files.length });
       b.addEventListener("click", () => render(true));
       S.body.appendChild(b);
     }
@@ -236,8 +237,8 @@
 
   const view = {
     id: "favorites",
-    label: "Favorites",
-    title: "Favorites (your favorite files)",
+    label: T("favorites"),
+    title: T("view_tip"),
     feature: FEATURE,
     mount(host, ctx) {
       S.host = host;
@@ -263,12 +264,12 @@
     if (window.registerControlButton) {
       registerControlButton("viewer_toggles", {
         id: "fav_toggle_btn", html: '<span class="cim-fav-off">' + heart(false) + '</span><span class="cim-fav-on">' + heart(true) + '</span>',
-        onclick: "favToggleCurrent()", variant: "neutral", feature: FEATURE, title: "Add to favorites (f)", cls: "cim-fav-toggle",
+        onclick: "favToggleCurrent()", variant: "neutral", feature: FEATURE, title: T("add_tip"), cls: "cim-fav-toggle",
       });
-      registerControlButton("gallery_bulk", { label: "♥ Favorite", onclick: "favBulk(true)", variant: "danger",
-        feature: FEATURE, title: "Add the selected files to your favorites" });
-      registerControlButton("gallery_bulk", { label: "♡ Unfavorite", onclick: "favBulk(false)", variant: "neutral",
-        feature: FEATURE, title: "Remove the selected files from your favorites" });
+      registerControlButton("gallery_bulk", { label: T("favorite"), onclick: "favBulk(true)", variant: "danger",
+        feature: FEATURE, title: T("favorite_tip") });
+      registerControlButton("gallery_bulk", { label: T("unfavorite"), onclick: "favBulk(false)", variant: "neutral",
+        feature: FEATURE, title: T("unfavorite_tip") });
     }
     if (window.registerGalleryTileHook) registerGalleryTileHook(tileHook);
     if (window.registerFileMetaHook) registerFileMetaHook(metaHook);

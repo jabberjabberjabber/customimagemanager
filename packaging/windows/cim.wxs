@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer (WiX v5): the portable build installed into a real folder,
+  with Start menu entries, and optionally started by itself.
+  Built by packaging/build_msi.py (on Windows; the portable workflow does it):
+
+    wix build cim.wxs -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext
+              -d AppDir=<the portable folder> -d Version=0.9.0 -o CustomImageManager-...msi
+
+  It installs per machine, into C:\Program Files\CustomImageManager by default. The
+  app writes into its own folder (settings, the library by default, the deps modules
+  install), so the person who installs it is given change rights on that folder;
+  other accounts keep read-only rights (service.py install - -grant).
+
+  Start modes (the "Starting the server" page; STARTMODE=none|logon|startup|service
+  on the msiexec command line for a silent install, CIMPORT=8000 for the port): carried
+  out by service.py install, undone by service.py remove on uninstall. The choice is
+  remembered in HKLM\Software\CustomImageManager for upgrades.
+
+  Uninstall removes what the installer put there; your library, settings and anything
+  the app added stay in the folder.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="Custom Image Manager" Manufacturer="Custom Image Manager"
+           Version="$(var.Version)" UpgradeCode="6B3E9F2A-4C1D-4E8B-9A57-2F0C8D1E6A43"
+           Scope="perMachine" Language="1033">
+    <SummaryInformation Description="Custom Image Manager $(var.Version)" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer Custom Image Manager is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="1024" />
+
+    <Icon Id="AppIcon" SourceFile="$(sys.SOURCEFILEDIR)cim.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/yggdrasil75/customimagemanager" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- the start mode and port: command line > what the last install chose > defaults -->
+    <Property Id="STARTMODE" Secure="yes" />
+    <Property Id="CIMPORT" Secure="yes" />
+    <Property Id="SAVED_STARTMODE">
+      <RegistrySearch Id="SavedStartMode" Root="HKLM" Key="Software\CustomImageManager" Name="StartMode" Type="raw" />
+    </Property>
+    <Property Id="SAVED_PORT">
+      <RegistrySearch Id="SavedPort" Root="HKLM" Key="Software\CustomImageManager" Name="Port" Type="raw" />
+    </Property>
+    <SetProperty Id="STARTMODE" Action="CimStartModeSaved" Value="[SAVED_STARTMODE]" After="AppSearch"
+                 Sequence="first" Condition="NOT STARTMODE AND SAVED_STARTMODE" />
+    <SetProperty Id="STARTMODE" Action="CimStartModeDefault" Value="none" After="CimStartModeSaved"
+                 Sequence="first" Condition="NOT STARTMODE" />
+    <SetProperty Id="CIMPORT" Action="CimPortSaved" Value="[SAVED_PORT]" After="CimStartModeDefault"
+                 Sequence="first" Condition="NOT CIMPORT AND SAVED_PORT" />
+    <SetProperty Id="CIMPORT" Action="CimPortDefault" Value="8000" After="CimPortSaved"
+                 Sequence="first" Condition="NOT CIMPORT" />
+    <!-- who is installing (the elevated part runs as SYSTEM): a sign-in task runs as
+         them, and they may change the install folder -->
+    <Property Id="CIM_USERSID" Secure="yes" />
+    <SetProperty Id="CIM_USERSID" Action="CimUserSid" Value="[UserSID]" After="CimPortDefault"
+                 Sequence="first" Condition="NOT CIM_USERSID" />
+
+    <!-- an upgrade goes where the last install went -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="SavedInstallDir" Root="HKLM" Key="Software\CustomImageManager" Name="InstallDir" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CustomImageManager" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenu" Name="Custom Image Manager" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.AppDir)\**">
+        <!-- never shipped over a user's own -->
+        <Exclude Files="$(var.AppDir)\app_config.json" />
+        <Exclude Files="$(var.AppDir)\tiers_config.json" />
+      </Files>
+    </ComponentGroup>
+
+    <Component Id="Settings" Directory="INSTALLFOLDER" Guid="3C7B1E52-9D4A-4F60-8E21-5B9A0C6D7E14">
+      <RegistryValue Root="HKLM" Key="Software\CustomImageManager" Name="StartMode" Type="string"
+                     Value="[STARTMODE]" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\CustomImageManager" Name="Port" Type="string" Value="[CIMPORT]" />
+      <RegistryValue Root="HKLM" Key="Software\CustomImageManager" Name="InstallDir" Type="string"
+                     Value="[INSTALLFOLDER]" />
+      <!-- portable.py: an MSI install updates through a new MSI, not by unpacking over it -->
+      <RegistryValue Root="HKLM" Key="Software\CustomImageManager" Name="Installer" Type="string" Value="msi" />
+    </Component>
+
+    <Component Id="MenuEntries" Directory="AppMenu" Guid="9E2D4B71-0A3C-4D85-B6F1-7C8E2A5D3B96">
+      <Shortcut Id="OpenApp" Name="Custom Image Manager"
+                Description="Open Custom Image Manager in your browser (starts it if it isn't running)"
+                Target="[INSTALLFOLDER]python\pythonw.exe" Arguments="&quot;[INSTALLFOLDER]service.py&quot; launch"
+                WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+      <Shortcut Id="DesktopApp" Name="Custom Image Manager (desktop app)"
+                Description="The desktop app (it runs its own private server)"
+                Target="[INSTALLFOLDER]python\pythonw.exe" Arguments="-m desktop"
+                WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+      <Shortcut Id="StopApp" Name="Stop Custom Image Manager"
+                Description="Stop the server (it starts again when you open it)"
+                Target="[INSTALLFOLDER]python\pythonw.exe" Arguments="&quot;[INSTALLFOLDER]service.py&quot; stop"
+                WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="AppFolder" Name="Custom Image Manager folder" Target="[INSTALLFOLDER]" />
+      <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\CustomImageManager" Name="MenuEntries" Type="integer"
+                     Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="Custom Image Manager" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="Settings" />
+      <ComponentRef Id="MenuEntries" />
+    </Feature>
+
+    <!-- set up / undo the start mode (service.py runs elevated, as SYSTEM) -->
+    <SetProperty Id="CimSetup" Sequence="execute" Before="CimSetup"
+                 Value="&quot;[INSTALLFOLDER]python\python.exe&quot; &quot;[INSTALLFOLDER]service.py&quot; install --mode=[STARTMODE] --port=[CIMPORT] --user=[CIM_USERSID] --grant=[CIM_USERSID]" />
+    <CustomAction Id="CimSetup" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Return="check" Impersonate="no" />
+    <SetProperty Id="CimRemove" Sequence="execute" Before="CimRemove"
+                 Value="&quot;[INSTALLFOLDER]python\python.exe&quot; &quot;[INSTALLFOLDER]service.py&quot; remove" />
+    <CustomAction Id="CimRemove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Return="ignore" Impersonate="no" />
+    <!-- before the files-in-use check: stop a server the user started -->
+    <SetProperty Id="WixQuietExecCmdLine" Sequence="execute" Before="CimStop"
+                 Value="&quot;[INSTALLFOLDER]python\python.exe&quot; &quot;[INSTALLFOLDER]service.py&quot; stop" />
+    <CustomAction Id="CimStop" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="CimStop" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="CimRemove" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="CimSetup" Before="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+
+    <!-- "Open Custom Image Manager" on the last page -->
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER" Impersonate="yes" Return="asyncNoWait"
+                  ExeCommand="&quot;[INSTALLFOLDER]python\pythonw.exe&quot; &quot;[INSTALLFOLDER]service.py&quot; launch" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Custom Image Manager" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="CimUI" />
+  </Package>
+
+  <!-- WixUI_InstallDir with one more page (the start mode) and no licence page -->
+  <Fragment>
+    <UI Id="CimUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="BrowseDlg" />
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="StartModeDlg" Width="370" Height="270" Title="Custom Image Manager Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+                 Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="220" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Starting the server" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="When should Custom Image Manager run? You can change this later." />
+        <Control Id="Modes" Type="RadioButtonGroup" X="20" Y="52" Width="335" Height="140" Property="STARTMODE">
+          <RadioButtonGroup>
+            <RadioButton Value="none" X="0" Y="0" Width="335" Height="30"
+                         Text="Only when I open it from the Start menu (it keeps running until stopped or the PC shuts down)" />
+            <RadioButton Value="logon" X="0" Y="34" Width="335" Height="30"
+                         Text="When I sign in to Windows (a scheduled task, as me)" />
+            <RadioButton Value="startup" X="0" Y="68" Width="335" Height="30"
+                         Text="When the computer starts, before anyone signs in (a scheduled task)" />
+            <RadioButton Value="service" X="0" Y="102" Width="335" Height="30"
+                         Text="As a Windows service: starts with the computer, restarted if it stops" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="PortLabel" Type="Text" X="20" Y="203" Width="110" Height="15" NoPrefix="yes"
+                 Text="Port (in the browser's address):" />
+        <Control Id="Port" Type="Edit" X="135" Y="200" Width="50" Height="17" Property="CIMPORT" Integer="yes" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes"
+                 Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes"
+                 Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="BrowseDlg" Control="OK" Event="DoAction" Value="WixUIValidatePath_$(sys.BUILDARCHSHORT)" Order="3" />
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SpawnDialog" Value="InvalidDirDlg" Order="4"
+               Condition="NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID&lt;&gt;&quot;1&quot;" />
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp" Order="1"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath_$(sys.BUILDARCHSHORT)"
+               Order="2" Condition="NOT WIXUI_DONTVALIDATEPATH" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3"
+               Condition="NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID&lt;&gt;&quot;1&quot;" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="StartModeDlg" Order="4"
+               Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" />
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" />
+
+      <Publish Dialog="StartModeDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" />
+      <Publish Dialog="StartModeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="StartModeDlg" Order="1"
+               Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2"
+               Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2"
+               Condition="Installed AND PATCH" />
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

@@ -1,0 +1,81 @@
+{
+  "module": {
+    "name": "Faces (detect, identify, shape)",
+    "description": "Face detection, identity embeddings, gender / age and 3D face shape."
+  },
+  "fields": {
+    "cheetah_pack": {
+      "label": "Package",
+      "help": "Person detector + body ReID behind the cheetah providers and the person pipeline's cheetah backend.",
+      "options": {
+        "cheetah_s": "cheetah_s (small, ~29 MB)",
+        "cheetah_l": "cheetah_l (large)"
+      }
+    },
+    "cheetah_runtime": {
+      "label": "Runtime",
+      "help": "Use the app's runtime instead of insightface's (CPU / CUDA only).",
+      "options": {
+        "auto": "Auto (torch on AMD / ROCm, else onnxruntime)",
+        "onnx": "onnxruntime (the app's providers: MIGraphX / CUDA / CPU)",
+        "torch": "torch (needs onnx2torch; the app's torch device)"
+      }
+    }
+  },
+  "models": {
+    "detect_persons": {
+      "cheetah": {
+        "label": "Cheetah people (insightface 2.x)",
+        "note": "Person boxes from insightface's cheetah package (run on the app's own runtime); each box carries its body ReID vector and the face bound to it, so body identity needs no second model."
+      }
+    },
+    "detect_faces": {
+      "scrfd": {
+        "label": "SCRFD (insightface pack)",
+        "note": "The recognition pack's own detector (det_10g in buffalo_l, det_500m in s/sc): boxes + 5 landmarks, best recall on small / profile faces, and no extra model to load since recognition already holds it. Non-commercial weights."
+      },
+      "yunet": {
+        "label": "YuNet (OpenCV)",
+        "note": "230 KB OpenCV-zoo detector run by cv2 itself: boxes + 5 landmarks, quick on CPU, MIT-licensed weights. Weaker than SCRFD on tiny faces."
+      }
+    },
+    "embed_faces": {
+      "buffalo": {
+        "label": "ArcFace buffalo",
+        "note": "SCRFD detector + ArcFace head, 512-d. l is the default and what existing embeddings were built with; sc is mobilefacenet for tight memory. Switching packs means a rescan - packs don't share a space."
+      },
+      "antelopev2": {
+        "label": "ArcFace antelopev2",
+        "note": "Older ResNet100 ArcFace pack; kept for parity with models trained against it."
+      },
+      "appearance": {
+        "label": "Appearance (cv2)",
+        "note": "Colour/shape histogram fallback: no identity, only 'looks similar'. Used automatically when no ArcFace pack loads."
+      }
+    },
+    "face_shape": {
+      "deep3d": {
+        "label": "Deep3DFaceRecon",
+        "note": "Full 3DMM regression (BFM basis). Not implemented yet - no Deep3DFaceRecon runner implemented."
+      },
+      "insight3d": {
+        "label": "insightface 3D",
+        "note": "Morphable-model fit via insightface's face3d; needs its cython mesh extension built and BFM.mat in models/face3d (fetched on first use)."
+      },
+      "landmarks3d": {
+        "label": "Landmarks (fast)",
+        "note": "Similarity-aligned 3D landmarks only. Always available with a buffalo pack."
+      }
+    }
+  },
+  "capabilities": {
+    "embed_faces": {
+      "label": "Face identity",
+      "summary": "Identity embedding per face box (ArcFace-style); vectors in one space cluster by person."
+    },
+    "face_shape": {
+      "label": "Face 3D shape",
+      "summary": "Aggregate a person's face crops into a neutral 3D face mesh."
+    }
+  }
+}

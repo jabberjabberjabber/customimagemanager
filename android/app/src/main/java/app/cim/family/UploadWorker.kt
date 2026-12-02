@@ -86,13 +86,13 @@ object Scanner {
 class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val prefs = Prefs(ctx)
+        val prefs = Prefs.get(ctx)
         val db = Db(ctx)
         try {
             if (!prefs.paired || prefs.paused) return Result.success()
             if (!Scanner.hasOriginalAccess(ctx)) {
                 // Uploading the redacted copy would lose GPS and corrupt raws: don't.
-                prefs.lastError = "Backup paused: allow \"Photos and videos → location\" access (Backup tab) so originals can be read"
+                prefs.lastError = ctx.getString(R.string.backup_needs_location)
                 return Result.success()
             }
             val api = Api(prefs)
@@ -167,7 +167,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                     db.markUploaded(item.id, sha, item.bucketId, item.name, item.size, r.filename)
                 } else db.markVerified(id)
             } catch (e: Exception) {
-                prefs.lastError = "re-checking ${item.name}: ${e.message}"
+                prefs.lastError = ctx.getString(R.string.backup_recheck_failed, item.name, e.message)
                 return                                                     // try again next run
             }
         }

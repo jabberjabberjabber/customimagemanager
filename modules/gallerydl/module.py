@@ -35,6 +35,10 @@ MANIFEST = {
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("gallerydl.<key>" in locales/) in the request's language."""
+        return host.core.t("gallerydl." + key, None, **params)
+
     fetch = host.get_service("fetch")
     if fetch is None:
         host.logger.info("gallerydl: fetch service unavailable; not registering")
@@ -45,6 +49,16 @@ def register(host):
     # Discovery only ever ADDS fields (a video post exposes keys an image post
     # doesn't); the user hides what they don't want to see.
     host.add_config_key("gdl_fields", default={})
+    # {site: {field: target}}, {site: [gallery-dl option lines]}, {site: auth blob}; "" = every site
+    for _k in ("gdl_sites", "gdl_opts", "gdl_auth"):
+        host.add_config_key(_k, default={}, tab="gdl_sites")
+
+    def _put(key, change):
+        """! @brief Change one of the dict settings through set_config: `change(copy)`
+        edits a copy, which replaces the setting (saved by the caller's save_config)."""
+        cur = json.loads(json.dumps(cfg.get(key) or {}))
+        change(cur)
+        host.set_config(key, cur, save=False)
     host.add_asset("gdl_sites.js")
     host.add_settings_tab("gdl_sites", "Fetch sites", icon="\u2b07")
     _COOKIE_DIR = os.path.join(os.path.dirname(host.media_dir), "gdl_cookies")
@@ -120,8 +134,9 @@ def register(host):
                 "has_cookies": bool(a.get("cookies_text"))}
 
     def _fields_rec(site):
-        return cfg.setdefault("gdl_fields", {}).setdefault(
-            site, {"fields": [], "hidden": []})
+        """! @brief A copy of the site's {fields, hidden} (change it with _put)."""
+        rec = (cfg.get("gdl_fields") or {}).get(site) or {}
+        return {"fields": list(rec.get("fields") or []), "hidden": list(rec.get("hidden") or [])}
 
     def _learn_fields(site, fields):
         """! @brief Union newly discovered fields into the site's known list (never
@@ -132,7 +147,8 @@ def register(host):
         new = [f for f in fields if f not in rec["fields"]]
         if new or site not in cfg.get("gdl_sites", {}):
             rec["fields"] = sorted(rec["fields"] + new)
-            cfg.setdefault("gdl_sites", {}).setdefault(site, {})
+            _put("gdl_fields", lambda d: d.update({site: rec}))
+            _put("gdl_sites", lambda d: d.setdefault(site, {}))
             host.save_config()
 
     def _site_public(site):
@@ -148,18 +164,68 @@ def register(host):
             keys.update(s for s in cfg.get(k, {}) if s)
         return sorted(keys)
 
+    # -- per-download options (the Fetch dialog / Settings > Fetch defaults) --
+    _ARCHIVE = os.path.join(os.path.dirname(host.media_dir), "gdl_archive.sqlite3")
+    _IMG = "('jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'jxl', 'bmp', 'tif', 'tiff', 'heic')"
+    _VID = "('mp4', 'webm', 'mkv', 'mov', 'm4v', 'avi')"
+    OPTIONS = [
+        {"key": "media", "label": "Files", "kind": "select", "default": "all",
+         "options": [{"value": "all", "label": "Everything"},
+                     {"value": "images", "label": "Images only"},
+                     {"value": "videos", "label": "Videos only"}],
+         "help": "Which of the post's files to keep."},
+        {"key": "range", "label": "Items", "kind": "text", "default": "",
+         "placeholder": "1-50", "group": "Range",
+         "help": "Which files of a gallery / search: 1-50 | 1,3,5 | 10-. Empty: all."},
+        {"key": "filter", "label": "Filter", "kind": "text", "default": "", "group": "Range",
+         "placeholder": "width >= 1000",
+         "help": "A gallery-dl image-filter expression over the file's fields "
+                 "(see Check fields): width >= 1000 and rating == 's'."},
+        {"key": "archive", "label": "Skip files fetched before", "kind": "toggle",
+         "default": False, "group": "Library",
+         "help": "A download archive, so a watched gallery only pulls new posts "
+                 "(duplicates are caught at ingest either way)."},
+        {"key": "store_as_is", "label": "Store videos exactly as downloaded", "kind": "toggle",
+         "default": False, "group": "Library",
+         "help": "Skip the Settings > Media conversion for downloaded videos and audio "
+                 "(images still follow it)."},
+        {"key": "extra", "label": "Extra gallery-dl options", "kind": "textarea", "default": "",
+         "group": "Advanced", "placeholder": "extractor.timeout=30",
+         "help": "One key=value per line, for this download, after the site's saved options."},
+    ]
+
+    def _job_opts(o):
+        """! @brief gallery-dl key=value options for one download's choices."""
+        out = []
+        flt = [f"({o['filter'].strip()})"] if (o.get("filter") or "").strip() else []
+        if o.get("media") == "images":
+            flt.append(f"extension in {_IMG}")
+        elif o.get("media") == "videos":
+            flt.append(f"extension in {_VID}")
+        if flt:
+            out.append("extractor.image-filter=" + " and ".join(flt))
+        if (o.get("range") or "").strip():
+            out.append("extractor.image-range=" + o["range"].strip())
+        if o.get("archive"):
+            out.append("extractor.archive=" + json.dumps(_ARCHIVE))
+        out += [l.strip() for l in str(o.get("extra") or "").splitlines() if "=" in l]
+        return out
+
     # -- the fetcher ------------------------------------------------------
-    def _fetch(url, tmpdir, on_file=None):
+    def _fetch(url, tmpdir, on_file=None, options=None):
         # A sidecar that never landed (or a site that omits "category") would
         # otherwise map to no site and lose all metadata: pin the category
         # from the extractor so the saved mapping still applies.
+        o = dict(options or {})
         cat = _target_key(url)
         def _on(mpath, meta):
             meta = dict(meta or {})
             meta.setdefault("category", cat)
+            if o.get("store_as_is"):
+                meta["_store_as_is"] = True     # the core applies it to video / audio only
             if on_file:
                 on_file(mpath, meta)
-        return gdl.download(url, tmpdir, opts=_resolve_opts(url), on_file=_on)
+        return gdl.download(url, tmpdir, opts=_resolve_opts(url) + _job_opts(o), on_file=_on)
 
     def _target_key(url):
         try:
@@ -182,6 +248,7 @@ def register(host):
         "target_key": _target_key,
         "fetch": _fetch,
         "map_meta": _map_meta,
+        "options": OPTIONS,
     })
 
     # -- gallery-dl-specific config endpoints -----------------------------
@@ -194,7 +261,7 @@ def register(host):
         d = request.get_json(force=True, silent=True) or {}
         url = (d.get("url") or "").strip()
         if not url:
-            return jsonify({"success": False, "error": "no url"})
+            return jsonify({"success": False, "error": tr("msg.no_url")})
         try:
             found = gdl.discover_fields(url, opts=_resolve_opts(url))   # {"site", "fields": [...]}
         except gdl.GdlError as e:
@@ -225,17 +292,21 @@ def register(host):
             # MERGE: only fields the client mentions change ("ignore" drops
             # one). Fields it didn't render (hidden, or not shown by this
             # post) keep their saved target instead of being wiped.
-            cur = cfg.setdefault("gdl_sites", {}).setdefault(site, {})
-            for f, t in (d["mapping"] or {}).items():
-                if not t or t == "ignore":
-                    cur.pop(f, None)
-                else:
-                    cur[f] = t
+            def _merge(sites):
+                cur = sites.setdefault(site, {})
+                for f, t in (d["mapping"] or {}).items():
+                    if not t or t == "ignore":
+                        cur.pop(f, None)
+                    else:
+                        cur[f] = t
+            _put("gdl_sites", _merge)
         if "hidden" in d and site:
-            _fields_rec(site)["hidden"] = [str(f) for f in (d["hidden"] or [])]
+            rec = _fields_rec(site)
+            rec["hidden"] = [str(f) for f in (d["hidden"] or [])]
+            _put("gdl_fields", lambda fields: fields.update({site: rec}))
         if d.get("forget") and site:
             for k in ("gdl_fields", "gdl_sites", "gdl_opts", "gdl_auth"):
-                cfg.get(k, {}).pop(site, None)
+                _put(k, lambda m: m.pop(site, None))
             host.save_config()
             return jsonify({"success": True})
         if "opts" in d:
@@ -243,12 +314,12 @@ def register(host):
                 host.set_config("gdl_opts", d["opts"], save=False)
             elif site:                                   # textarea: one option per line
                 lines = d["opts"] if isinstance(d["opts"], list) else str(d["opts"] or "").splitlines()
-                cfg.setdefault("gdl_opts", {})[site] = [l.strip() for l in lines if l.strip()]
+                _put("gdl_opts", lambda m: m.update({site: [l.strip() for l in lines if l.strip()]}))
         if "auth" in d:
             auth = d["auth"] or {}
             per_site = {site: auth} if site and "method" in auth else auth   # flat blob vs {site: blob}
             # merge, preserving secrets when the client sends redacted blobs
-            existing = cfg.get("gdl_auth", {})
+            existing = json.loads(json.dumps(cfg.get("gdl_auth") or {}))
             for s_, blob in per_site.items():
                 if not isinstance(blob, dict):
                     continue
@@ -263,14 +334,14 @@ def register(host):
     def api_site():
         url = (request.get_json(force=True, silent=True) or {}).get("url", "").strip()
         if not url:
-            return jsonify({"success": False, "error": "url required"}), 400
+            return jsonify({"success": False, "error": tr("msg.url_required")}), 400
         try:
             site = gdl.site_of(url) or ""
         except Exception as e:
             return jsonify({"success": False, "error": str(e)}), 400
         if not site:
             return jsonify({"success": False,
-                            "error": "No gallery-dl extractor matches that URL."}), 400
+                            "error": tr("msg.no_gallery_dl_extractor_matches_that_url")}), 400
         _learn_fields(site, [])          # a URL for a new site registers it
         return jsonify({"success": True, **_site_public(site)})
 
@@ -279,7 +350,7 @@ def register(host):
         if request.method == "POST":     # {site} -> full record
             site = (request.get_json(force=True, silent=True) or {}).get("site", "").strip()
             if not site:
-                return jsonify({"success": False, "error": "site required"}), 400
+                return jsonify({"success": False, "error": tr("msg.site_required")}), 400
             return jsonify({"success": True, **_site_public(site)})
         return jsonify({"success": True, "sites": [
             {"site": s, "fields": len(_fields_rec(s)["fields"]),
@@ -308,7 +379,8 @@ def register(host):
         return jsonify({"success": True, "exif_groups": exif_groups,
                         "xmp_groups": xmp_groups})
 
-    host.register_app_modal("gdl_modal.html")
+    # the Fetch dialog belongs to the fetch module (it works without gallery-dl);
+    # its gallery-dl sections show when this fetcher is registered
     host.add_route("/api/gdl/site", api_site, methods=["POST"], endpoint="gdl_site",
                    feature="fetch", level="write")
     host.add_route("/api/gdl/sites", api_sites, methods=["GET", "POST"], endpoint="gdl_sites",

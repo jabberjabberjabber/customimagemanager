@@ -5,102 +5,99 @@
 <div id="dedup_train_pane" class="hidden flex-1 overflow-y-auto p-3 space-y-3 text-sm">
   <div>
     <div class="flex justify-between items-center">
-      <span class="font-bold text-indigo-300">Train duplicate detector (CNN sizes)</span>
-      <span id="ddt_phase" class="text-xs text-gray-400">idle</span>
+      <span class="font-bold text-indigo-300">{{ t('dedup_train.ui.pane.heading') }}</span>
+      <span id="ddt_phase" class="text-xs text-gray-400">{{ t('dedup_train.ui.pane.idle') }}</span>
     </div>
-    <p class="text-xs text-gray-500 mt-1">Library images are turned into synthetic pairs: re-encoded, resized,
-      nudged, lightly cropped (duplicates); one region edited (graded 0.5..0.99 by how much is untouched),
-      cropped hard, or paired with another image (not duplicates). The pairs you already judged in the Dedup panel are mixed in and scored separately. Every
-      size you tick trains on the same stream, so one run gives a size-by-size accuracy and speed table.</p>
+    <p class="text-xs text-gray-500 mt-1">{{ t('dedup_train.ui.pane.intro') }}</p>
   </div>
 
   <div id="ddt_live" class="text-xs bg-gray-900 border border-gray-800 rounded p-2 text-gray-300 whitespace-pre-wrap"></div>
 
   <!-- Sizes -->
   <div>
-    <label class="trlbl">Size table <span class="text-gray-500">(one per line: name width depth)</span></label>
+    <label class="trlbl">{{ t('dedup_train.ui.pane.size_table') }}<span class="text-gray-500">{{ t('dedup_train.ui.pane.size_table_hint') }}</span></label>
     <textarea id="ddt_sizes_text" rows="4" class="trinp font-mono" onchange="ddtSizesChanged()"
-      title="Your own size series. width scales the per-cell channels (64 x width, 0.125..8); depth is the number of dilated 3x3 blocks at native resolution. Edit, then tick which to train. Saved with the build. Blank = the built-in defaults."></textarea>
-    <label class="trlbl mt-1">Sizes to train</label>
+      title="{{ t('dedup_train.ui.pane.size_table_tip') }}"></textarea>
+    <label class="trlbl mt-1">{{ t('dedup_train.ui.pane.sizes_to_train') }}</label>
     <div id="ddt_sizes" class="tr-flow bg-gray-900 border border-gray-700 rounded p-1"></div>
     <div class="tr-flow items-end mt-1">
-      <div class="tr-field"><label class="trlbl">Active size after training</label>
-        <select id="ddt_active" class="trinp" title="Which trained size becomes models/dup_cnn.pt, the one the Dedup panel uses. Every trained size is also kept as models/dup_cnn_&lt;size&gt;.pt and can be activated later."></select></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.active_size') }}</label>
+        <select id="ddt_active" class="trinp" title="{{ t('dedup_train.ui.pane.active_size_tip') }}"></select></div>
       <button onclick="ddtBench()" id="ddt_bench" class="bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded text-xs"
-        title="Speed vs parameters without training: params, ms per pair at batch 1 on CPU (the Pi case), batched on the GPU, and training memory per size. Takes a few seconds.">Benchmark sizes</button>
+        title="{{ t('dedup_train.ui.pane.bench_tip') }}">{{ t('dedup_train.ui.pane.bench') }}</button>
     </div>
   </div>
 
   <!-- Sources -->
   <div class="space-y-1">
-    <label class="trlbl">Sources</label>
-    <label class="trck" title="Use every image in this library as training material. Images are only read, never changed."><input type="checkbox" id="ddt_use_library" checked class="accent-indigo-500"> This library</label>
-    <label class="trck" title="Also learn from the pairs you merged or marked 'not a duplicate' in the Dedup panel. They get one extra pass per epoch and their own accuracy column in the report."><input type="checkbox" id="ddt_use_feedback" checked class="accent-indigo-500"> My dedup decisions (<span id="ddt_fb_n">0</span> pairs)</label>
-    <label class="trlbl mt-1">Extra dataset folders <span class="text-gray-500">(optional, one per line, scanned recursively)</span></label>
-    <textarea id="ddt_folders" rows="2" class="trinp font-mono" title="Folders of images outside the library to add to the pool (large public dumps make the models generalise better). Saved for next time."
+    <label class="trlbl">{{ t('dedup_train.ui.pane.sources') }}</label>
+    <label class="trck" title="{{ t('dedup_train.ui.pane.use_library_tip') }}"><input type="checkbox" id="ddt_use_library" checked class="accent-indigo-500"> {{ t('dedup_train.ui.pane.use_library') }}</label>
+    <label class="trck" title="{{ t('dedup_train.ui.pane.use_feedback_tip') }}"><input type="checkbox" id="ddt_use_feedback" checked class="accent-indigo-500"> {{ t('dedup_train.ui.pane.use_feedback') }}<span id="ddt_fb_n">0</span>{{ t('dedup_train.ui.pane.use_feedback_pairs') }}</label>
+    <label class="trlbl mt-1">{{ t('dedup_train.ui.pane.extra_folders') }}<span class="text-gray-500">{{ t('dedup_train.ui.pane.extra_folders_hint') }}</span></label>
+    <textarea id="ddt_folders" rows="2" class="trinp font-mono" title="{{ t('dedup_train.ui.pane.extra_folders_tip') }}"
               placeholder="/data/AVA/images&#10;/data/gelbooru"></textarea>
   </div>
 
   <!-- Main knobs -->
   <div class="tr-flow">
-    <div class="tr-field"><label class="trlbl">Max images</label><input id="ddt_max" type="number" value="200000" min="40" class="trinp" title="Cap on how many images (library + folders, shuffled) are used. Lower = faster build."></div>
-    <div class="tr-field"><label class="trlbl">Pairs / image</label><input id="ddt_per" type="number" value="6" min="2" step="2" class="trinp" title="How many synthetic pairs each image spawns per epoch, half duplicates and half not."></div>
-    <div class="tr-field"><label class="trlbl">Epochs</label><input id="ddt_epochs" type="number" value="3" min="1" class="trinp" title="Full passes over the images. Every pass draws fresh random pairs, so more epochs = more augmentation. Bigger sizes need more."></div>
-    <div class="tr-field"><label class="trlbl">Hold-out</label><input id="ddt_holdout" type="number" value="0.03" step="0.01" min="0" max="0.5" class="trinp" title="Fraction of images never trained on; they measure accuracy per pair kind in the report."></div>
+    <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.max_images') }}</label><input id="ddt_max" type="number" value="200000" min="40" class="trinp" title="{{ t('dedup_train.ui.pane.max_images_tip') }}"></div>
+    <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.per_image') }}</label><input id="ddt_per" type="number" value="6" min="2" step="2" class="trinp" title="{{ t('dedup_train.ui.pane.per_image_tip') }}"></div>
+    <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.epochs') }}</label><input id="ddt_epochs" type="number" value="3" min="1" class="trinp" title="{{ t('dedup_train.ui.pane.epochs_tip') }}"></div>
+    <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.holdout') }}</label><input id="ddt_holdout" type="number" value="0.03" step="0.01" min="0" max="0.5" class="trinp" title="{{ t('dedup_train.ui.pane.holdout_tip') }}"></div>
   </div>
 
   <details>
-    <summary class="trlbl cursor-pointer select-none text-indigo-300">Advanced</summary>
+    <summary class="trlbl cursor-pointer select-none text-indigo-300">{{ t('dedup_train.ui.pane.advanced') }}</summary>
     <div class="tr-flow mt-2">
-      <div class="tr-field"><label class="trlbl">Chunk (images)</label><input id="ddt_chunk" type="number" value="1024" min="8" class="trinp" title="Images per work chunk. Pairs for the next chunk are prepared while the current one trains; bigger chunks use more RAM."></div>
-      <div class="tr-field"><label class="trlbl">Batch</label><input id="ddt_batch" type="number" value="1024" min="4" class="trinp" title="Pairs per optimiser step, for every size. Bigger is better for the graded labels; if it does not fit the GPU, keep this and set a micro-batch instead."></div>
-      <div class="tr-field"><label class="trlbl">GPU micro-batch</label><input id="ddt_micro" type="number" value="256" min="0" class="trinp" title="How many pairs are on the GPU at once. Each batch is run in slices of this size with gradients accumulated, then one optimiser step: same result as the full batch, memory of the slice. 0 = whole batch at once. Training memory is the SUM over the ticked sizes at this size (see Benchmark)."></div>
-      <div class="tr-field"><label class="trlbl">Learning rate</label><input id="ddt_lr" type="number" value="0.001" step="0.0001" min="0" class="trinp" title="Adam learning rate."></div>
-      <div class="tr-field"><label class="trlbl">CPU workers</label><input id="ddt_workers" type="number" value="8" min="1" max="64" class="trinp" title="Processes decoding images into the cache AND generating synthetic pairs while the GPU trains. One per CPU core."></div>
-      <div class="tr-field"><label class="trlbl">Cache side (px)</label><input id="ddt_cache_side" type="number" value="256" min="128" max="512" step="64" class="trinp" title="Images are cached once as a side x side crop at NATIVE resolution (never downscaled). The net is fully convolutional and scores whole images at scan time, so the crop size only sets how much context a training pair carries; 256 is a good default, 512 if RAM allows. Reused by later builds with the same image list."></div>
-      <div class="tr-field"><label class="trlbl">Device(s)</label><input id="ddt_device" list="ddt_gpus" class="trinp font-mono" placeholder="auto" title="Blank = first GPU. One device (cuda:1) trains every size there. A list (cuda:0,cuda:1) spreads the ticked sizes over the GPUs, biggest sizes on the first, and trains them at the same time. Or per size: xl=cuda:0,nano=cuda:1. Available GPUs are listed in the status box above."><datalist id="ddt_gpus"></datalist></div>
-      <div class="tr-field"><label class="trlbl">Mixed precision</label><select id="ddt_amp" class="trinp" title="Autocast on the GPU. fp16 (with loss scaling) is the fast path on most AMD and Intel GPUs; bf16 on NVIDIA and RDNA3/4 WMMA. Off = float32."><option value="fp16">fp16</option><option value="bf16">bf16</option><option value="">off</option></select></div>
-      <div class="tr-field"><label class="trlbl">Seed</label><input id="ddt_seed" type="number" value="0" min="0" class="trinp" title="Random seed; same seed + same inputs = reproducible build."></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.chunk') }}</label><input id="ddt_chunk" type="number" value="1024" min="8" class="trinp" title="{{ t('dedup_train.ui.pane.chunk_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.batch') }}</label><input id="ddt_batch" type="number" value="1024" min="4" class="trinp" title="{{ t('dedup_train.ui.pane.batch_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.micro') }}</label><input id="ddt_micro" type="number" value="256" min="0" class="trinp" title="{{ t('dedup_train.ui.pane.micro_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.lr') }}</label><input id="ddt_lr" type="number" value="0.001" step="0.0001" min="0" class="trinp" title="{{ t('dedup_train.ui.pane.lr_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.workers') }}</label><input id="ddt_workers" type="number" value="8" min="1" max="64" class="trinp" title="{{ t('dedup_train.ui.pane.workers_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.cache_side') }}</label><input id="ddt_cache_side" type="number" value="256" min="128" max="512" step="64" class="trinp" title="{{ t('dedup_train.ui.pane.cache_side_tip') }}"></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.device') }}</label><input id="ddt_device" list="ddt_gpus" class="trinp font-mono" placeholder="auto" title="{{ t('dedup_train.ui.pane.device_tip') }}"><datalist id="ddt_gpus"></datalist></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.amp') }}</label><select id="ddt_amp" class="trinp" title="{{ t('dedup_train.ui.pane.amp_tip') }}"><option value="fp16">fp16</option><option value="bf16">bf16</option><option value="">{{ t('dedup_train.ui.pane.amp_off') }}</option></select></div>
+      <div class="tr-field"><label class="trlbl">{{ t('dedup_train.ui.pane.seed') }}</label><input id="ddt_seed" type="number" value="0" min="0" class="trinp" title="{{ t('dedup_train.ui.pane.seed_tip') }}"></div>
     </div>
     <div class="tr-flow mt-2">
-      <label class="trck" title="Load the whole decoded cache into RAM instead of memory-mapping it (side*side*3 bytes per image: 196 KB at 256 px, 786 KB at 512). Faster if it fits."><input type="checkbox" id="ddt_in_ram" class="accent-indigo-500"> Hold cache in RAM</label>
-      <label class="trck" title="Continue an interrupted build (crash, stop, reboot) from its checkpoint when the file list, sizes, seed and chunk match. A checkpoint is written after every chunk, at most once a minute, and deleted when the build finishes. Untick to start over."><input type="checkbox" id="ddt_resume" checked class="accent-indigo-500"> Resume from checkpoint</label>
-      <label class="trck" title="torch.compile the nets (CUDA, or ROCm 6.4+ with Triton for your card). Slower first chunk, faster after. Untick if the build fails right after 'compiling nets'."><input type="checkbox" id="ddt_compile" class="accent-indigo-500"> torch.compile</label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.in_ram_tip') }}"><input type="checkbox" id="ddt_in_ram" class="accent-indigo-500"> {{ t('dedup_train.ui.pane.in_ram') }}</label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.resume_tip') }}"><input type="checkbox" id="ddt_resume" checked class="accent-indigo-500"> {{ t('dedup_train.ui.pane.resume') }}</label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.compile_tip') }}"><input type="checkbox" id="ddt_compile" class="accent-indigo-500"> torch.compile</label>
     </div>
   </details>
 
   <!-- Outputs -->
   <div class="tr-flow">
-    <label class="trck" title="Write every trained size to models/dup_cnn_&lt;size&gt;.pt, copy the active one to models/dup_cnn.pt and reload the running Dedup scorer right away. No restart needed."><input type="checkbox" id="ddt_install" checked class="accent-green-500"> Install for this app (live)</label>
-    <label class="trck" title="Also write modules/dedup_cnn/pretrained/dup_cnn_&lt;size&gt;.pt (+ dup_cnn.pt = active), the copies the module falls back to. Ready to commit and ship."><input type="checkbox" id="ddt_ship" class="accent-indigo-500"> Ship (write modules/dedup_cnn/pretrained)</label>
+    <label class="trck" title="{{ t('dedup_train.ui.pane.install_tip') }}"><input type="checkbox" id="ddt_install" checked class="accent-green-500"> {{ t('dedup_train.ui.pane.install') }}</label>
+    <label class="trck" title="{{ t('dedup_train.ui.pane.ship_tip') }}"><input type="checkbox" id="ddt_ship" class="accent-indigo-500"> {{ t('dedup_train.ui.pane.ship') }}</label>
   </div>
 
   <div class="flex gap-2">
     <button onclick="ddtBuild()" id="ddt_build" class="flex-1 bg-indigo-600 hover:bg-indigo-700 py-2 rounded font-bold text-sm"
-      title="Start training the ticked sizes with the settings above. Runs in the background; progress shows next to the title and in the status bar.">Train dedup models</button>
+      title="{{ t('dedup_train.ui.pane.train_tip') }}">{{ t('dedup_train.ui.pane.train') }}</button>
     <button onclick="ddtStop()" id="ddt_stop" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded font-bold text-sm disabled:opacity-40" disabled
-      title="Stop the running build. Nothing is written when stopped early.">Stop</button>
+      title="{{ t('dedup_train.ui.pane.stop_tip') }}">{{ t('common.stop') }}</button>
   </div>
 
   <!-- Size table: benchmark and/or last build results -->
   <div class="overflow-x-auto">
     <table id="ddt_table" class="text-[10px] font-mono w-full hidden">
       <thead class="text-gray-400"><tr>
-        <th class="text-left" title="Size name">size</th>
-        <th class="text-right" title="Trainable parameters">params</th>
-        <th class="text-right" title="Inference ms per pair, batch 1 on CPU: the single-board / Pi number">cpu ms</th>
-        <th class="text-right" title="Inference ms per pair, batched on the GPU">gpu ms</th>
-        <th class="text-right" title="Peak GPU memory of one training step at the chosen batch (this size alone)">train MB</th>
-        <th class="text-right" title="Held-out accuracy over all synthetic pair kinds">held-out</th>
-        <th class="text-right" title="Accuracy on your own Dedup-panel decisions">feedback</th>
-        <th class="text-right" title="Final training loss">loss</th>
+        <th class="text-left" title="{{ t('dedup_train.ui.pane.col.size_tip') }}">{{ t('dedup_train.ui.pane.col.size') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.params_tip') }}">{{ t('dedup_train.ui.pane.col.params') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.cpu_ms_tip') }}">{{ t('dedup_train.ui.pane.col.cpu_ms') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.gpu_ms_tip') }}">{{ t('dedup_train.ui.pane.col.gpu_ms') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.train_mb_tip') }}">{{ t('dedup_train.ui.pane.col.train_mb') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.held_out_tip') }}">{{ t('dedup_train.ui.pane.col.held_out') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.feedback_tip') }}">{{ t('dedup_train.ui.pane.col.feedback') }}</th>
+        <th class="text-right" title="{{ t('dedup_train.ui.pane.col.loss_tip') }}">{{ t('dedup_train.ui.pane.col.loss') }}</th>
         <th></th>
       </tr></thead>
       <tbody id="ddt_rows"></tbody>
     </table>
   </div>
   <details class="text-xs">
-    <summary class="text-gray-400 cursor-pointer">Last build report (per pair kind)</summary>
+    <summary class="text-gray-400 cursor-pointer">{{ t('dedup_train.ui.pane.last_report') }}</summary>
     <svg id="ddt_chart" viewBox="0 0 600 160" class="mt-2 w-full bg-gray-950 border border-gray-700 rounded" style="display:none"></svg>
     <pre id="ddt_log" class="mt-1 bg-gray-950 border border-gray-700 rounded p-2 text-gray-400 font-mono text-[10px] whitespace-pre-wrap h-32 overflow-y-auto"></pre>
     <pre id="ddt_report" class="mt-1 bg-gray-950 border border-gray-700 rounded p-2 text-gray-300 font-mono text-[10px] whitespace-pre-wrap min-h-[3rem]"></pre>
@@ -108,28 +105,28 @@
 
   <!-- Timeline models: HEURDUV (video), HEARDU (audio), HEURDU 1.0 (animation) -->
   <details class="text-xs border border-gray-700 rounded p-2 mt-2" open>
-    <summary class="text-gray-300 font-bold cursor-pointer">Video / audio / animation models</summary>
+    <summary class="text-gray-300 font-bold cursor-pointer">{{ t('dedup_train.ui.pane.seq_heading') }}</summary>
     <div class="flex flex-wrap items-center gap-2 mt-2">
-      <select id="ddts_kind" class="trinp" onchange="ddtsRefresh()" title="Which family to train. video: HEURDUV (> 30 frames). audio: HEARDU. anim: HEURDU 1.0, fine-tuned from the 0.9 checkpoint of each size on short native-resolution runs (writes models/heurdu1_&lt;size&gt;.pt; the 0.9 files stay untouched).">
-        <option value="video">HEURDUV (video)</option>
-        <option value="audio">HEARDU (audio)</option>
-        <option value="anim">HEURDU 1.0 (animation)</option>
+      <select id="ddts_kind" class="trinp" onchange="ddtsRefresh()" title="{{ t('dedup_train.ui.pane.seq_kind_tip') }}">
+        <option value="video">{{ t('dedup_train.ui.pane.seq_video') }}</option>
+        <option value="audio">{{ t('dedup_train.ui.pane.seq_audio') }}</option>
+        <option value="anim">{{ t('dedup_train.ui.pane.seq_anim') }}</option>
       </select>
       <span id="ddts_info" class="text-gray-500"></span>
     </div>
-    <label class="block mt-2 text-gray-400">Dataset folders (one per line, scanned recursively)
+    <label class="block mt-2 text-gray-400">{{ t('dedup_train.ui.pane.seq_folders') }}
       <textarea id="ddts_folders" rows="2" class="trinp w-full font-mono"></textarea></label>
     <div class="flex flex-wrap gap-2 mt-1 items-center">
       <span id="ddts_sizes" class="flex gap-2"></span>
-      <label class="trck" title="Also train on this library's videos / tracks"><input type="checkbox" id="ddts_lib" checked class="accent-green-500"> library</label>
-      <label class="trck" title="Mix in your Dedup-panel merge / not-a-duplicate decisions on videos / tracks"><input type="checkbox" id="ddts_fb" checked class="accent-green-500"> feedback</label>
-      <label class="text-gray-400">epochs <input id="ddts_epochs" type="number" value="3" min="1" class="trinp w-14"></label>
-      <label class="text-gray-400" title="Steps per training window: 1 fps frames (video), 0.5 s windows (audio), consecutive frames (anim, &lt;= 30)">steps <input id="ddts_steps" type="number" value="32" min="2" class="trinp w-14"></label>
-      <label class="text-gray-400">max items <input id="ddts_max" type="number" value="20000" min="2" class="trinp w-20"></label>
-      <label class="trck" title="Write every size to models/ and reload the live scorer (anim: also switches HEURDU Release to 1.0)"><input type="checkbox" id="ddts_install" checked class="accent-green-500"> install</label>
-      <label class="trck" title="Also write the module's pretrained/ folder, ready to commit"><input type="checkbox" id="ddts_ship" class="accent-indigo-500"> ship</label>
-      <button onclick="ddtsBuild()" id="ddts_build" class="bg-indigo-600 hover:bg-indigo-700 px-3 py-1 rounded font-bold">Train</button>
-      <button onclick="ddtsStop()" id="ddts_stop" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded font-bold disabled:opacity-40" disabled>Stop</button>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.seq_lib_tip') }}"><input type="checkbox" id="ddts_lib" checked class="accent-green-500"> {{ t('dedup_train.ui.pane.seq_lib') }}</label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.seq_fb_tip') }}"><input type="checkbox" id="ddts_fb" checked class="accent-green-500"> {{ t('dedup_train.ui.pane.seq_fb') }}</label>
+      <label class="text-gray-400">{{ t('dedup_train.ui.pane.seq_epochs') }}<input id="ddts_epochs" type="number" value="3" min="1" class="trinp w-14"></label>
+      <label class="text-gray-400" title="{{ t('dedup_train.ui.pane.seq_steps_tip') }}">{{ t('dedup_train.ui.pane.seq_steps') }}<input id="ddts_steps" type="number" value="32" min="2" class="trinp w-14"></label>
+      <label class="text-gray-400">{{ t('dedup_train.ui.pane.seq_max') }}<input id="ddts_max" type="number" value="20000" min="2" class="trinp w-20"></label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.seq_install_tip') }}"><input type="checkbox" id="ddts_install" checked class="accent-green-500"> {{ t('dedup_train.ui.pane.seq_install') }}</label>
+      <label class="trck" title="{{ t('dedup_train.ui.pane.seq_ship_tip') }}"><input type="checkbox" id="ddts_ship" class="accent-indigo-500"> {{ t('dedup_train.ui.pane.seq_ship') }}</label>
+      <button onclick="ddtsBuild()" id="ddts_build" class="bg-indigo-600 hover:bg-indigo-700 px-3 py-1 rounded font-bold">{{ t('dedup_train.ui.pane.seq_train') }}</button>
+      <button onclick="ddtsStop()" id="ddts_stop" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded font-bold disabled:opacity-40" disabled>{{ t('common.stop') }}</button>
     </div>
     <pre id="ddts_log" class="mt-1 bg-gray-950 border border-gray-700 rounded p-2 text-gray-400 font-mono text-[10px] whitespace-pre-wrap h-24 overflow-y-auto"></pre>
     <pre id="ddts_report" class="mt-1 bg-gray-950 border border-gray-700 rounded p-2 text-gray-300 font-mono text-[10px] whitespace-pre-wrap"></pre>

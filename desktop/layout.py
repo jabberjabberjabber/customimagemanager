@@ -1,0 +1,190 @@
+"""! @file
+@brief Gallery geometry and navigation, GUI-free: the masonry the web page lays
+out with CSS columns (static/app.css .masonry), which tiles are on screen, which
+tile is under the mouse, and the arrow-key order (static/gallery.js CIMNav).
+"""
+
+import bisect
+
+## @brief The web gallery's tile column width and gap (app.css .masonry: column-width 130px, gap 8px).
+COLUMN = 130
+GAP = 8
+
+
+class Masonry:
+    """! @brief Tiles placed in columns at the width the gallery has, each keeping its
+    aspect ratio, every new tile going under the shortest column (so pages appended
+    while scrolling never move the tiles above them).
+
+    `rects[i]` is (x, y, w, h) of tile i in the gallery's coordinates.
+    """
+
+    def __init__(self, width, column=COLUMN, gap=GAP):
+        self.width = max(1, int(width))
+        self.gap = gap
+        self.cols = max(1, (self.width + gap) // (column + gap))
+        self.col_w = (self.width - gap * (self.cols - 1)) / self.cols
+        self.heights = [0.0] * self.cols
+        self.rects = []
+        self._by_col = [[] for _ in range(self.cols)]     # (y, index) per column, y ascending
+
+    @property
+    def total_height(self):
+        return max(self.heights) if self.rects else 0.0
+
+    def add(self, w, h):
+        """! @brief Place one tile of pixel size w x h (unknown: square). @return its index."""
+        ratio = (h / w) if (w and h) else 1.0
+        c = min(range(self.cols), key=lambda k: self.heights[k])
+        x = c * (self.col_w + self.gap)
+        y = self.heights[c]
+        th = self.col_w * ratio
+        i = len(self.rects)
+        self.rects.append((x, y, self.col_w, th))
+        self._by_col[c].append((y, i))
+        self.heights[c] = y + th + self.gap
+        return i
+
+    def visible(self, top, bottom):
+        """! @brief Indices of the tiles that overlap the band top..bottom, in index order."""
+        out = []
+        for col in self._by_col:
+            ys = [y for y, _ in col]
+            # the first tile that may reach `top` starts at most one tile above it
+            k = max(0, bisect.bisect_right(ys, top) - 1)
+            while k < len(col) and col[k][0] <= bottom:
+                i = col[k][1]
+                if self.rects[i][1] + self.rects[i][3] >= top:
+                    out.append(i)
+                k += 1
+        return sorted(out)
+
+    def hit(self, x, y):
+        """! @brief The tile under the point (x, y), or None."""
+        if x < 0 or y < 0:
+            return None
+        c = int(x // (self.col_w + self.gap))
+        if c >= self.cols or x - c * (self.col_w + self.gap) > self.col_w:
+            return None
+        col = self._by_col[c]
+        k = bisect.bisect_right([yy for yy, _ in col], y) - 1
+        if k < 0:
+            return None
+        i = col[k][1]
+        rx, ry, rw, rh = self.rects[i]
+        return i if ry <= y <= ry + rh else None
+
+
+def masonry_for(entries, width, column=COLUMN, gap=GAP):
+    """! @brief A Masonry with one tile per gallery entry (its width / height; books 2:3)."""
+    m = Masonry(width, column, gap)
+    for e in entries:
+        if e.get("kind") == "book":
+            m.add(2, 3)
+        else:
+            m.add(e.get("width") or 0, e.get("height") or 0)
+    return m
+
+
+def step(keys, current, key):
+    """! @brief Arrow-key navigation (gallery.js CIMNav): the key to open after pressing
+    `key` ("left", "right", "home", "end") with `current` open, or None at an edge.
+    Nothing open: Right / Home give the first, Left / End the last.
+    """
+    if not keys:
+        return None
+    if key == "home":
+        return keys[0]
+    if key == "end":
+        return keys[-1]
+    if current not in keys:
+        return keys[0] if key == "right" else keys[-1]
+    i = keys.index(current) + (1 if key == "right" else -1)
+    return keys[i] if 0 <= i < len(keys) else None
+
+
+def span(keys, anchor, key):
+    """! @brief Shift+click: the keys from `anchor` to `key` inclusive (just `key` without an anchor)."""
+    if anchor not in keys or key not in keys:
+        return [key]
+    a, b = sorted((keys.index(anchor), keys.index(key)))
+    return keys[a:b + 1]
+
+
+def folder_node(tree, path):
+    """! @brief The /api/folders?tree=1 node of a folder path, or None."""
+    node = tree
+    if not path:
+        return node
+    for part in str(path).strip("/").split("/"):
+        node = next((c for c in (node or {}).get("children", []) if c.get("name") == part), None)
+        if node is None:
+            return None
+    return node
+
+
+def recursive_for(tree, folder, include_subfolders):
+    """! @brief Whether a folder's listing takes in its subfolders: when asked to, or when
+    the folder holds no files of its own but its subfolders do (opening it would
+    otherwise show nothing)."""
+    if not folder or folder == "/":
+        return False
+    if include_subfolders:
+        return True
+    node = folder_node(tree, folder)
+    return bool(node) and not node.get("count") and bool(node.get("total"))
+
+
+def crumbs(folder):
+    """! @brief Breadcrumb segments of a folder: [("All", ""), ("2026", "2026"), ("trip", "2026/trip")]."""
+    out = [("All", "")]
+    if folder == "/":
+        return out + [("Top level", "/")]
+    parts = [p for p in str(folder or "").split("/") if p]
+    for i, p in enumerate(parts):
+        out.append((p, "/".join(parts[:i + 1])))
+    return out
+
+
+def fit(w, h, box_w, box_h):
+    """! @brief (x, y, w, h) of an image of size w x h fitted and centred in a box (never enlarged
+    past 4x, so a thumbnail-sized file is not blown up to a blur)."""
+    if w <= 0 or h <= 0 or box_w <= 0 or box_h <= 0:
+        return 0, 0, 0, 0
+    s = min(box_w / w, box_h / h, 4.0)
+    dw, dh = w * s, h * s
+    return (box_w - dw) / 2, (box_h - dh) / 2, dw, dh
+
+
+def region_rect(box, fx, fy, fw, fh):
+    """! @brief Screen rect (x0, y0, x1, y1) of a centre-form normalised box {cx, cy, w, h} drawn
+    over an image placed at (fx, fy, fw, fh) (viewer.js drawCanvas)."""
+    x = (box.get("cx", 0) - box.get("w", 0) / 2) * fw + fx
+    y = (box.get("cy", 0) - box.get("h", 0) / 2) * fh + fy
+    return x, y, x + box.get("w", 0) * fw, y + box.get("h", 0) * fh
+
+
+def region_at(regions, px, py, fx, fy, fw, fh):
+    """! @brief Index of the smallest region containing the point (the innermost box wins), or None."""
+    best, area = None, None
+    for i, b in enumerate(regions or []):
+        x0, y0, x1, y1 = region_rect(b, fx, fy, fw, fh)
+        if x0 <= px <= x1 and y0 <= py <= y1:
+            a = (x1 - x0) * (y1 - y0)
+            if area is None or a < area:
+                best, area = i, a
+    return best
+
+
+def tag_list(tags):
+    """! @brief Stored tags ("?" prefix: unconfirmed, common.TAG_UNCONF) -> [(name, confirmed)]."""
+    out = []
+    for t in tags or []:
+        t = t.get("name", "") if isinstance(t, dict) else str(t)
+        out.append((t[1:], False) if t.startswith("?") else (t, True))
+    return out
+
+
+def stored_tags(pairs):
+    """! @brief [(name, confirmed)] -> the stored form (unconfirmed keep their "?")."""
+    return [n if ok else "?" + n for n, ok in pairs]

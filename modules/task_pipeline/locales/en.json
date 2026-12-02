@@ -1,0 +1,18 @@
+{
+  "module": {
+    "name": "Task pipelines",
+    "description": "Editable step graphs that modules run over batches of files."
+  },
+  "ui": {
+    "settings_unavailable": "settings unavailable",
+    "is_default": "This pipeline already runs its default",
+    "reset": "Reset to default",
+    "changed": "Changed from the default.",
+    "default_graph": "The default graph.",
+    "reset_confirm": "Reset \"{label}\" to its default graph?",
+    "error": "Task pipelines: {error}",
+    "reset_done": "{label} reset to its default.",
+    "group": "Task pipelines",
+    "hint": "Each wire carries the batch of files. A step runs on the files no earlier step stopped and passes the batch on (passed / stopped split it); set enabled = no to pass it through untouched. A step runs when something downstream of it reaches End."
+  }
+}

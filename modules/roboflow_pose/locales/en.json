@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Roboflow pose (RF-DETR / DETRPose)",
+    "description": "RF-DETR keypoint model and DETRPose: real-time end-to-end transformer multi-person pose, 17 COCO keypoints, no separate person detector."
+  }
+}

@@ -14,6 +14,7 @@ also writes modules/dedup_cnn/pretrained/ for committing.
 """
 import os
 
+import shutil
 from flask import request, jsonify
 
 from . import build as bd
@@ -23,8 +24,8 @@ MANIFEST = {
     "id":          "dedup_train",
     "name":        "Dedup train (build shipped models)",
     "version":     "1.1.0",
-    "description": "Train the duplicate-detector CNN sizes from this library, your dedup "
-                   "feedback, and optional dataset folders. Project tooling; off by default.",
+    "description": "Train the duplicate-detector CNN from this library and your dedup feedback. Off"
+                   " by default.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -34,6 +35,11 @@ MANIFEST = {
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("dedup_train.<key>" in locales/) in the request's
+        language."""
+        return host.core.t("dedup_train." + key, None, **params)
+
     host.register_feature("tab.dedup_train", "Dedup train sub-tab (train the dedup models)",
                           section="ai_tooling", section_label="AI Tooling", default="write",
                           role_defaults={"viewer": "block"})
@@ -43,8 +49,7 @@ def register(host):
     host.add_config_key("dup_cnn_sizes", default=bd.dc.sizes_text(), validate=lambda v: str(v or ""))
     host.add_settings_field(key="dedup_train_folders", label="Extra dataset folders (one per line)",
                             kind="textarea", pane="module",
-                            help="Optional folders of images to train the duplicate detectors from, "
-                                 "on top of the library (AVA, booru dumps...). Scanned recursively.")
+                            help="Scanned recursively.")
 
     def _sizes(text=None):
         return bd.dc.parse_sizes(text if text is not None else host.config.get("dup_cnn_sizes"))
@@ -104,7 +109,7 @@ def register(host):
     def api_bench():
         d = request.get_json(force=True, silent=True) or {}
         if bd.progress["running"]:
-            return jsonify({"success": False, "error": "a build is running"})
+            return jsonify({"success": False, "error": tr("msg.running")})
         tbl = _sizes(d.get("sizes_text"))
         sizes = {z: tbl[z] for z in (d.get("sizes") or tbl) if z in tbl}
         return jsonify({"success": True, "bench": bd.bench(sizes, batch=int(d.get("batch") or 256))})
@@ -119,13 +124,13 @@ def register(host):
             paths += _library_paths()
         paths += bd.scan(folders)
         if not paths:
-            return jsonify({"success": False, "error": "nothing to train on: library has no images and no folders given"})
+            return jsonify({"success": False, "error": tr("msg.nothing_images")})
         if d.get("sizes_text") is not None:
             host.set_config("dup_cnn_sizes", str(d["sizes_text"]))
         tbl = _sizes()
         sizes = {z: tbl[z] for z in (d.get("sizes") or []) if z in tbl}
         if not sizes:
-            return jsonify({"success": False, "error": "pick at least one size"})
+            return jsonify({"success": False, "error": tr("msg.pick_size")})
         feedback = _feedback() if d.get("use_feedback", True) else None
         started = bd.start(host, paths=paths, feedback=feedback, sizes=sizes,
                            active=d.get("active"),
@@ -145,16 +150,15 @@ def register(host):
                            seed=int(d.get("seed") or 0),
                            install=bool(d.get("install", True)),
                            ship=bool(d.get("ship")), on_installed=_reload_live)
-        return jsonify({"success": started, "error": None if started else "a build is already running"})
+        return jsonify({"success": started, "error": None if started else tr("msg.already_running")})
 
     def api_activate():
         """! @brief Make an already-trained size the live one (copies models/dup_cnn_<size>.pt over dup_cnn.pt)."""
-        import shutil
         d = request.get_json(force=True, silent=True) or {}
         z = str(d.get("size") or "")
         src = os.path.join(host.core.models_dir, f"dup_cnn_{z}.pt")
         if not z or not os.path.exists(src):
-            return jsonify({"success": False, "error": f"no trained model for size '{z}'"})
+            return jsonify({"success": False, "error": tr("msg.no_model", size=z)})
         shutil.copyfile(src, os.path.join(host.core.models_dir, "dup_cnn.pt"))
         return jsonify({"success": _reload_live(z)})
 
@@ -218,7 +222,7 @@ def register(host):
         d = request.get_json(force=True, silent=True) or {}
         kind = str(d.get("kind") or "video")
         if kind not in bs.KINDS:
-            return jsonify({"success": False, "error": f"unknown kind {kind!r}"})
+            return jsonify({"success": False, "error": tr("msg.unknown_kind", kind=repr(kind))})
         fkey = f"dedup_train_{'audio' if kind == 'audio' else 'video'}_folders"
         folders = [f for f in str(d.get("folders") or "").splitlines() if f.strip()]
         if d.get("folders") is not None:
@@ -226,13 +230,13 @@ def register(host):
         paths = (_seq_library(kind) if d.get("use_library", True) else []) + \
             (bs.audio_dataset.scan(folders) if kind == "audio" else bs.video_dataset.scan(folders))
         if not paths:
-            return jsonify({"success": False, "error": f"nothing to train on: no {kind} files in the library and no folders"})
+            return jsonify({"success": False, "error": tr("msg.nothing_kind", kind=kind)})
         tbl = bs.default_sizes(kind)
         if d.get("sizes_text"):
             tbl = bd.dc.parse_sizes(d["sizes_text"]) if kind == "anim" else bs.seq_models.parse_sizes(d["sizes_text"])
         sizes = {z: tbl[z] for z in (d.get("sizes") or list(tbl)) if z in tbl}
         if not sizes:
-            return jsonify({"success": False, "error": "pick at least one size"})
+            return jsonify({"success": False, "error": tr("msg.pick_size")})
         started = bs.start(host, kind=kind, paths=paths, sizes=sizes, active=d.get("active"),
                            max_items=int(d.get("max_items") or 20_000), per_item=int(d.get("per_item") or 4),
                            epochs=int(d.get("epochs") or 3), chunk=int(d.get("chunk") or 64),
@@ -242,7 +246,7 @@ def register(host):
                            ship=bool(d.get("ship")), device=str(d.get("device") or ""),
                            steps=int(d.get("steps") or (8 if kind == "anim" else 32)),
                            use_feedback=bool(d.get("use_feedback", True)), on_installed=_seq_reload)
-        return jsonify({"success": started, "error": None if started else "a build is already running"})
+        return jsonify({"success": started, "error": None if started else tr("msg.already_running")})
 
     def api_seq_stop():
         return jsonify({"success": True, "was_running": bs.stop()})

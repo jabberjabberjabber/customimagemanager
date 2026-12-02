@@ -28,9 +28,8 @@ MANIFEST = {
     "id":          "motion_photos",
     "name":        "Motion & live photos",
     "version":     "1.0.0",
-    "description": "Plays Google / Samsung motion photos and Apple Live Photos like an animation; "
-                   "keeps the embedded video when the still is converted, hides a live photo's "
-                   "video from the gallery and deletes it with the still.",
+    "description": "Plays motion photos and Live Photos, keeps their video through conversion and "
+                   "hides it from the gallery.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -99,8 +98,7 @@ def register(host):
     host.add_config_key("motion_hover_play", default=False, validate=_truthy)
     host.add_settings_field(key="motion_extract_on_upload", label="Keep a motion photo's video on upload",
                             kind="toggle", pane="module",
-                            help="Converting a motion JPEG / HEIC drops the video appended to it; this saves "
-                                 "it next to the still first (a hidden .<name>.motion.mp4).")
+                            help="Saved next to the still.")
     host.add_settings_field(key="motion_hide_paired_videos", label="Hide live-photo videos from the gallery",
                             kind="toggle", pane="module",
                             help="The MOV of an Apple Live Photo stays on disk and plays from its still.")

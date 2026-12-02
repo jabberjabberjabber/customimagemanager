@@ -1,0 +1,37 @@
+{
+  "module": {
+    "name": "Notifications",
+    "description": "In-app notifications with a bell in the header; other modules post comments, shared-link uploads and storage alerts to it."
+  },
+  "fields": {
+    "notifications_keep_days": {
+      "label": "Keep read notifications (days)",
+      "help": "Read items and broadcasts older than this are deleted daily."
+    },
+    "notifications_poll_seconds": {
+      "label": "Check for new every (seconds)"
+    },
+    "notifications_dedupe_minutes": {
+      "label": "Suppress repeats for (minutes)",
+      "help": "0 = never."
+    }
+  },
+  "ui": {
+    "ago": {
+      "now": "just now",
+      "m": "{n}m ago",
+      "h": "{n}h ago",
+      "d": "{n}d ago"
+    },
+    "unread": {
+      "one": "{n} unread notification",
+      "other": "{n} unread notifications"
+    },
+    "title": "Notifications",
+    "n_new": "{n} new notifications: {title}",
+    "mark_read": "Mark all read",
+    "clear": "Clear",
+    "load_failed": "Could not load notifications.",
+    "empty": "No notifications."
+  }
+}

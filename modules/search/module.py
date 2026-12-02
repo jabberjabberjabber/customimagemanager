@@ -186,6 +186,10 @@ def _negatable(fn):
 def register(host):
     db = host.db
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("search.<key>" in locales/) in the request's language."""
+        return host.core.t("search." + key, None, **params)
+
     def has(t):
         return table_exists(db(), t)
 
@@ -301,7 +305,7 @@ def register(host):
         ns = (request.args.get("ns") or "").strip().lower()
         q = (request.args.get("q") or "").strip()
         if not tag:
-            return jsonify({"success": False, "error": "tag required"}), 400
+            return jsonify({"success": False, "error": tr("msg.tag_required")}), 400
         d = db()
         if not has("metadata_index"):
             return jsonify({"success": True, "values": []})

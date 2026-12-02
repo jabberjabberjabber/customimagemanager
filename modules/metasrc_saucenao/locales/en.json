@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "SauceNAO (photos)",
+    "description": "Reverse image search: finds where an image came from (Pixiv, Danbooru, Twitter, ...) and fills artist / source / title. Needs a SauceNAO API key."
+  },
+  "fields": {
+    "metasrc_saucenao_key": {
+      "label": "SauceNAO API key"
+    }
+  }
+}

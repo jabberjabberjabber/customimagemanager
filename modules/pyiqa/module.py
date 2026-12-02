@@ -23,9 +23,8 @@ MANIFEST = {
     "id":          "pyiqa",
     "name":        "pyiqa quality models",
     "version":     "1.1.0",
-    "description": "Torch-backed no-reference quality metrics (NIQE, NIMA, "
-                   "HyperIQA, DBCNN, CLIP-IQA+, MUSIQ, MANIQA, TOPIQ). Needs "
-                   "pyiqa + torch; skipped on lightweight installs.",
+    "description": "Torch-based quality metrics (NIQE, NIMA, MUSIQ, TOPIQ, ...). Needs pyiqa and "
+                   "torch.",
     "core":        False,
     "requires":    [],
     "pip":         ["pyiqa", "torch"],

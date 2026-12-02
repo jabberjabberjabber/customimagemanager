@@ -1,6 +1,6 @@
 /* theme_intermediate.js - activates the Simple theme's shared viewer for the
  * "intermediate" layout: Meta shows the controls pane (Editor +
- * EXIF / IPTC / XMP), no albums strip, Timeline / Albums / People / Music.
+ * EXIF / IPTC / XMP), no albums strip, Timeline / Albums / People / Music / Books.
  *
  * People in the picture: the shared viewer already lists them in its side
  * panel (#sv_people, one chip per person built from the picture's regions).
@@ -13,13 +13,14 @@
 (function () {
   "use strict";
   const LAYOUT = "intermediate";
+  const T = (k, p) => _t("intermediate_theme.ui." + k, p);
   let observer = null;
 
   function sync() {
     if (!window.CIMTheme || !window.CIMSimpleViewer) return;
     if (window.CIMTheme.layout === LAYOUT) {
       CIMSimpleViewer.activate(LAYOUT, { metaMode: "controls", albumsStrip: false,
-                                         panes: ["gallery", "albums", "faces", "music"] });
+                                         panes: ["gallery", "albums", "faces", "music", "books"] });
       watchPeople();
       decorate();
     } else CIMSimpleViewer.release(LAYOUT);
@@ -51,8 +52,11 @@
       const av = document.createElement("span");
       av.className = "iv-avatar";
       if (r && P && fn) {
-        av.setAttribute("style", P.cropStyle(r, 1.4));
-        av.style.backgroundImage = `url('/api/thumb/${encodeURIComponent(fn)}')`;
+        if (P.cropCss) av.setAttribute("style", P.cropCss(fn, r, 1.4, 26));
+        else {
+          av.setAttribute("style", P.cropStyle(r, 1.4));
+          av.style.backgroundImage = `url('/api/thumb/${encodeURIComponent(fn)}')`;
+        }
       } else av.textContent = (c.textContent.trim()[0] || "?").toUpperCase();
       c.insertBefore(av, c.firstChild);
     });
@@ -64,7 +68,7 @@
         if (f && f.cluster_id >= 0) {
           c.dataset.cluster = f.cluster_id;
           c.classList.add("iv-link");
-          c.title = `Show every photo of ${(r && r.region_name) || f.name || "this person"}`;
+          c.title = T("show_person", { name: (r && r.region_name) || f.name || T("this_person") });
           c.addEventListener("click", () => P.search(f.cluster_id));
         }
         if (P.isFace(r) && !c.querySelector(".iv-change")) {
@@ -73,7 +77,7 @@
           b.className = "iv-change";
           b.dataset.feature = "tab.faces";
           b.setAttribute("data-write-gate", "tab.faces");
-          b.title = "Change person";
+          b.title = T("change_person");
           b.textContent = "✎";
           b.addEventListener("click", e => { e.stopPropagation(); P.changeRegion(i); });
           c.appendChild(b);

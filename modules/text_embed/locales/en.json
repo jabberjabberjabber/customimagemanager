@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Text embeddings",
+    "description": "Text-to-text embedding models (Qwen3-Embedding, bge-m3) for passage search over books and notes."
+  }
+}

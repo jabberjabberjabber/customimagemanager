@@ -63,7 +63,9 @@
     }
     return mount;
   }
+  let _lastFields = [];
   function buildSettingsFields(fields) {
+    _lastFields = fields;
     window._moduleFields = {};
     // Drop only the widgets a previous build made: a mount also holds whatever a
     // module rendered into it itself (the pipeline graph editor, the agent panel),
@@ -81,9 +83,38 @@
         mount.appendChild(el);
       }
     }
+    unhideSections();
     if (window.renderModuleSettingsButtons) renderModuleSettingsButtons();
     if (window.applyFeatureVisibility) applyFeatureVisibility();
   }
+
+  /** @brief A section a template keeps hidden until a module puts a field in it. */
+  function unhideSections() {
+    document.querySelectorAll("[data-unhide-with-fields]").forEach(sec =>
+      sec.classList.toggle("hidden", !sec.querySelector("[data-settings-field]")));
+  }
+
+  /** @brief Put `pane`'s module fields into section mounts drawn after Settings opened (the
+   *  Media pane draws one per media kind when it is first shown). A field already in its
+   *  mount stays as it is; one that moves is drawn again in its new mount's style, with
+   *  any change not saved yet. */
+  window.remountSettingsFields = function (pane) {
+    for (const f of _lastFields) {
+      if ((f.pane || "general") !== pane) continue;
+      const mount = fieldMount(f);
+      if (!mount) continue;
+      const old = [...document.querySelectorAll("[data-settings-field]")]
+        .find(el => el.getAttribute("data-settings-field") === f.key);
+      if (old && old.parentElement === mount) continue;
+      const cur = Object.assign({}, f, f.key in _pendingFields ? { value: _pendingFields[f.key] } : {});
+      const el = fieldEl(cur, saveSetting, mount.hasAttribute("data-compact"));
+      el.setAttribute("data-settings-field", f.key);
+      if (old) old.remove();
+      mount.appendChild(el);
+    }
+    unhideSections();
+    if (window.applyFeatureVisibility) applyFeatureVisibility();
+  };
 
   /** @brief One settings widget. save(key, value) receives every change (module
    *  settings and User settings both buffer it for the modal's Save).
@@ -136,6 +167,31 @@
       }
       input.setAttribute("list", dl.id);
       wrap.appendChild(dl);
+    } else if (f.kind === "checks") {
+      // a set of checkboxes; the value is the list of checked option values (or an
+      // {value: bool} map, where a missing value falls back to the option's default)
+      const on = (o) => Array.isArray(f.value) ? f.value.includes(o.value)
+        : (f.value && Object.prototype.hasOwnProperty.call(f.value, o.value)) ? !!f.value[o.value] : !!o.default;
+      const box = document.createElement("div");
+      box.className = "flex flex-wrap gap-x-4 gap-y-1";
+      box.dataset.checks = f.key;
+      for (const o of f.options || []) {
+        const l = document.createElement("label");
+        l.className = "inline-flex items-center gap-1";
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.value = o.value; cb.checked = on(o);
+        cb.addEventListener("change", () => save(f.key,
+          [...box.querySelectorAll("input[type=checkbox]")].filter((x) => x.checked).map((x) => x.value)));
+        l.appendChild(cb); l.appendChild(document.createTextNode(o.label));
+        box.appendChild(l);
+      }
+      wrap.appendChild(box);
+      if (f.help && !compact) {
+        const h = document.createElement("div");
+        h.className = "text-[10px] text-gray-500 mt-1"; h.textContent = f.help;
+        wrap.appendChild(h);
+      }
+      return wrap;
     } else if (f.kind === "toggle") {
       input = document.createElement("input");
       input.type = "checkbox"; input.checked = !!f.value;
@@ -146,7 +202,7 @@
       input.value = f.value == null ? "" : f.value;
       if (f.default != null) {
         const reset = document.createElement("button");
-        reset.type = "button"; reset.textContent = "reset to default";
+        reset.type = "button"; reset.textContent = _t("user_settings.reset");
         reset.className = "text-[10px] text-sky-400 hover:text-sky-300 ml-2";
         reset.addEventListener("click", () => { input.value = f.default; save(f.key, f.default); });
         wrap.querySelector("div")?.appendChild(reset);
@@ -176,12 +232,13 @@
    *  a x per row and "+ Add". Every edit hands the whole list to save().
    */
   function rowsEditor(f, save) {
-    const cols = f.columns || [{ key: "value", label: "Value" }];
+    const cols = f.columns || [{ key: "value", label: _t("settings.rows.value") }];
     const box = document.createElement("div");
     box.className = "settings-rows";
     const grid = `grid-template-columns: repeat(${cols.length}, minmax(0, 1fr)) 28px`;
     const rows = (Array.isArray(f.value) ? f.value : []).map(r => Object.assign({}, r));
-    const emit = () => save(f.key, rows.filter(r => cols.every(c => String(r[c.key] ?? "").trim())));
+    // a row is kept once every column that isn't optional is filled in
+    const emit = () => save(f.key, rows.filter(r => cols.every(c => c.optional || String(r[c.key] ?? "").trim())));
     function render() {
       box.innerHTML = "";
       const head = document.createElement("div");
@@ -200,14 +257,14 @@
           row.appendChild(inp);
         }
         const del = document.createElement("button");
-        del.type = "button"; del.textContent = "✕"; del.title = "Remove";
+        del.type = "button"; del.textContent = "✕"; del.title = _t("common.remove");
         del.className = "text-red-500 hover:text-red-400 text-xs";
         del.addEventListener("click", () => { rows.splice(i, 1); emit(); render(); });
         row.appendChild(del);
         box.appendChild(row);
       });
       const add = document.createElement("button");
-      add.type = "button"; add.textContent = "+ Add";
+      add.type = "button"; add.textContent = "+ " + _t("common.add");
       add.className = "text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold mt-1";
       add.addEventListener("click", () => {
         const r = { id: String(Date.now()) }; cols.forEach(c => { r[c.key] = ""; });
@@ -235,7 +292,7 @@
   window.persistModuleFields = async function () {
     if (!Object.keys(_pendingFields).length) return { ok: true };
     const res = await window.postSettings(_pendingFields);
-    if (!res.ok) return { ok: false, error: res.error || "Module settings failed to save" };
+    if (!res.ok) return { ok: false, error: res.error || _t("errors.save_failed") };
     _pendingFields = {};
     return { ok: true };
   };
@@ -278,6 +335,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       if (r && r.error && window.showToast) showToast(r.error);
     } catch (e) { /* non-fatal */ }
   }
+  let _checkingRetries = 0;      // re-fetches while a server-side probe is still running
   async function buildModelPicker() {
     const mount = document.getElementById("model_capabilities");
     if (!mount) return;
@@ -287,16 +345,76 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       caps = (d && d.capabilities) || [];
     } catch (e) { return; }
     mount.innerHTML = "";
+    // capabilities with a group ("people") go into a collapsible subsection after the
+    // main list, closed until opened (the choice is remembered in this browser)
+    const GROUP_LABELS = { people: _t("models.group.people") };
+    const groups = {};
+    const target = (c) => {
+      if (!c.group) return mount;
+      if (!groups[c.group]) {
+        const det = document.createElement("details");
+        det.className = "border border-gray-700 rounded";
+        det.setAttribute("data-model-group", c.group);
+        let open = false;
+        try { open = localStorage.getItem("cim.models.group." + c.group) === "1"; } catch (e) { /* storage off */ }
+        det.open = open;
+        det.addEventListener("toggle", () => {
+          try { localStorage.setItem("cim.models.group." + c.group, det.open ? "1" : "0"); } catch (e) { /* storage off */ }
+        });
+        const sum = document.createElement("summary");
+        sum.className = "cursor-pointer select-none px-2 py-1.5 text-xs font-bold text-sky-300";
+        sum.textContent = GROUP_LABELS[c.group] || (c.group.charAt(0).toUpperCase() + c.group.slice(1) + " models");
+        const body = document.createElement("div");
+        body.className = "space-y-3 p-2 pt-0";
+        // a pipeline of the group (the People scan) heads it; its models follow
+        const head = document.createElement("div");
+        head.className = "space-y-3";
+        const models = document.createElement("div");
+        models.className = "space-y-3";
+        body.appendChild(head);
+        body.appendChild(models);
+        det.appendChild(sum);
+        det.appendChild(body);
+        groups[c.group] = { det, body, head, models, n: 0, steps: [] };
+      }
+      const g = groups[c.group];
+      if (c.kind === "pipeline") return g.head;
+      g.n += 1;
+      g.steps.push(c.label || c.id);
+      return g.models;
+    };
     for (const c of caps) {
       const provs = c.providers || [];
       if (!provs.length) continue;
       const p = provs.find((x) => x.id === c.selected) || provs[0];
       const v = c.variant || {};
       const row = document.createElement("div");
-      row.className = "border border-gray-700 rounded p-2";
+      const isPipe = c.kind === "pipeline";
+      row.className = isPipe ? "border-2 border-indigo-500/70 bg-indigo-950/30 rounded p-2"
+                             : "border border-gray-700 rounded p-2";
+      if (isPipe) row.setAttribute("data-model-pipeline", c.id);
       const head = document.createElement("div");
       head.className = "text-xs text-sky-300 font-bold mb-1";
       head.textContent = c.label || c.id; if (c.summary) head.title = c.summary;
+      if (isPipe) {
+        head.className = "flex items-center gap-2 text-xs font-bold mb-1 text-indigo-200";
+        head.textContent = "";
+        const badge = document.createElement("span");
+        badge.className = "px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] uppercase tracking-wide";
+        badge.textContent = _t("models.pipeline.badge");
+        const name = document.createElement("span");
+        name.textContent = c.label || c.id;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "ml-auto text-[11px] font-normal bg-indigo-700 hover:bg-indigo-600 text-white px-2 py-0.5 rounded";
+        edit.textContent = _t("models.pipeline.edit");
+        edit.title = _t("models.pipeline.edit_title");
+        edit.addEventListener("click", () => {
+          const tab = document.querySelector('[data-settings-tab="module_pipeline"]');
+          if (tab) tab.click();
+        });
+        head.append(badge, name, edit);
+      }
       row.appendChild(head);
       const grid = document.createElement("div");
       grid.className = "grid grid-cols-3 gap-x-4 gap-y-2";
@@ -305,16 +423,19 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
           background: v.background, classes: v.classes || [], bg: c.bg || null,
           conf: v.conf, ...patch })
         .then(buildModelPicker);
-      grid.appendChild(_cell("Family", _select(
+      // a pipeline with a single implementation and no sizes: nothing to pick, no empty boxes
+      const bare = isPipe && provs.length < 2 && !(p.sizes || []).length && !(p.types || []).length;
+      if (bare) grid.classList.add("hidden");
+      grid.appendChild(_cell(_t("models.family"), _select(
         provs.map((x) => ({ value: x.id, title: x.available ? "" : x.reason,
           label: (SPEED_BADGE[x.speed] ? SPEED_BADGE[x.speed] + " " : "") + x.label
                  + (x.family && x.family !== x.label ? ` (${x.family})` : "")
-                 + (x.prompted ? " | prompted" : "")
-                 + (x.available ? "" : " | unavailable") })),
+                 + (x.prompted ? " | " + _t("models.prompted") : "")
+                 + (x.checking ? " | " + _t("models.checking") : x.available ? "" : " | " + _t("models.unavailable")) })),
         p.id, (id) => pick({ provider: id, size: null, type: null }))));
-      grid.appendChild(_cell("Size", _select(
+      grid.appendChild(_cell(_t("models.size"), _select(
         (p.sizes || []).map((s) => ({ value: s, label: s })), v.size, (s) => pick({ size: s }))));
-      grid.appendChild(_cell("Type", _select(
+      grid.appendChild(_cell(_t("models.type"), _select(
         (p.types || []), v.type, (t) => pick({ type: t }))));
       if (p.supports_conf) {
         const n = document.createElement("input");
@@ -322,7 +443,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         n.value = (v.conf != null ? v.conf : 0.25);
         n.className = "w-full p-1.5 bg-gray-700 rounded border border-gray-600 text-sm text-white";
         n.addEventListener("change", () => pick({ conf: parseFloat(n.value) }));
-        grid.appendChild(_cell("Min confidence", n));
+        grid.appendChild(_cell(_t("models.min_confidence"), n));
       }
       for (const f of p.settings || []) grid.appendChild(fieldEl(f));
       row.appendChild(grid);
@@ -337,11 +458,40 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         n.className = "text-[10px] text-amber-400 mt-1"; n.textContent = p.reason;
         row.appendChild(n);
       }
-      mount.appendChild(row);
+      target(c).appendChild(row);
+    }
+    for (const g of Object.values(groups)) {
+      g.det.querySelector("summary").textContent += ` - ${g.n}`;
+      // a pipeline head says what it runs, and its models get a heading of their own
+      for (const pipe of g.head.querySelectorAll("[data-model-pipeline]")) {
+        const steps = document.createElement("p");
+        steps.className = "text-[11px] text-indigo-200/80 mb-1";
+        steps.textContent = _t("models.pipeline.runs", { steps: g.steps.join(" \u2192 ") });
+        pipe.firstChild.after(steps);
+      }
+      if (g.head.children.length && g.models.children.length) {
+        const h = document.createElement("div");
+        h.className = "text-[10px] uppercase tracking-wide text-gray-500 pt-1";
+        h.textContent = _t("models.pipeline.models_heading");
+        g.models.prepend(h);
+      }
+      mount.appendChild(g.det);
     }
     if (window.applyFeatureVisibility) applyFeatureVisibility(mount);
+    _bgProgressStart();
+    // A slow availability check (a model / network probe) is still running on the
+    // server: look again shortly, unless the user is working in the picker.
+    const pending = caps.some((c) => (c.providers || []).some((x) => x.checking));
+    if (pending && _checkingRetries < 6) {
+      _checkingRetries += 1;
+      setTimeout(() => {
+        if (window._settingsOpen && !mount.contains(document.activeElement)) buildModelPicker();
+      }, 3000);
+    } else if (!pending) {
+      _checkingRetries = 0;
+    }
   }
-  /** @brief "Run on every image" toggle + class whitelist for region-producing
+  /** @brief "Run on every image / song / ..." toggle + class whitelist for region-producing
    *  capabilities. Classes come from the selected provider (may load weights).
    */
   function backgroundBlock(c, p, v, pick) {
@@ -355,7 +505,9 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
     cb.type = "checkbox"; cb.className = "accent-sky-500"; cb.checked = !!v.background;
     cb.addEventListener("change", () => pick({ background: cb.checked }));
     lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(" Run in background on every image"));
+    // the switch names what the capability runs on: songs for audio embeddings
+    const media = ["audio", "video", "text"].includes(c.media) ? c.media : "image";
+    lbl.appendChild(document.createTextNode(" " + _t("models.run_background_" + media)));
     head.appendChild(lbl);
     const box = document.createElement("div");
     box.className = "hidden mt-1 max-h-32 overflow-y-auto grid grid-cols-4 gap-x-2 gap-y-0.5 " +
@@ -367,20 +519,20 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
       tog.type = "button"; tog.className = "text-[10px] text-sky-400 hover:text-sky-300";
       const sel = new Set(v.classes || []);
       tog.textContent = sel.size ? `classes (${sel.size} ticked)` : "classes (all)";
-      tog.title = "Classes the background model was trained on; the whitelist filters the unprompted run.";
+      tog.title = _t("models.classes_title");
       let loaded = false;
       tog.addEventListener("click", async () => {
         const hidden = box.classList.toggle("hidden");
         if (hidden || loaded) return;
-        box.innerHTML = '<span class="text-[10px] text-gray-500 col-span-4">loading class list...</span>';
+        box.innerHTML = `<span class="text-[10px] text-gray-500 col-span-4">${_t("models.classes_loading")}</span>`;
         let classes = [];
         try {
           const d = await fetch("/api/models/classes?capability=" + encodeURIComponent(c.id)).then((r) => r.json());
           classes = d.classes || [];
         } catch (e) { /* fallthrough */ }
         box.innerHTML = "";
-        if (!classes.length) { note.textContent = "No class list (model weights unavailable?)."; return; }
-        note.textContent = "None ticked = keep everything the model finds.";
+        if (!classes.length) { note.textContent = _t("models.no_classes"); return; }
+        note.textContent = _t("models.none_ticked");
         loaded = true;
         for (const name of classes) {
           const l = document.createElement("label");
@@ -413,21 +565,75 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         const next = { ...cur, ...patch };
         return pick({ bg: next.provider ? next : null });
       };
-      grid.appendChild(_cell("Background family", _select(
-        [{ value: "", label: "Same as foreground" }].concat(
+      grid.appendChild(_cell(_t("models.bg_family"), _select(
+        [{ value: "", label: _t("models.same_as_fg") }].concat(
           provs.map((x) => ({ value: x.id, label: x.label + (x.available ? "" : " | unavailable") }))),
         bp ? bp.id : "", (id) => pickBg({ provider: id, size: null, type: null }))));
-      grid.appendChild(_cell("Background size", _select(
+      grid.appendChild(_cell(_t("models.bg_size"), _select(
         bp ? (bp.sizes || []).map((s) => ({ value: s, label: s })) : [],
         c.bg && c.bg.size, (s) => pickBg({ size: s }))));
-      grid.appendChild(_cell("Background type", _select(
+      grid.appendChild(_cell(_t("models.bg_type"), _select(
         bp ? (bp.types || []) : [], c.bg && c.bg.type, (t) => pickBg({ type: t }))));
       wrap.appendChild(grid);
     }
+    // this capability's background sweep progress (filled by _bgProgressTick)
+    const prog = document.createElement("div");
+    prog.className = "hidden mt-2"; prog.dataset.bgProgress = c.id;
+    wrap.appendChild(prog);
     return wrap;
   }
   window.buildModelPicker = buildModelPicker;
-  window.moduleFieldEl = fieldEl;
+
+  // -- background sweep progress bars (one per capability card) ------------------
+  // Polled only while a card is on screen; the server caches the counts.
+  let _bgTimer = null;
+  function _bgBar(r) {
+    const fmt = (n) => Number(n || 0).toLocaleString();
+    const has = r.total != null && r.done != null;
+    const left = has ? Math.max(0, r.total - r.done) : null;
+    const pct = has ? (r.total ? Math.min(100, Math.floor((100 * r.done) / r.total)) : 100) : 0;
+    const state = has && !left ? `<span class="text-green-400">${_t("models.bg.complete")}</span>`
+      : !r.enabled ? `<span class="text-gray-500">${_t("models.bg.off")}</span>`
+      : r.idle ? `<span class="text-gray-500">${_t("models.bg.waiting")}</span>`
+      : `<span class="text-sky-400">${_t("models.bg.running")}</span>`;
+    const counts = has ? `${fmt(r.done)} / ${fmt(r.total)} (${pct}%)` : _t("models.bg.session_done", { n: fmt(r.session_done) });
+    const extra = [];
+    if (has && left) extra.push(_t("models.bg.left", { n: fmt(left) }));
+    if (r.failed) extra.push(`<span class="text-red-400" title="${_t("models.bg.failed_title")}">${_t("models.bg.failed", { n: fmt(r.failed) })}</span>`);
+    return `<div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-gray-400">${_t("models.bg.progress")} <span class="text-gray-200">${counts}</span></span>
+        <span class="whitespace-nowrap">${state}</span></div>
+      ${has ? `<div class="h-1.5 bg-gray-700 rounded overflow-hidden mt-0.5"><div class="h-full ${left ? "bg-sky-500" : "bg-green-500"}" style="width:${pct}%"></div></div>` : ""}
+      ${extra.length ? `<div class="text-[10px] text-gray-500 mt-0.5">${extra.join(" | ")}</div>` : ""}`;
+  }
+  async function _bgProgressTick() {
+    const els = [...document.querySelectorAll("[data-bg-progress]")].filter((el) => el.isConnected);
+    if (!els.length) { clearInterval(_bgTimer); _bgTimer = null; return; }
+    if (document.hidden || !els.some((el) => el.closest("#model_capabilities")?.offsetParent)) return;
+    let d;
+    try { d = await fetch("/api/background/progress").then((r) => (r.ok ? r.json() : null)); } catch (e) { return; }
+    if (!d || !d.success) return;
+    const by = {};
+    (d.sweeps || []).forEach((r) => { by[r.cap] = r; });
+    for (const el of els) {
+      const r = by[el.dataset.bgProgress];
+      // a capability without a sweep (detect runs at upload) has no bar; one with
+      // background off shows it only while there is something to report
+      const show = r && (r.enabled || (r.total != null && r.done > 0 && r.done < r.total));
+      el.classList.toggle("hidden", !show);
+      el.innerHTML = show ? _bgBar(r) : "";
+    }
+  }
+  function _bgProgressStart() {
+    _bgProgressTick();
+    if (!_bgTimer) _bgTimer = setInterval(_bgProgressTick, 10000);
+  }
+  // the Modules tab redraws a module's settings whenever a module is selected or switched
+  // on / off; an edit not saved yet (they wait for the modal's Save) must show in the
+  // redrawn widget, or it reads as lost (and a Save then keeps it anyway, unseen)
+  // (only for those: a caller with its own `save`, User settings, keeps its own buffer)
+  window.moduleFieldEl = (f, save, compact) =>
+    fieldEl(!save && f.key in _pendingFields ? Object.assign({}, f, { value: _pendingFields[f.key] }) : f, save, compact);
 
   async function buildSettingsTabs() {
     const tabBar = document.getElementById("module_settings_tabs");
@@ -471,7 +677,7 @@ const SPEED_BADGE = { fast: "fast", balanced: "balanced", accurate: "accurate" }
         // Fields with pane=<tab id> render here (same mount id scheme as core panes).
         const mount = document.createElement("div");
         mount.id = "module_settings_fields_" + t.id;
-        mount.className = "space-y-3 mb-3";
+        mount.className = t.columns === 2 ? "grid gap-x-4 gap-y-3 md:grid-cols-2 mb-3" : "space-y-3 mb-3";
         pane.appendChild(mount);
         paneWrap.appendChild(pane);
       }

@@ -38,7 +38,7 @@ function renderImageAlbums() {
   if (allAlbums.length && !rows.length) {
     const d = document.createElement('div');
     d.className = 'text-xs text-gray-500 italic px-2 py-3';
-    d.textContent = 'No albums match that filter.';
+    d.textContent = _t('albums.no_match');
     box.appendChild(d);
     return;
   }
@@ -82,8 +82,8 @@ function albumRow(a) {
     (a.description
       ? `<div class="album-desc text-xs text-gray-300 truncate" title="${escapeHtml(a.description)}">${escapeHtml(a.description)}</div>`
       : '') +
-    `<div class="text-xs text-gray-400">${a.count} image${a.count === 1 ? '' : 's'}` +
-    (sortLbl ? ` <span class="album-sort text-gray-500" title="Sort order">&middot; &#8645; ${escapeHtml(sortLbl)}</span>` : '') +
+    `<div class="text-xs text-gray-400">${_tn('albums.images', a.count)}` +
+    (sortLbl ? ` <span class="album-sort text-gray-500" title="${_t('albums.sort_order')}">&middot; &#8645; ${escapeHtml(sortLbl)}</span>` : '') +
     `</div>`;
 
   // actions - stopPropagation so they don't also open the album
@@ -94,13 +94,13 @@ function albumRow(a) {
   const ren = document.createElement('button');
   ren.className = 'text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded';
   ren.textContent = '✏';
-  ren.title = 'Rename album';
+  ren.title = _t('albums.rename');
   ren.onclick = e => { e.stopPropagation(); renameAlbumPrompt(a.name); };
 
   const del = document.createElement('button');
   del.className = 'text-xs bg-red-800 hover:bg-red-700 px-2 py-1 rounded';
   del.textContent = '🗑';
-  del.title = 'Delete album (images are kept)';
+  del.title = _t('albums.delete_title');
   del.onclick = e => { e.stopPropagation(); deleteAlbumPrompt(a.name); };
 
   acts.append(ren, del);
@@ -112,23 +112,23 @@ function albumRow(a) {
 
 // -- CRUD --------------------------------------------------------------------
 async function createAlbumPrompt() {
-  const name = prompt('New album name:');
+  const name = prompt(_t('albums.new_name'));
   if (name === null) return;
   const n = name.trim();
   if (!n) return;
-  const desc = prompt(`Description for "${n}" (optional):`, '');
+  const desc = prompt(_t('albums.new_description', { name: n }), '');
   try {
     const d = await fetch('/api/albums/create', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: n, description: (desc || '').trim() })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not create album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.create_failed')); return; }
     await loadImageAlbums();
-  } catch (e) { alert('Network error creating album.'); }
+  } catch (e) { alert(_t('albums.create_failed')); }
 }
 
 async function renameAlbumPrompt(oldName) {
-  const name = prompt('Rename album:', oldName);
+  const name = prompt(_t('albums.rename_prompt'), oldName);
   if (name === null) return;
   const n = name.trim();
   if (!n || n === oldName) return;
@@ -137,23 +137,23 @@ async function renameAlbumPrompt(oldName) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: oldName, new_name: n })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not rename album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.rename_failed')); return; }
     await loadImageAlbums();
-  } catch (e) { alert('Network error renaming album.'); }
+  } catch (e) { alert(_t('albums.rename_failed')); }
 }
 
 async function deleteAlbumPrompt(name) {
   // Worth being explicit that this is non-destructive to the images themselves.
-  if (!confirm(`Delete the album "${name}"?\n\nThe images stay in your library - only the album grouping is removed.`))
+  if (!confirm(_t('albums.confirm_delete', { name })))
     return;
   try {
     const d = await fetch('/api/albums/delete', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not delete album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.delete_failed')); return; }
     await loadImageAlbums();
-  } catch (e) { alert('Network error deleting album.'); }
+  } catch (e) { alert(_t('albums.delete_failed')); }
 }
 
 // -- Membership (driven from the gallery modal's bulk bar) -------------------
@@ -167,16 +167,14 @@ function albumSelection() {
 
 async function addSelectedToAlbum() {
   const files = albumSelection();
-  if (!files.length) { alert('Select some images first.'); return; }
+  if (!files.length) { alert(_t('albums.select_first')); return; }
 
   // Offer the existing albums plus the option to type a new one.
   const names = allAlbums.map(a => a.name);
   const listed = names.length
-    ? `Existing albums:\n  ${names.join('\n  ')}\n\n`
+    ? _t('albums.existing', { names: '\n  ' + names.join('\n  ') }) + '\n\n'
     : '';
-  const name = prompt(
-    `${listed}Add ${files.length} image${files.length === 1 ? '' : 's'} to which album?\n` +
-    `(type a new name to create it)`);
+  const name = prompt(listed + _tn('albums.add_which', files.length));
   if (name === null) return;
   const n = name.trim();
   if (!n) return;
@@ -186,43 +184,43 @@ async function addSelectedToAlbum() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ album: n, files })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not add to album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.add_failed')); return; }
     const st = document.getElementById('status_text');
-    if (st) st.innerText = `Added ${d.added} image(s) to "${n}".`;
+    if (st) st.innerText = _tn('albums.added', d.added, { name: n });
     await loadImageAlbums();
-  } catch (e) { alert('Network error adding to album.'); }
+  } catch (e) { alert(_t('albums.add_failed')); }
 }
 
 async function albumRemoveSelected() {
   if (!currentAlbum) return;
   const files = albumSelection();
-  if (!files.length) { alert('Select the images you want removed from this album.'); return; }
-  if (!confirm(`Remove ${files.length} image${files.length === 1 ? '' : 's'} from "${currentAlbum}"?\n\nThe images stay in your library.`))
+  if (!files.length) { alert(_t('albums.select_to_remove')); return; }
+  if (!confirm(_tn('albums.confirm_remove', files.length, { name: currentAlbum })))
     return;
   try {
     const d = await fetch('/api/albums/remove', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ album: currentAlbum, files })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not remove from album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.remove_failed')); return; }
     safeClearSelection();
     await loadImageAlbums();
     loadGallery();          // the album we're viewing just shrank
-  } catch (e) { alert('Network error removing from album.'); }
+  } catch (e) { alert(_t('albums.remove_failed')); }
 }
 
 async function albumSetCoverSelected() {
   if (!currentAlbum) return;
   const files = albumSelection();
-  if (files.length !== 1) { alert('Select exactly one image to use as the cover.'); return; }
+  if (files.length !== 1) { alert(_t('albums.cover_select_one')); return; }
   try {
     const d = await fetch('/api/albums/set_cover', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ album: currentAlbum, cover: files[0] })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not set cover.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.cover_failed')); return; }
     await loadImageAlbums();
-  } catch (e) { alert('Network error setting cover.'); }
+  } catch (e) { alert(_t('albums.cover_failed')); }
 }
 // -- Per-image albums (right-hand editor pane) -------------------------------
 // Powered by /api/albums/of, which returns both this file's albums and the full
@@ -264,7 +262,7 @@ function renderAlbumChips() {
   if (cnt) cnt.textContent = currentFileAlbums.length ? `(${currentFileAlbums.length})` : '';
 
   if (!currentFileAlbums.length) {
-    box.innerHTML = '<span class="text-[10px] text-gray-600 italic">Not in any album</span>';
+    box.innerHTML = `<span class="text-[10px] text-gray-600 italic">${_t('albums.not_in_any')}</span>`;
     return;
   }
 
@@ -274,8 +272,8 @@ function renderAlbumChips() {
     chip.className = 'inline-flex items-center gap-1 text-[10px] bg-indigo-900/60 border ' +
       'border-indigo-700 text-indigo-100 px-2 py-0.5 rounded-full';
     chip.innerHTML =
-      `<span class="cursor-pointer hover:underline" title="Open this album">${escapeHtml(name)}</span>` +
-      (canEdit ? `<span class="cursor-pointer text-indigo-300 hover:text-white font-bold" title="Remove from this album">✕</span>` : '');
+      `<span class="cursor-pointer hover:underline" title="${_t('albums.open')}">${escapeHtml(name)}</span>` +
+      (canEdit ? `<span class="cursor-pointer text-indigo-300 hover:text-white font-bold" title="${_t('albums.remove_from')}">✕</span>` : '');
     // Clicking the name scopes the gallery grid to that album (openAlbumGallery
     // switches to the Gallery tab itself); the x removes just this image.
     chip.children[0].onclick = () => openAlbumGallery(name);
@@ -285,20 +283,20 @@ function renderAlbumChips() {
 }
 
 async function addCurrentToAlbum() {
-  if (!window.currentFile) { alert('Open an image first.'); return; }
+  if (!window.currentFile) { alert(_t('albums.open_image_first')); return; }
 
   // Make sure the album list is fresh before we offer it.
   if (!allAlbums.length) await loadImageAlbums();
 
   const names = allAlbums.map(a => a.name);
-  const listed = names.length ? `Existing albums:\n  ${names.join('\n  ')}\n\n` : '';
-  const name = prompt(`${listed}Add this image to which album?\n(type a new name to create it)`);
+  const listed = names.length ? _t('albums.existing', { names: '\n  ' + names.join('\n  ') }) + '\n\n' : '';
+  const name = prompt(listed + _tn('albums.add_which', 1));
   if (name === null) return;
   const n = name.trim();
   if (!n) return;
 
   if (currentFileAlbums.includes(n)) {
-    alert(`This image is already in "${n}".`);
+    alert(_t('albums.already_in', { name: n }));
     return;
   }
 
@@ -307,14 +305,14 @@ async function addCurrentToAlbum() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ album: n, files: [window.currentFile] })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not add to album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.add_failed')); return; }
 
     currentFileAlbums.push(n);
     renderAlbumChips();
     await loadImageAlbums();           // refresh counts + tab badge
     const st = document.getElementById('status_text');
-    if (st) st.innerText = `Added to album "${n}".`;
-  } catch (e) { alert('Network error adding to album.'); }
+    if (st) st.innerText = _t('albums.added_one', { name: n });
+  } catch (e) { alert(_t('albums.add_failed')); }
 }
 
 async function removeCurrentFromAlbum(name) {
@@ -324,14 +322,14 @@ async function removeCurrentFromAlbum(name) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ album: name, files: [window.currentFile] })
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || 'Could not remove from album.'); return; }
+    if (!d.success) { alert(d.error || _t('albums.remove_failed')); return; }
 
     currentFileAlbums = currentFileAlbums.filter(a => a !== name);
     renderAlbumChips();
     await loadImageAlbums();
     // If we're currently looking at that album, it just lost a member.
     if (galleryModalMode === 'album' && currentAlbum === name) loadGallery();
-  } catch (e) { alert('Network error removing from album.'); }
+  } catch (e) { alert(_t('albums.remove_failed')); }
 }
 
 // -- Album banner: description, sort order, manual reorder --------------------
@@ -341,16 +339,9 @@ async function removeCurrentFromAlbum(name) {
 
 /** @brief The sort tokens an album offers, with their labels ('' = by path). */
 const ALBUM_SORTS = [
-  ['', 'Path (default)'],
-  ['taken', 'Date taken, oldest first'],
-  ['-taken', 'Date taken, newest first'],
-  ['added', 'Added, oldest first'],
-  ['-added', 'Added, newest first'],
-  ['-rating', 'Rating, highest first'],
-  ['rating', 'Rating, lowest first'],
-  ['-path', 'Path, reversed'],
-  ['manual', 'Manual (drag to reorder)'],
-];
+  ['', 'path'], ['taken', 'taken'], ['-taken', 'taken_desc'], ['added', 'added'], ['-added', 'added_desc'],
+  ['-rating', 'rating_desc'], ['rating', 'rating'], ['-path', 'path_desc'], ['manual', 'manual'],
+].map(([tok, k]) => [tok, _t('albums.sort.' + k)]);
 
 /** @brief A sort token's label (the token itself when unknown). */
 function albumSortLabel(tok) {
@@ -378,9 +369,9 @@ async function albumBannerSync(name) {
   const edit = albumCanEdit(name);
   const desc = document.getElementById('gallery_album_desc');
   if (desc) {
-    desc.textContent = a.description || (edit ? 'Add a description' : '');
+    desc.textContent = a.description || (edit ? _t('albums.add_description') : '');
     desc.classList.toggle('opacity-60', !a.description);
-    desc.title = a.description || 'Album description';
+    desc.title = a.description || _t('albums.description');
   }
   const pen = document.getElementById('gallery_album_desc_edit');
   if (pen) pen.classList.toggle('hidden', !edit);
@@ -394,16 +385,16 @@ async function albumBannerSync(name) {
   }
 }
 
-/** @brief POST JSON to an album route; alerts and returns null on failure. */
-async function albumPost(url, body, what) {
+/** @brief POST JSON to an album route; alerts `failMsg` (or the server's error) and returns null on failure. */
+async function albumPost(url, body, failMsg) {
   try {
     const d = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }).then(r => r.json());
-    if (!d.success) { alert(d.error || `Could not ${what}.`); return null; }
+    if (!d.success) { alert(d.error || failMsg); return null; }
     return d;
-  } catch (e) { alert(`Network error: could not ${what}.`); return null; }
+  } catch (e) { alert(failMsg); return null; }
 }
 
 /** @brief Inline-edit the open album's description in the banner (Enter saves, Esc cancels). */
@@ -417,7 +408,7 @@ function albumEditDescription() {
   inp.id = 'gallery_album_desc_input';
   inp.type = 'text';
   inp.value = a.description || '';
-  inp.placeholder = 'Album description';
+  inp.placeholder = _t('albums.description');
   inp.className = 'flex-1 min-w-[10rem] bg-gray-800 border border-gray-600 rounded px-2 py-0.5 text-xs text-white';
   span.classList.add('hidden');
   span.insertAdjacentElement('afterend', inp);
@@ -429,7 +420,7 @@ function albumEditDescription() {
     inp.remove();
     span.classList.remove('hidden');
     if (!save || val === (a.description || '')) return;
-    const d = await albumPost('/api/albums/describe', { album: name, description: val }, 'save the description');
+    const d = await albumPost('/api/albums/describe', { album: name, description: val }, _t('albums.describe_failed'));
     if (!d) return;
     const rec = albumInfo(name);
     if (rec) rec.description = d.description;
@@ -448,7 +439,7 @@ function albumEditDescription() {
 async function albumSetSort(tok) {
   const name = currentAlbum;
   if (!name) return;
-  const d = await albumPost('/api/albums/sort', { album: name, sort: tok || '' }, 'change the sort order');
+  const d = await albumPost('/api/albums/sort', { album: name, sort: tok || '' }, _t('albums.sort_failed'));
   if (!d) { albumBannerSync(name); return; }
   const rec = albumInfo(name);
   if (rec) rec.sort = d.sort;
@@ -473,7 +464,7 @@ function albumMovedOrder(order, src, dst) {
 async function albumSendOrder(relPaths) {
   const name = currentAlbum;
   if (!name || !relPaths.length) return;
-  const d = await albumPost('/api/albums/order', { album: name, rel_paths: relPaths }, 'reorder the album');
+  const d = await albumPost('/api/albums/order', { album: name, rel_paths: relPaths }, _t('albums.reorder_failed'));
   if (!d) return;
   const rec = albumInfo(name);
   if (rec) rec.sort = d.sort;

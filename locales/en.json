@@ -1,0 +1,1084 @@
+{
+  "_language": "English",
+  "common": {
+    "loading": "Loading...",
+    "close": "Close",
+    "off": "Off",
+    "app_name": "Media Library",
+    "saving": "Saving...",
+    "saved": "Saved",
+    "remove": "Remove",
+    "add": "Add",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "save": "Save",
+    "next": "Next",
+    "prev": "Prev",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "apply": "Apply",
+    "edit": "Edit",
+    "rename": "Rename",
+    "back": "Back",
+    "stop": "Stop"
+  },
+  "settings": {
+    "saved": "Settings saved.",
+    "save_failed_status": "Save failed ({status}).",
+    "groups": {
+      "you": "You",
+      "server": "Server",
+      "admin": "Admin",
+      "modules": "Modules"
+    },
+    "tabs": {
+      "user": "User settings",
+      "general": "General",
+      "media": "Media",
+      "storage": "Storage",
+      "models": "Models",
+      "info": "Info",
+      "users": "Users",
+      "modules": "Modules"
+    },
+    "user": {
+      "intro": "Saved to your account."
+    },
+    "branding": {
+      "title": "Branding",
+      "name": "App name",
+      "name_placeholder": "Media Library",
+      "logo": "Logo",
+      "clear": "clear",
+      "logo_removed": "The logo is removed on Save.",
+      "save_failed": "Branding save failed."
+    },
+    "general": {
+      "defaults": "Defaults for users"
+    },
+    "models": {
+      "intro": "Pick a model for each job."
+    },
+    "media": {
+      "no_encoding": "Enable the encoding module for media settings.",
+      "filename_cleanup": "Filename cleanup",
+      "clean_bad": "Remove bad characters",
+      "clean_bad_hint": "(control characters, extra spaces)",
+      "clean_web": "Replace web-unsafe characters",
+      "clean_web_hint": "(space # % & + ? -> _)",
+      "storage_safe": "Safe filenames for",
+      "libraries": "Libraries",
+      "books": "Books"
+    },
+    "rows": {
+      "value": "Value"
+    }
+  },
+  "modules": {
+    "load_failed": "Failed to load modules.",
+    "count": "{on} of {total} on",
+    "filter": "Filter modules",
+    "core_locked": "Core modules can't be disabled.",
+    "select": "Select a module.",
+    "has_settings": "Has settings",
+    "restart_needed": "Restart the server to apply.",
+    "requires": "Requires",
+    "pip": "Python packages",
+    "pip_optional": "Optional packages",
+    "settings": "Settings",
+    "state": {
+      "core": "core",
+      "error": "error",
+      "restart": "restart",
+      "on": "on",
+      "off": "off"
+    },
+    "toggle_failed": "Toggle failed."
+  },
+  "storage": {
+    "save_error": "Storage: {error}",
+    "save_failed_status": "Storage save failed ({status}).",
+    "save_failed_network": "Storage save failed (network).",
+    "file_count_one": "{n} file",
+    "file_count": "{n} files",
+    "tiers": {
+      "title": "Tiers",
+      "enabled": "Automatic tiering",
+      "rebalance": "Rebalance now",
+      "cancel_run": "Cancel run",
+      "name": "Name",
+      "path": "Path",
+      "ratio": "Ratio %",
+      "speed": "Speed MB/s",
+      "add": "Add tier",
+      "remove": "Remove tier",
+      "headroom": "Video headroom x",
+      "headroom_help": "Free space kept for videos, as a multiple of the largest one",
+      "interval": "Rebalance every (min)",
+      "throttle": "Copy throttle MB/s"
+    },
+    "worker": {
+      "label": "Worker:",
+      "progress": "{done}/{planned} moves, {moved} moved",
+      "errors": "{n} errors",
+      "phase": {
+        "idle": "idle",
+        "planning": "planning",
+        "restore": "restoring",
+        "disabled": "disabled",
+        "moving": "moving",
+        "cancelled": "cancelled",
+        "waiting for idle": "waiting for idle",
+        "gc": "cleaning up"
+      }
+    },
+    "usage": {
+      "title": "Usage",
+      "total": "Total",
+      "target": "target {size}",
+      "no_tiers": "No tiers configured.",
+      "unavailable": "Status unavailable.",
+      "drive": "{used} used of {total} total, {free} free",
+      "limit": "Limit: {size}",
+      "limit_reached": "reached",
+      "counting": "Counting...",
+      "remeasuring": "Measuring...",
+      "measured": "Measured {when}"
+    },
+    "limits": {
+      "title": "Limits",
+      "note": "Fetch and uploads pause while a limit is hit."
+    },
+    "alerts": {
+      "title": "Alerts"
+    },
+    "errors": {
+      "limit_reached": "storage limit reached ({used} of {cap} GB)"
+    },
+    "recover": {
+      "failed": "Recovery failed.",
+      "nothing": "Nothing to recover ({ambiguous} ambiguous, {unmatched} unmatched).",
+      "confirm": "Relink {n} lost file(s)? {ambiguous} ambiguous and {unmatched} unmatched stay put.",
+      "done": "Relinked {n} file(s)."
+    },
+    "parts": {
+      "library": "Library files",
+      "app_other": "Other app data",
+      "database": "Database",
+      "thumbnails": "Thumbnails",
+      "video_copies": "Browser video copies",
+      "reencode_backups": "Re-encode backups",
+      "trash": "Trash",
+      "upload_spool": "Upload spool",
+      "raw_originals": "Raw originals",
+      "db_backups": "Database backups",
+      "archive": "Archive",
+      "quarantine": "Quarantine"
+    }
+  },
+  "fields": {
+    "upload_validate": {
+      "label": "Verify uploads (sha256)"
+    },
+    "upload_session_hours": {
+      "label": "Resume uploads for (hours)"
+    },
+    "upload_janitor_minutes": {
+      "label": "Upload spool clean-up (minutes)"
+    },
+    "library_max_gb": {
+      "label": "Max total size (GB)",
+      "help": "0 = no limit."
+    },
+    "min_free_gb": {
+      "label": "Keep free on the drive (GB)",
+      "help": "0 = automatic."
+    },
+    "search_quick_filters": {
+      "label": "Search quick-filters (default)",
+      "help": "Query is any search, e.g. is:untagged.",
+      "columns": {
+        "label": "Label",
+        "query": "Query"
+      }
+    },
+    "gallery_libraries": {
+      "label": "Libraries in the gallery (default)",
+      "help": "Unchecked libraries stay in their own tab and out of the gallery."
+    }
+  },
+  "user_fields": {
+    "language": {
+      "label": "Language"
+    },
+    "search_quick_filters": {
+      "label": "Search quick-filters",
+      "columns": {
+        "label": "Label",
+        "query": "Query"
+      }
+    },
+    "gallery_libraries": {
+      "label": "Libraries in the gallery",
+      "help": "Unchecked libraries stay in their own tab and out of the gallery."
+    }
+  },
+  "user_settings": {
+    "load_failed": "Could not load your settings.",
+    "empty": "Nothing to set here yet.",
+    "locked": "Set by your administrator.",
+    "is_set": "Your setting.",
+    "is_default": "Default.",
+    "reset": "Reset to default",
+    "reset_pending": "Resets on Save.",
+    "unsaved": "Unsaved changes.",
+    "save_failed": "Your settings failed to save."
+  },
+  "login": {
+    "sign_in": "Sign in",
+    "sign_in_to_continue": "Sign in to continue",
+    "username": "Username",
+    "password": "Password",
+    "authenticator_code": "Authenticator code",
+    "code_placeholder": "123456 or a backup code",
+    "first_run": "First-run setup",
+    "first_run_hint": "No accounts yet. This username and password become the administrator.",
+    "mode": "Authentication: {mode}",
+    "failed": "Login failed.",
+    "enter_code": "Enter the code from your authenticator app, or a backup code."
+  },
+  "viewer": {
+    "no_file_selected": "No file selected",
+    "auto_detect": "Auto-detect",
+    "play": "Play",
+    "frame_1": "frame 1",
+    "track_title": "Track the boxes across all frames",
+    "track_boxes": "Track boxes",
+    "drag_add_box_hover_to": "Drag: add box | hover to locate",
+    "popout_title": "Open in a larger editor",
+    "popout": "Popout",
+    "regions": "Regions",
+    "masks_title": "Show segmentation masks",
+    "masks": "Masks",
+    "drag_add_mid_rename_right": "Drag:Add | Mid:Rename | Right:Delete | Scroll:Zoom | Click+drag canvas:Pan",
+    "keyframes": "keyframes",
+    "keyframe_remove": "Remove the keyframe here",
+    "keyframe_add": "Add a keyframe here",
+    "ok": "ok",
+    "confirm_subject": "Confirm subject",
+    "delete_subject": "Delete subject",
+    "detecting": "Detecting...",
+    "no_objects": "No objects detected.",
+    "autodetect_failed": "Auto-detect failed.",
+    "frame": "frame {n}",
+    "frame_of": "frame {n} / {total}",
+    "pause": "Pause",
+    "draw_box_first": "Draw at least one box first.",
+    "tracking": "Tracking...",
+    "tracking_failed": "Tracking failed.",
+    "loading_frames": "Loading frames...",
+    "frames_failed": "Could not load frames.",
+    "this_one": "this one"
+  },
+  "smart_tag": {
+    "smart_tag_pipeline": "Smart Tag pipeline",
+    "subtitle": "the steps Smart Tag runs",
+    "pipeline_advanced_json": "Pipeline (advanced JSON)",
+    "edit_hint": "Edit below, or switch to raw JSON."
+  },
+  "albums": {
+    "filter_albums": "Filter albums...",
+    "new_album": "New album",
+    "no_albums_yet": "No albums yet",
+    "select_images_in_the_gallery": "Select files in the Gallery tab and use \"Add to album\",",
+    "or_create_an_empty_album": "or create an empty album above.",
+    "no_match": "No albums match.",
+    "images": {
+      "one": "{n} file",
+      "other": "{n} files"
+    },
+    "sort_order": "Sort order",
+    "rename": "Rename album",
+    "delete_title": "Delete album (its files are kept)",
+    "new_name": "New album name:",
+    "new_description": "Description for \"{name}\" (optional):",
+    "create_failed": "Could not create the album.",
+    "rename_prompt": "Rename album:",
+    "rename_failed": "Could not rename the album.",
+    "confirm_delete": "Delete the album \"{name}\"? Its files are kept.",
+    "delete_failed": "Could not delete the album.",
+    "select_first": "Select some files first.",
+    "existing": "Existing albums:{names}",
+    "add_which": {
+      "one": "Add this file to which album? (a new name creates one)",
+      "other": "Add {n} files to which album? (a new name creates one)"
+    },
+    "add_failed": "Could not add to the album.",
+    "added": {
+      "one": "Added 1 file to \"{name}\".",
+      "other": "Added {n} files to \"{name}\"."
+    },
+    "select_to_remove": "Select the files to remove from this album.",
+    "confirm_remove": {
+      "one": "Remove 1 file from \"{name}\"? It stays in your library.",
+      "other": "Remove {n} files from \"{name}\"? They stay in your library."
+    },
+    "remove_failed": "Could not remove from the album.",
+    "cover_select_one": "Select one file for the cover.",
+    "cover_failed": "Could not set the cover.",
+    "not_in_any": "Not in any album",
+    "open": "Open this album",
+    "remove_from": "Remove from this album",
+    "open_image_first": "Open a file first.",
+    "already_in": "This file is already in \"{name}\".",
+    "added_one": "Added to \"{name}\".",
+    "sort": {
+      "path": "Path (default)",
+      "taken": "Date taken, oldest first",
+      "taken_desc": "Date taken, newest first",
+      "added": "Added, oldest first",
+      "added_desc": "Added, newest first",
+      "rating_desc": "Rating, highest first",
+      "rating": "Rating, lowest first",
+      "path_desc": "Path, reversed",
+      "manual": "Manual (drag to reorder)"
+    },
+    "add_description": "Add a description",
+    "description": "Album description",
+    "describe_failed": "Could not save the description.",
+    "sort_failed": "Could not change the sort order.",
+    "reorder_failed": "Could not reorder the album."
+  },
+  "editor": {
+    "editor": "Editor",
+    "move": "Move",
+    "confirm_boxes_title": "Confirm all boxes",
+    "confirm_all": "Confirm all",
+    "albums": "Albums",
+    "add_this_image_to_an": "Add this file to an album",
+    "add_to_album": "Add to album",
+    "ai_suggests_deletion": "AI suggests deletion",
+    "keep": "Keep",
+    "region": "Region",
+    "uuid_title": "Shared-database UUID",
+    "close_region_editor": "Close region editor",
+    "region_tags": "Region Tags",
+    "add_region_tag_s_comma": "Add region tag(s), comma-separated",
+    "confirm_all_generated_region_tags": "Confirm all generated region tags",
+    "all": "All",
+    "region_name_title": "This one's name. The label above is its class.",
+    "name": "Name",
+    "e_g_jill": "e.g. jill",
+    "region_type_title": "Pick a preset or type your own.",
+    "type": "Type",
+    "type_2": "type...",
+    "region_description": "Region Description",
+    "tags_title": "File and region tags",
+    "tags": "Tags",
+    "image_regions": "(file + regions)",
+    "add_tag_s_comma_separated": "Add tag(s), comma-separated, then Enter",
+    "confirm_all_suggested_tags": "Confirm all suggested tags",
+    "description": "Description",
+    "ai_tooling": "AI Tooling",
+    "what_to_produce": "What to produce",
+    "action": "Action",
+    "run_on_this_image": "Run on this file",
+    "sync_title": "Sync with the files on disk. Shift-click to re-read every file.",
+    "sync": "Sync",
+    "status": "Status:",
+    "ready": "Ready.",
+    "debug": "debug",
+    "confirmed_boxes": {
+      "one": "Confirmed 1 box.",
+      "other": "Confirmed {n} boxes."
+    },
+    "no_unconfirmed": "No unconfirmed boxes.",
+    "id_on_save": "(id on save)"
+  },
+  "gallery": {
+    "gallery": "Gallery",
+    "viewing_album": "Viewing album",
+    "remove_the_selected_images_from": "Remove the selected files from this album",
+    "remove_selected_from_album": "Remove selected from album",
+    "use_the_selected_image_as": "Use the selected file as this album's cover",
+    "set_as_cover": "Set as cover",
+    "all_folders": "All folders",
+    "search_hint": "Search... e.g. is:untagged, sem:red car",
+    "add_tag_s_comma_separated": "Add tag(s), comma-separated, then Enter",
+    "tag": "Tag",
+    "add_every_selected_image_to": "Add every selected file to an album",
+    "add_to_album": "Add to album",
+    "run_ai_box_detection_on": "Run AI box detection on every selected image",
+    "ai_box": "AI Box",
+    "deselect": "Deselect",
+    "drag_drop_images": "Drag & Drop Files",
+    "stored_per_settings_media": "Stored per Settings → Media",
+    "folder_opt": "folder (opt)",
+    "browse": "Browse",
+    "page_1": "Page 1",
+    "folder": "Folder",
+    "filter_folders": "Filter folders...",
+    "include_subfolders": "Include subfolders",
+    "search": "Search...",
+    "date": "Date...",
+    "date_hint": "or type: tag:cat, person:3, is:untagged, sem:...",
+    "date_type": "Date type",
+    "any_taken_original_digitized": "Any (taken/original/digitized)",
+    "actual_datetime": "Actual (DateTime)",
+    "original": "Original",
+    "capture": "Capture",
+    "digitized_created": "Digitized / created",
+    "modified": "Modified",
+    "from": "From",
+    "to": "To",
+    "clear": "Clear",
+    "view": "View",
+    "grid": "Grid",
+    "more": "More",
+    "album": "Album",
+    "album_description": "Album description",
+    "edit_the_album_description": "Edit the album description",
+    "order_of_this_album_s": "Order of this album's files",
+    "remove_selected": "Remove selected",
+    "set_cover": "Set cover",
+    "back_to_folder_browsing": "Back to folder browsing",
+    "more_actions_for_the_selection": "More actions for the selection",
+    "remove_tag_s_comma_separated": "Remove tag(s), comma-separated",
+    "untag": "Untag",
+    "upload_folder_title": "Upload a folder with its subfolders",
+    "select_all_title": "Select every match, on all pages",
+    "select_all": "Select all",
+    "crumb_all": "All",
+    "choose_folder": "Choose folder",
+    "go_to": "Go to {name}",
+    "including_subfolders": "Including subfolders",
+    "move_folder_title": "Move or rename this folder",
+    "move": "Move",
+    "folder_title": "Folder: {folder}",
+    "top_level": "(top level)",
+    "no_folder_match": "No folder matches.",
+    "no_quick_filters": "No quick filters. Add some in Settings → User settings.",
+    "search_failed": "Search failed.",
+    "page_of": "Page {page} / {pages}",
+    "files": {
+      "one": "1 file",
+      "other": "{n} files"
+    },
+    "showing": "Showing {start}-{end}",
+    "selected": "{n} selected",
+    "select_all_n": "Select all {n}",
+    "select_all_failed": "Select all failed.",
+    "selected_all": {
+      "one": "Selected 1 file.",
+      "other": "Selected {n} files."
+    },
+    "move_file_prompt": "Move to folder (blank = top level):",
+    "move_failed": "Move failed.",
+    "move_folder_prompt": "Move folder \"{folder}\" to:",
+    "move_failed_reason": "Move failed: {error}",
+    "moved_some": {
+      "one": "Moved 1 file. {skipped} stayed in \"{folder}\":",
+      "other": "Moved {n} files. {skipped} stayed in \"{folder}\":"
+    },
+    "moved": {
+      "one": "Moved 1 file to {folder}.",
+      "other": "Moved {n} files to {folder}."
+    },
+    "tagging": "Tagging {done}/{total}...",
+    "tagged": {
+      "one": "Tagged 1 file: {tags}",
+      "other": "Tagged {n} files: {tags}"
+    },
+    "tag_failed": "Tagging failed: {error}",
+    "untagging": "Untagging {done}/{total}...",
+    "untagged": {
+      "one": "Removed {tags} from 1 file.",
+      "other": "Removed {tags} from {n} files."
+    },
+    "untag_failed": "Untagging failed: {error}",
+    "confirm_delete": "Delete {n} files? This can't be undone.",
+    "deleted": {
+      "one": "Deleted 1 file.",
+      "other": "Deleted {n} files."
+    },
+    "thumb_failed": "Couldn't load file"
+  },
+  "header": {
+    "settings_title": "Settings"
+  },
+  "tabs": {
+    "gallery": "Gallery",
+    "albums": "Albums",
+    "review": "Review",
+    "more_tabs": "More tabs",
+    "more": "More"
+  },
+  "region": {
+    "region_name": "Region Name"
+  },
+  "review": {
+    "review_ai_suggestions": "Review AI suggestions",
+    "delete_all_flagged": "Delete all flagged...",
+    "ai_suggests_deletion": "AI suggests deletion",
+    "keep": "Keep",
+    "boxes": "Boxes",
+    "accept_all": "accept all",
+    "deny_all": "deny all",
+    "shortcut_a": "shortcut: A",
+    "save_next": "Save & next",
+    "open_full_review": "Open full review",
+    "confirm_delete_one": "Delete this file permanently?",
+    "flag_cleared": "Flag cleared.",
+    "queue": {
+      "delete": {
+        "title": "Delete queue",
+        "hint": "AI flagged these for deletion",
+        "open": "Open the delete queue"
+      },
+      "box": {
+        "title": "Box queue",
+        "hint": "Unconfirmed detection boxes",
+        "open": "Open the box queue"
+      },
+      "tag": {
+        "title": "Tag queue",
+        "hint": "Unconfirmed tags",
+        "open": "Open the tag queue"
+      }
+    },
+    "load_failed": "Failed to load the review queue.",
+    "nothing": "Nothing to review.",
+    "click_to_open": "click to open in the editor",
+    "review_all": "Review all",
+    "queue_empty": "Nothing to review in this queue.",
+    "no_suggestions": "No AI suggestions to review.",
+    "no_boxes": "No boxes on this image.",
+    "deny": "deny",
+    "accept": "accept",
+    "kept": "kept",
+    "pending": "pending",
+    "boxes_saved": "Boxes saved.",
+    "confirm_delete_named": "Delete \"{name}\" permanently?",
+    "deleted": "Deleted.",
+    "kept_toast": "Kept (flag cleared).",
+    "no_flagged": "No flagged items in the loaded queue.",
+    "confirm_delete_flagged": {
+      "one": "Permanently delete 1 flagged file? This can't be undone.",
+      "other": "Permanently delete all {n} flagged files? This can't be undone."
+    },
+    "deleted_flagged": {
+      "one": "Deleted 1 flagged file.",
+      "other": "Deleted {n} flagged files."
+    },
+    "no_reason": "(no reason given)"
+  },
+  "users": {
+    "account_source": "{source} account",
+    "logout": "Log out",
+    "title": "Users",
+    "add_local": "Add local user",
+    "username": "username",
+    "password": "password",
+    "admin": "admin",
+    "role": "Role",
+    "groups": "Groups",
+    "groups_title": "Groups",
+    "new_group": "new group name",
+    "add_group": "Add group",
+    "groups_load_failed": "Failed to load groups.",
+    "load_failed": "Failed to load users.",
+    "col": {
+      "group": "Group",
+      "members": "Members",
+      "role": "Role",
+      "ldap_dn": "LDAP group DN",
+      "ldap_dn_title": "Members of this LDAP / AD group join it at sign-in",
+      "user": "User",
+      "source": "Source",
+      "admin": "Admin",
+      "groups": "Groups",
+      "disabled": "Disabled"
+    },
+    "features": "features",
+    "update_failed": "Update failed.",
+    "confirm_delete_group": "Delete this group? Its members are kept.",
+    "create_failed": "Create failed.",
+    "no_groups": "No groups yet.",
+    "done": "Done",
+    "auth_mode": "Auth mode: {mode}",
+    "features_not_loaded": "Feature list not loaded.",
+    "features_for": "Features | {name}",
+    "features_help": "default: from role / group. inherit: the feature's default. Or a level: block < read < write.",
+    "level": {
+      "default": "default (role/group)",
+      "inherit": "inherit (feature default)",
+      "block": "block",
+      "read": "read",
+      "write": "write"
+    },
+    "confirm_delete_user": "Delete this user?"
+  },
+  "video": {
+    "cannot_play": "This video can't play in the browser",
+    "copy_failed": "Making a browser copy failed: {error}",
+    "download_original": "Download the original",
+    "preparing": "Preparing a browser copy...",
+    "original_kept": "The original is untouched."
+  },
+  "models": {
+    "group": {
+      "people": "People models (faces, bodies, pose)"
+    },
+    "family": "Family",
+    "size": "Size",
+    "type": "Type",
+    "min_confidence": "Min confidence",
+    "classes_title": "Classes the background model knows. Ticked ones are kept.",
+    "classes_loading": "loading class list...",
+    "no_classes": "No class list (model weights missing?).",
+    "none_ticked": "None ticked = keep everything.",
+    "bg_family": "Background family",
+    "same_as_fg": "Same as foreground",
+    "bg_size": "Background size",
+    "bg_type": "Background type",
+    "bg": {
+      "complete": "complete",
+      "off": "background off",
+      "waiting": "waiting",
+      "running": "running",
+      "session_done": "{n} done this session",
+      "left": "{n} left",
+      "failed": "{n} failed",
+      "failed_title": "Errors this session (see the log). Retried after a restart.",
+      "progress": "Background progress:"
+    },
+    "checking": "checking...",
+    "unavailable": "unavailable",
+    "run_background_image": "Run in the background on every image",
+    "run_background_audio": "Run in the background on every song",
+    "run_background_video": "Run in the background on every video",
+    "run_background_text": "Run in the background on every document",
+    "prompted": "prompted",
+    "pipeline": {
+      "badge": "Pipeline",
+      "runs": "Runs these models in one pass per file: {steps}.",
+      "edit": "Edit steps",
+      "edit_title": "Change the steps and their order (Settings -> Pipeline)",
+      "models_heading": "Models the pipeline uses"
+    }
+  },
+  "module_ui": {
+    "select_image": "Select a file first.",
+    "open_album": "Open an album first.",
+    "action": "Action",
+    "action_failed": "{action} failed: {error}",
+    "network_error": "Network error: {action}",
+    "log": "Log",
+    "done": "Done."
+  },
+  "tags": {
+    "none": "No tags",
+    "unconfirmed_title": "Unconfirmed suggestion",
+    "confirm": "Confirm tag",
+    "region_tag_title": "Region tag on '{region}' - click to edit",
+    "region": "region",
+    "region_tags": "Region tags",
+    "count_image": "{n} file",
+    "count_region": "{n} region",
+    "count_unconfirmed": "{n} unconfirmed",
+    "clipboard_denied": "Clipboard access denied. Type the tags instead.",
+    "no_region_tags": "No region tags",
+    "generated_pending": "Generated suggestion - confirm or reject",
+    "generated": "Generated",
+    "user_added": "User-added",
+    "mark_false": "Mark false",
+    "count": {
+      "one": "1 tag",
+      "other": "{n} tags"
+    },
+    "count_pending": "{n} pending"
+  },
+  "sync": {
+    "failed": "Sync failed: {error}",
+    "already_running": "A sync is already running; following it...",
+    "progress": "Sync ({mode}): {phase}",
+    "mode": {
+      "quick": "quick",
+      "full": "full"
+    },
+    "done": "Synced ({mode}): purged {purged}, rewrote {pushed}, re-indexed {indexed}."
+  },
+  "upload": {
+    "no_sha256": "Validation skipped: this browser has no sha256 here (needs https).",
+    "too_big_to_hash": "Validation skipped for files over 1 GB.",
+    "waiting_storage": "Waiting for storage: {reason}. Uploads resume when space is freed.",
+    "failed_file": "Upload failed: {name}: {error}",
+    "failed": "Upload failed: {error}",
+    "summary": {
+      "one": "Uploaded {done} of 1 file",
+      "other": "Uploaded {done} of {n} files"
+    },
+    "summary_dup": "{n} already there",
+    "summary_queued": "{n} queued",
+    "summary_unpacked": "{n} unpacked from archives",
+    "summary_skipped": "{n} skipped (unsupported type)",
+    "summary_failed": "{n} failed ({name}: {error})",
+    "progress": "Uploading {done}/{total} - {sent} of {size}",
+    "failed_count": "{n} failed",
+    "retry_all": "Retry all",
+    "dismiss": "Dismiss"
+  },
+  "ai": {
+    "failed": "AI failed: {error}",
+    "network_error": "Network error running the AI action.",
+    "boxing_pages": {
+      "one": "Boxing 1 page...",
+      "other": "Boxing {n} pages..."
+    },
+    "boxing_progress": "Boxing {done}/{total}...",
+    "boxed_pages": "Boxed {boxed}/{done} pages. Open a page to confirm.",
+    "box_failed": "AI Box failed: {error}",
+    "boxing_images": {
+      "one": "Boxing 1 image...",
+      "other": "Boxing {n} images..."
+    },
+    "boxed_images": "Boxed {boxed}/{done} images.",
+    "errors": "{n} errors.",
+    "none": "No AI actions",
+    "targets": {
+      "description": "📝 Description",
+      "tags": "🏷 Tags",
+      "regions": "📦 Boxes",
+      "segment": "Segment",
+      "flag": "🚩 Flag",
+      "body": "Body",
+      "ocr": "OCR",
+      "pose": "Pose"
+    }
+  },
+  "info": {
+    "sort_help": "sort:<key> ascending, sort:-<key> descending. Keys:",
+    "load_failed": "Could not load the info: {error}",
+    "empty": "Nothing to show."
+  },
+  "errors": {
+    "file_not_found": "File not found.",
+    "folder_not_found": "folder not found",
+    "rejected_target": "rejected target",
+    "the_app_s_own_folders_can": "the app's own folders can't be moved",
+    "a_folder_can_t_move_into": "a folder can't move into itself",
+    "a_file_has_that_name": "a file has that name",
+    "no_tag_given": "No tag given.",
+    "need_filenames_and_tags": "Need filenames and tags.",
+    "invalid_yolo_model": "Invalid YOLO model.",
+    "llm_not_configured": "LLM not configured.",
+    "unknown_ai_action": "Unknown AI action.",
+    "no_file": "No file.",
+    "bad_kind": "bad kind",
+    "metadata_module_unavailable": "metadata module unavailable",
+    "raw_not_found": "raw not found",
+    "raw_file_missing": "raw file missing",
+    "expected_an_object": "expected an object",
+    "album_name_required": "Album name required.",
+    "an_album_with_that_name_already": "An album with that name already exists.",
+    "only_the_album_owner_can_delete": "Only the album owner can delete it.",
+    "both_names_are_required": "Both names are required.",
+    "only_the_album_owner_can_rename": "Only the album owner can rename it.",
+    "album_and_files_are_required": "Album and files are required.",
+    "you_cannot_add_to_this_album": "You cannot add to this album.",
+    "you_cannot_remove_from_this_album": "You cannot remove from this album.",
+    "you_cannot_edit_this_album": "You cannot edit this album.",
+    "no_album_members_given": "No album members given.",
+    "no_file_part_in_request": "No file part in request.",
+    "folder_path_is_outside_media_directory": "Folder path is outside media directory.",
+    "sha256_must_be_64_hex_digits": "sha256 must be 64 hex digits.",
+    "id_required": "id required",
+    "no_such_job": "no such job",
+    "size_bytes_is_required": "size (bytes) is required.",
+    "not_allowed": "not allowed",
+    "not_found": "Not found.",
+    "not_animated": "not animated",
+    "no_boxes_to_track": "no boxes to track",
+    "decode_failed": "Decode failed.",
+    "not_a_video": "not a video",
+    "could_not_read_video_duration": "could not read video duration",
+    "could_not_open_video": "could not open video",
+    "mode_must_be_quick_or_full": "mode must be quick or full",
+    "a_sync_is_already_running": "a sync is already running",
+    "admin_only": "admin only",
+    "filename_required": "filename required",
+    "invalid_path": "invalid path",
+    "feature_not_permitted": "feature not permitted",
+    "unsupported_image_type": "unsupported image type",
+    "no_such_album": "No such album.",
+    "could_not_queue_upload": "Could not queue upload.",
+    "could_not_stage_upload": "Could not stage upload.",
+    "unknown_or_expired_upload_session": "Unknown or expired upload session.",
+    "could_not_open_an_upload_session": "Could not open an upload session.",
+    "more_bytes_than_the_session_s": "More bytes than the session's size.",
+    "metadata_write_failed": "metadata write failed",
+    "this_file_is_already_in_the": "This file is already in the library.",
+    "file_stored_but_could_not_be": "File stored but could not be indexed; upload rolled back.",
+    "could_not_store_the_chunk": "Could not store the chunk.",
+    "animation_to_video_transcode_failed": "Animation-to-video transcode failed.",
+    "raw_development_failed": "RAW development failed.",
+    "cjxl_conversion_failed": "cjxl conversion failed.",
+    "heic_heif_decoding_failed": "HEIC/HEIF decoding failed.",
+    "database_locked": "database is locked ({what})",
+    "cannot_revert_field": "can't revert field {field}",
+    "unknown_setting": "unknown setting {setting}",
+    "not_permitted_setting": "not permitted to change {setting}",
+    "spool_missing": "spool missing: {error}",
+    "archive_too_deep": "Archive nested more than {depth} deep.",
+    "waiting_for_disk": "waiting for disk space: {reason}",
+    "could_not_unpack": "Could not unpack '{name}'.",
+    "unsupported_type": "Unsupported file type '{ext}'.",
+    "conversion_failed": "Conversion to {ext} failed.",
+    "expected_offset": "Expected offset {received}.",
+    "incomplete_upload": "Received {received} of {size} bytes.",
+    "no_detection_model": "No detection model: {error}",
+    "select_all_ranked": "Select-all is not available for a ranked semantic search (sem:/~); switch it to a filter (about:) to select every match.",
+    "sha256_mismatch": "The received file does not match its sha256; it was discarded, send it again.",
+    "disk_full": "the server's disk is full; the upload resumes when space is freed",
+    "toggle_failed": "toggle failed",
+    "selection_failed": "selection failed",
+    "not_permitted_settings": "not permitted to change: {settings}",
+    "failed": "Failed.",
+    "save_failed": "Save failed.",
+    "delete_failed": "Delete failed.",
+    "network_error": "Network error.",
+    "request_failed": "Request failed.",
+    "failed_with": "Failed: {error}",
+    "nothing_selected": "Nothing selected.",
+    "load_failed": "Load failed.",
+    "unknown": "Unknown error."
+  },
+  "capabilities": {
+    "detect": {
+      "label": "Detection",
+      "summary": "Objects as boxes. Foreground pick serves the pipeline and manual buttons (may be a prompted model such as a vision LLM); background pick is the small unprompted model that runs on every image. Some providers offer an oriented-box type; those boxes carry an extra `angle`."
+    },
+    "detect_persons": {
+      "label": "Person detection",
+      "summary": "People/characters as boxes: the picked Detection model's person class, or dedicated (often oriented-box) person weights."
+    },
+    "detect_faces": {
+      "label": "Face detection",
+      "summary": "Faces as boxes (dedicated face detectors; feeds the person pipeline). Landmark detectors (SCRFD, YuNet, cheetah) add 5 keypoints per face, which recognition aligns on directly."
+    },
+    "detect_barcodes": {
+      "label": "Barcode detection",
+      "summary": "Locate barcodes / QR codes as boxes; the barcodes module decodes them. The built-in detector needs no model."
+    },
+    "segment": {
+      "label": "Segmentation",
+      "summary": "Objects as masks. Foreground pick serves the pipeline and manual buttons (may be a prompted model: SAM 2/3 given a text query); background pick is the fixed-class model that runs unprompted on every image."
+    },
+    "segment_semantic": {
+      "label": "Semantic segmentation (per-pixel)",
+      "summary": "Per-pixel class labels."
+    },
+    "pose": {
+      "label": "Pose / keypoints",
+      "summary": "Human pose estimation: per-person keypoints."
+    },
+    "depth": {
+      "label": "Depth",
+      "summary": "Monocular depth estimation."
+    },
+    "classify": {
+      "label": "Classification",
+      "summary": "One overarching category for the whole image from a small fixed set (photo / illustration / screenshot... / explicit) - the image's type, as the pipeline's classify node means it. Not tags: a 1000-noun ImageNet head belongs under 'tag'."
+    },
+    "tag": {
+      "label": "Tagging",
+      "summary": "Open-set image tags (booru-style taggers such as WD, or a vision LLM with a prompt)."
+    },
+    "describe": {
+      "label": "Description",
+      "summary": "Natural-language caption / description of the image."
+    },
+    "ocr": {
+      "label": "OCR (text in images)",
+      "summary": "Read text: engines (RapidOCR, EasyOCR) or a vision LLM."
+    },
+    "embed": {
+      "label": "Image embedding",
+      "summary": "Whole-image embedding vector for similarity search / clustering."
+    },
+    "embed_text": {
+      "label": "Text embedding",
+      "summary": "Text-to-text embedding for passages and queries (books, notes, descriptions). A separate space from image embeddings: a dedicated text model handles long passages and query/document asymmetry."
+    },
+    "embed_audio": {
+      "label": "Audio embedding",
+      "summary": "Whole-track audio embedding for similarity, clustering and shuffle-by. A model with a joint text space (CLAP, MuQ-MuLan) also exposes .embed_text so 'sem:christmas' works on music."
+    },
+    "iqa": {
+      "label": "Image quality",
+      "summary": "No-reference image quality assessment: a normalized score."
+    },
+    "module": {
+      "name": "Capabilities",
+      "description": "Probes which optional deps are installed and hides features the machine can't run."
+    }
+  },
+  "ai_actions": {
+    "detect_boxes": "Detect objects (picked Detection model)"
+  },
+  "feature_sections": {
+    "ai_tooling": "AI Tooling",
+    "library": "Library maintenance",
+    "settings": "Settings",
+    "gallery_tabs": "Gallery tabs",
+    "annotations": "Image annotations",
+    "viewers": "Viewers",
+    "metadata_tabs": "Metadata editors",
+    "sharing": "Sharing",
+    "fetch": "Fetch",
+    "import": "Import",
+    "admin": "Admin",
+    "comics": "Comics",
+    "dedup": "Dupes / dedup",
+    "family_share": "Peer share",
+    "chat": "Library chat",
+    "modules": "Modules",
+    "models": "Models",
+    "motion_photos": "Motion photos",
+    "account": "Account",
+    "panorama": "Panorama",
+    "slideshow": "Slideshow",
+    "stacks": "Stacks"
+  },
+  "features": {
+    "ai_autotag": "Detect objects (AI picker: Detection class)",
+    "ai_barcodes": "Scan barcodes",
+    "tab_dedup_train": "Dedup train sub-tab (train the dedup models)",
+    "ai_ocr": "OCR",
+    "ai_upscale": "Upscale pictures (AI super-resolution)",
+    "ai_upscale_replace": "Upscale: replace originals in place",
+    "ai_iqa": "Image quality (IQA)",
+    "tab_iqa_train": "IQA train sub-tab (pretrain Personal IQA)",
+    "ai_smarttag": "Smart Tag (AI pipeline)",
+    "ai_pose": "Pose (read=view, write=run/remove)",
+    "ai_segment": "Segment (masks)",
+    "ai_trainer": "Trainer portal link",
+    "ai_trainer_select": "Trainer - build/select image sets",
+    "ai_trainer_keep": "Trainer - modify persistent sets",
+    "ai_trainer_run": "Trainer - start a training run",
+    "ai_llm": "LLM actions (AI)",
+    "library_reconcile": "Sync with disk",
+    "archive": "Archive",
+    "favorites": "Favorites",
+    "memories": "Memories (on this day)",
+    "library_publish": "Publish to the public libraries",
+    "quotas": "Storage quotas",
+    "trash": "Trash bin",
+    "branding": "Branding (name / logo)",
+    "settings_general": "Settings: General tab",
+    "settings_media": "Settings: Media tab",
+    "settings_storage": "Settings: Storage tab",
+    "settings_models": "Settings: Models tab",
+    "settings_info": "Settings: Info tab",
+    "settings_users": "Settings: Users tab",
+    "settings_modules": "Settings: Modules tab",
+    "theme_choose": "Theme: pick own layout / palette / colour scheme (write=change)",
+    "settings_api_keys": "Settings: API keys tab",
+    "settings_fetch_watch": "Settings: Watched fetches tab",
+    "settings_fetch_defaults": "Settings: Fetch defaults tab",
+    "settings_icloud_import": "Settings: iCloud Photos tab",
+    "settings_apple_export_import": "Settings: Apple export import tab",
+    "settings_archive": "Settings: Archive tab",
+    "settings_backup": "Settings: Database backups tab",
+    "settings_datasets": "Settings: Datasets tab",
+    "settings_email": "Settings: Email tab",
+    "settings_upscale": "Settings: Upscale tab",
+    "settings_example_hello": "Settings: Hello tab",
+    "settings_family_share": "Settings: Peer share tab",
+    "settings_family_devices": "Settings: My devices tab (pair your own devices)",
+    "settings_gdl_sites": "Settings: Fetch sites tab",
+    "settings_google_photos_import": "Settings: Google Photos import tab",
+    "settings_immich_import": "Settings: Immich import tab",
+    "settings_integrity": "Settings: Integrity checks tab",
+    "settings_personal_iqa": "Settings: Personal IQA tab",
+    "settings_kobold": "Settings: Kobold tab",
+    "settings_pipeline": "Settings: Pipeline tab",
+    "settings_permissions": "Settings: Permissions & audit tab",
+    "settings_sharing": "Settings: Account & sharing tab",
+    "settings_reorganize": "Settings: Reorganize tab",
+    "settings_sessions": "Settings: Sessions & devices tab",
+    "settings_stats": "Settings: Stats & jobs tab",
+    "settings_twofactor": "Settings: Two-factor auth tab",
+    "settings_vlm": "Settings: AI actions tab",
+    "settings_webcomic": "Settings: Webcomics tab",
+    "tab_gallery": "Gallery tab",
+    "tab_albums": "Albums tab (read=view, write=create/edit)",
+    "tab_review": "Review tab (embeddings, clustering, search)",
+    "tab_books": "Books tab (read=view, write=delete)",
+    "tab_movies": "Movies tab (read=watch, write=reindex)",
+    "tab_music": "Music tab (read=listen, write=edit tags)",
+    "tab_faces": "People tab (read=view, write=edit clusters)",
+    "tab_trainer": "Trainer tab",
+    "tab_tv": "TV tab (read=watch, write=reindex)",
+    "annot_description": "Description (write=edit)",
+    "annot_tags": "Tags (write=edit)",
+    "annot_boxes": "Boxes / regions (write=edit)",
+    "data_delete": "Delete files (single + bulk)",
+    "data_move": "Move / relocate files",
+    "data_upload": "Upload / drag-drop files",
+    "annot_meta": "Location, dates, rotation, crop (write=edit)",
+    "revisions": "Versions tab (read=see / download, write=new version / restore)",
+    "view_3d": "3D viewer (mesh / body)",
+    "metadata_tabs": "Metadata editors",
+    "meta_exif": "EXIF (read=view, write=edit)",
+    "meta_iptc": "IPTC (read=view, write=edit)",
+    "meta_xmp": "XMP (read=view, write=edit)",
+    "album_activity": "Album activity",
+    "acl_manage": "Owner tab: file / folder permissions (read=see, write=change)",
+    "shared_links": "Shared links",
+    "fetch": "Fetch / downloads (read=view, write=queue)",
+    "import": "Import libraries from other photo services",
+    "backup": "Database backups",
+    "reorganize": "Reorganize (move files by template)",
+    "stats": "Server stats & jobs",
+    "version": "Version & updates",
+    "comics_make": "Make / create comic",
+    "comics_edit": "Edit comic pages",
+    "comics_delete": "Delete comic",
+    "dedup": "Duplicate detection (read=view, write=run)",
+    "family_share": "Peer share (peers, rules, preview, outbox)",
+    "chat_use": "Library chat (/chat, /chatk) and its read tools",
+    "chat_edit": "Library chat: propose edits (applied after approval)",
+    "metasrc": "Metadata lookup (read=search, write=apply)",
+    "model_share": "Download detection models (devices, API)",
+    "motion_photos": "Motion & live photos (play the clip)",
+    "notifications": "Notifications",
+    "account_profile": "Profile picture",
+    "sessions": "Sessions & devices",
+    "twofactor": "Two-factor authentication",
+    "panorama": "Panorama viewer (360 photos and video)",
+    "slideshow": "Slideshow (play the gallery full screen)",
+    "stacks": "Stacks (read=view, write=group / merge / split)"
+  },
+  "sections": {
+    "server": {
+      "title": "Server",
+      "actions": {
+        "restart": {
+          "label": "Restart server",
+          "title": "Stop and start the server: applies module changes and restart-only settings",
+          "confirm": "Restart the server now? Everyone using it is disconnected for a moment."
+        }
+      }
+    }
+  },
+  "server_restart": {
+    "ready": "Restarting stops every running job; unfinished ones resume after the start.",
+    "unsupervised": "Started without a launcher (python manager.py): it would only stop. Start it with run.sh / run.bat, the service or the desktop app.",
+    "unsupervised_short": "started without a launcher: restart it where it was started",
+    "restarting": "Restarting...",
+    "waiting": "The server is restarting; this page reloads when it is back.",
+    "gone": "The server did not come back: check its log."
+  }
+}

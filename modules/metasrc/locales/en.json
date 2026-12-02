@@ -1,0 +1,43 @@
+{
+  "module": {
+    "name": "Metadata sources",
+    "description": "Look up photo / music / book metadata from external sources (Open Library, MusicBrainz, Danbooru, ...). Source modules register into this one."
+  },
+  "ui": {
+    "lookup": "Lookup",
+    "photo_title": "Look up tags / description from online sources",
+    "book_title": "Look up book metadata (Open Library, Google Books, ...)",
+    "music_title": "Look up track metadata (MusicBrainz, Discogs, ...)",
+    "title": "Metadata lookup",
+    "search_ph": "search...",
+    "search": "Search",
+    "overwrite_title": "Otherwise only empty fields are filled",
+    "overwrite": "overwrite",
+    "open_first": "Open a file first.",
+    "all_sources": "all sources",
+    "not_configured": " (not configured)",
+    "no_sources": "No sources for this media kind are enabled. Turn some on in Settings › Modules (metasrc_*).",
+    "searching": "Searching...",
+    "no_matches": "No matches.",
+    "use": "Use",
+    "apply_failed": "Apply failed.",
+    "applied": "Applied {fields} from {source}.",
+    "nothing": "Nothing to fill."
+  },
+  "sources": {
+    "danbooru": "Danbooru",
+    "e621": "e621",
+    "gelbooru": "Gelbooru",
+    "nominatim": "Nominatim (OSM)",
+    "saucenao": "SauceNAO",
+    "musicbrainz": "MusicBrainz",
+    "deezer": "Deezer",
+    "discogs": "Discogs",
+    "itunes": "iTunes",
+    "lastfm": "Last.fm",
+    "openlibrary": "Open Library",
+    "googlebooks": "Google Books",
+    "comicvine": "Comic Vine",
+    "isbndb": "ISBNdb"
+  }
+}

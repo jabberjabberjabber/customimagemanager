@@ -8,19 +8,19 @@
 <div id="iptc-editor" class="iptc-editor" data-filename="">
   <header class="iptc-head">
     <div class="iptc-head-left">
-      <h2 class="iptc-title">IPTC Metadata</h2>
-      <span id="iptc-source" class="iptc-source" title="File the IPTC data was read from"></span>
+      <h2 class="iptc-title">{{ t('metadata.ui.iptc.title') }}</h2>
+      <span id="iptc-source" class="iptc-source" title="{{ t('metadata.ui.iptc.source_title') }}"></span>
     </div>
     <div class="iptc-head-right">
       <label class="iptc-toggle">
         <input type="checkbox" id="iptc-show-empty">
-        <span>Show empty fields</span>
+        <span>{{ t('metadata.ui.show_empty') }}</span>
       </label>
       <label class="iptc-toggle">
         <input type="checkbox" id="iptc-show-unmapped">
-        <span>Show unmapped records</span>
+        <span>{{ t('metadata.ui.iptc.show_unmapped') }}</span>
       </label>
-      <button id="iptc-reload" class="iptc-btn" type="button">Reload</button>
+      <button id="iptc-reload" class="iptc-btn" type="button">{{ t('metadata.ui.reload') }}</button>
       <span id="iptc-status" class="iptc-status"></span>
     </div>
   </header>
@@ -29,7 +29,7 @@
 
   <!-- Records render here. -->
   <div id="iptc-records" class="iptc-records">
-    <div class="iptc-empty">No file loaded. Call <code>iptcEditor.load(filename)</code>.</div>
+    <div class="iptc-empty">{{ t('metadata.ui.no_file') }} <code>iptcEditor.load(filename)</code>.</div>
   </div>
 
   <!-- Row template cloned per field. -->

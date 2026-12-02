@@ -130,6 +130,13 @@ def missing_detail(path):
     return "file not found"
 
 
+def entry_gone(path, media_dir):
+    """! @brief A library path that no longer exists at all (deleted, or its folder moved
+    or renamed outside the app), as opposed to one that is only unreachable: a dangling
+    tier link (lexists) or a library that is not mounted right now (no media_dir)."""
+    return os.path.isdir(media_dir) and not os.path.lexists(path)
+
+
 def sidecar_needs_index(side_mtime, row_mtime, seen_side_mtime, last_sync):
     """! @brief The sidecar changed outside the app since we last saw it.
     @param seen_side_mtime  the sidecar mtime recorded at the last check or in-app
@@ -153,9 +160,13 @@ TEMP_PREFIXES = ("~$", "~lock.")
 # files that are no media and nothing to report.
 BENIGN_EXTS = {".json", ".txt", ".log", ".ini", ".nfo", ".md5", ".sfv", ".sha1", ".sha256",
                ".url", ".lnk", ".xml", ".db", ".db-wal", ".db-shm", ".db-journal",
-               ".pp3", ".dop", ".on1", ".aae", ".thm"}
+               ".pp3", ".dop", ".on1", ".aae", ".thm",
+               # rips and downloads: cue sheets, rip / AccurateRip logs, checksums, playlists
+               ".cue", ".accurip", ".ffp", ".toc", ".st5", ".crc", ".sha512", ".md5sum",
+               ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".asx",
+               ".srr", ".sfk", ".bak"}
 ## @brief Reason codes auto purge may act on (anything else is report + manual purge).
-AUTO_PURGE_CODES = ("temp", "zero_byte", "orphan_sidecar")
+AUTO_PURGE_CODES = ("temp", "zero_byte")
 ## @brief Days a file must be untouched before auto purge takes it.
 AUTO_PURGE_DAYS = 7
 ## @brief Human labels of the reason codes (the issue detail starts with the code).
@@ -163,7 +174,96 @@ REASONS = {"unsupported": "unsupported extension", "zero_byte": "zero-byte file"
            "mislabeled": "extension contradicts content", "undecodable": "does not decode",
            "temp": "partial / temporary leftover", "orphan_sidecar": "orphan sidecar",
            "no_decoder": "no decoder installed", "not_library": "not a library kind any more",
-           "bad_dims": "impossible dimensions"}
+           "bad_dims": "impossible dimensions", "read_error": "could not be read (drive / I/O)"}
+
+## @brief Error text of a check that failed because of the drive or the moment, not the
+# file: an unplugged / sleeping drive, a busy or locked file, a timeout, low memory.
+TRANSIENT_MARKS = ("input/output error", "i/o error", "no such file", "no such device",
+                   "not connected", "stale file handle", "timed out", "timeout",
+                   "temporarily unavailable", "resource busy", "device or resource busy",
+                   "being used by another process", "permission denied", "access is denied",
+                   "interrupted", "cannot allocate memory", "out of memory", "memoryerror",
+                   "was killed", "failed to start", "database is locked", "read error")
+
+
+def is_transient(text):
+    """! @brief The error text points at the drive or the moment (see TRANSIENT_MARKS)."""
+    low = str(text or "").lower()
+    return any(m in low for m in TRANSIENT_MARKS)
+
+
+def read_error(path, limit=4096):
+    """! @brief Can the file's bytes be read at all? Reads its first and last `limit` bytes
+    (one 4 KiB block each: enough to hit an unplugged / failing drive).
+    @return '' when they read, else the OS error (drive unplugged, I/O error, locked).
+    A file that reads but does not decode is damaged; one that does not read is not
+    known to be anything yet."""
+    try:
+        with open(path, "rb") as f:
+            f.read(limit)
+            size = os.fstat(f.fileno()).st_size
+            if size > limit:
+                f.seek(max(limit, size - limit))
+                f.read(limit)
+    except OSError as e:
+        return "%s: %s" % (type(e).__name__, e)
+    return ""
+
+
+## @brief How the Review tab groups open issues, in display order: key, color, the bulk
+# actions it offers ("fix" = it has a Fix). Labels and texts are in locales/<lang>.json
+# under "integrity.category.<key>.". Purge is only offered where nothing worth keeping
+# is lost by it.
+CATEGORIES = (
+    {"key": "damaged",     "cls": "text-red-300",   "actions": ("recheck", "dismiss")},
+    {"key": "changed",     "cls": "text-red-300",   "actions": ("fix", "recheck")},
+    {"key": "sidecar",     "cls": "text-red-300",   "actions": ("fix", "recheck", "dismiss")},
+    {"key": "read_error",  "cls": "text-sky-300",   "actions": ("recheck", "dismiss")},
+    {"key": "missing",     "cls": "text-amber-300", "actions": ("recheck", "purge")},
+    {"key": "empty",       "cls": "text-gray-300",  "actions": ("purge", "recheck", "dismiss")},
+    {"key": "bad_row",     "cls": "text-amber-300", "actions": ("fix", "recheck", "dismiss")},
+    {"key": "mislabeled",  "cls": "text-amber-300", "actions": ("fix", "recheck", "dismiss")},
+    {"key": "leftover",    "cls": "text-gray-300",  "actions": ("fix", "recheck", "dismiss")},
+    {"key": "unsupported", "cls": "text-gray-300",  "actions": ("fix", "dismiss", "purge")},
+    {"key": "other",       "cls": "text-gray-300",  "actions": ("recheck", "dismiss")},
+)
+CATEGORY_KEYS = tuple(c["key"] for c in CATEGORIES)
+
+
+def category(kind, text):
+    """! @brief The settings-tab group of an issue (a key of CATEGORIES)."""
+    code = reason_code(text)
+    if kind == "missing":
+        return "missing"
+    if kind == "corrupt":
+        return "changed"
+    if code == "read_error":
+        return "read_error"
+    if kind == "sidecar":
+        # sidecar_error says "unreadable: <OSError>" when the .xmp could not be opened
+        return "read_error" if str(text or "").startswith("unreadable:") else "sidecar"
+    if code == "zero_byte":
+        return "empty"
+    if code == "temp":
+        return "leftover"
+    if code == "undecodable" or kind == "decode":
+        # recorded before read errors had their own code: a timeout or I/O error is no damage
+        return "read_error" if is_transient(text) else "damaged"
+    if code == "bad_dims":
+        return "bad_row"
+    if code == "mislabeled":
+        return code
+    if code in ("unsupported", "no_decoder", "not_library"):
+        return "unsupported"
+    return "other"
+
+
+def category_actions(cat):
+    """! @brief The bulk actions a category offers."""
+    for c in CATEGORIES:
+        if c["key"] == cat:
+            return c["actions"]
+    return ()
 
 
 def temp_reason(name):

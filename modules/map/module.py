@@ -128,6 +128,11 @@ def _floats(value, n_min, n_max):
 def register(host):
     """! @brief Wire the geo / places caches, the Map tab, the Places view and the search tokens."""
     geo.bind(host)
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("map.<key>" in locales/) in the request's language."""
+        return host.core.t("map." + key, None, **params)
+
     host.add_table(_DDL, kind="cache")  # GPS read from the files' EXIF / XMP
     host.add_table(_PLACES_DDL, kind="cache")  # from the positions + the files' place fields
     host.add_table(_APPROX_DDL, kind="cache")  # typed place names -> the offline city table
@@ -155,14 +160,10 @@ def register(host):
     host.add_settings_field(key="map_max_zoom", label="Max zoom", kind="number", pane="map")
     host.add_settings_field(key="map_write_places", label="Write place names into files", kind="toggle",
                             pane="map",
-                            help="Fill photoshop:City / State / Country and Iptc4xmpCore:CountryCode "
-                                 "from GPS when the file leaves them empty. Values already in a "
-                                 "file are never overwritten.")
+                            help="Only empty fields.")
     host.add_settings_field(key="map_approx_places", label="Place files without GPS from their city",
                             kind="toggle", pane="map",
-                            help="A file whose City (and State / Country) is filled in but that has no "
-                                 "GPS gets an approximate marker from the offline city table. Only "
-                                 "unambiguous matches; nothing is written into the file.")
+                            help="Nothing is written to the file.")
     host.add_settings_field(key="map_location_aliases", label="location: aliases", kind="rows", pane="map",
                             columns=[{"key": "alias", "label": "Alias", "placeholder": "NYC"},
                                      {"key": "expansion", "label": "Means", "placeholder": "New York City"}],
@@ -405,7 +406,9 @@ def register(host):
                     "lat": hit["lat"] if hit else None, "lon": hit["lon"] if hit else None,
                     "src_mtime": mtime}, dont_write=True, commit=False)
                 if hit is None:
-                    host.update_file(table="places", where=("rel_path=? AND source='approx'", (rel,)),
+                    # no city named (any more): drop this file's stale approximate pin. Addressed
+                    # by its path, so it isn't logged as a bulk purge of the places table
+                    host.update_file(rel, table="places", where=("source='approx'", ()),
                                      remove=True, dont_write=True, commit=False)
                     continue
                 row, _src = places.merge(hit, have)
@@ -584,7 +587,7 @@ def register(host):
              'or a US postal code; location:"north carolina" or location:north_carolina; '
              '"Raleigh, NC" narrows down; aliases in Settings -> Map'
              + ("" if places.available() else
-                " (unavailable: reverse_geocode not installed)"))
+                f" (unavailable: {places.why_unavailable()})"))
 
     # -- routes -----------------------------------------------------------
     def _tiles():
@@ -630,8 +633,7 @@ def register(host):
         """! @brief Countries -> regions -> cities with file counts, scoped like the gallery."""
         if not places.available():
             return jsonify({"success": False, "available": False,
-                            "error": "Place names are unavailable: reverse_geocode "
-                                     "is not installed."})
+                            "error": tr("msg.no_reverse_geocode", why=places.why_unavailable())})
         sub, params = _scope()
         rows = host.db().execute(
             "SELECT p.cc, p.country, p.continent, p.admin1, p.city, COUNT(*) AS n "
@@ -662,9 +664,9 @@ def register(host):
         """! @brief GET /api/map/file?filename=: one file's position, place and the tile settings."""
         rel = (request.args.get("filename") or "").strip()
         if not rel:
-            return jsonify({"success": False, "error": "filename required"}), 400
+            return jsonify({"success": False, "error": tr("msg.filename_required")}), 400
         if not _abs(rel) or not host.check_path(rel):
-            return jsonify({"success": False, "error": "file not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.file_not_found", None)}), 404
         pos = _locate(rel, approx_now=True)
         approx = None if pos or not _approx_on() else _approx_of(rel)
         return jsonify({"success": True, "filename": rel,

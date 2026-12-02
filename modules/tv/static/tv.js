@@ -10,7 +10,8 @@ let tvShows = [];
 let tvCtx = { show: null, season: null };     // where the browser is: a show, a season of it
 let _tvSearchTimer = null;
 let _tvSort = { key: 'title', desc: false };
-let _tvSubFile = null;          // the file whose subtitle tracks are on the <video>
+let _tvSubFile = null;
+const _tvT = (k, p) => _t('tv.ui.' + k, p);          // the file whose subtitle tracks are on the <video>
 
 /** @brief HTML-escape for the pane's templates. */
 function _tvEsc(s) {
@@ -64,13 +65,12 @@ async function _tvShows() {
   _tvCrumbs([]);
   document.getElementById('tv_detail')?.classList.add('hidden');
   if (!d || !d.success) {
-    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || 'Could not load the shows')}</div>`;
+    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || _tvT('load_shows_failed'))}</div>`;
     return;
   }
   tvShows = d.shows || [];
   if (!tvShows.length) {
-    list.innerHTML = '<div class="text-gray-500 text-xs">No shows. Put them in tv/Show (Year)/Season 01/'
-      + 'Show - s01e01 - Title.mkv and press Reindex.</div>';
+    list.innerHTML = '<div class="text-gray-500 text-xs">' + _tvEsc(_tvT('empty')) + '</div>';
     return;
   }
   list.innerHTML = '<div class="grid gap-3" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">'
@@ -78,7 +78,7 @@ async function _tvShows() {
           title="${_tvEsc(sh.title + (sh.year ? ' (' + sh.year + ')' : ''))}">
         ${_tvArt(sh.poster_rel)}
         <div class="mt-1 text-[11px] leading-tight truncate group-hover:text-blue-300">${_tvEsc(sh.title)}</div>
-        <div class="text-[10px] text-gray-500 truncate">${sh.year || ''} ${sh.seasons} season${sh.seasons === 1 ? '' : 's'}, ${sh.episodes} ep.</div>
+        <div class="text-[10px] text-gray-500 truncate">${sh.year || ''} ${_tvEsc(_tn('tv.ui.seasons', sh.seasons))}, ${_tvEsc(_tvT('eps', { n: sh.episodes }))}</div>
       </div>`).join('') + '</div>';
   list.querySelectorAll('.tv-show').forEach(el =>
     el.addEventListener('click', () => tvOpenShow(tvShows[Number(el.dataset.idx)])));
@@ -87,7 +87,7 @@ async function _tvShows() {
 function _tvArt(rel) {
   return rel
     ? `<img src="/api/thumb/${encodeURIComponent(rel)}" alt="" loading="lazy" class="w-full aspect-[2/3] object-cover rounded bg-gray-800">`
-    : `<div class="w-full aspect-[2/3] rounded bg-gray-800 flex items-center justify-center text-gray-600 text-[10px]">no poster</div>`;
+    : `<div class="w-full aspect-[2/3] rounded bg-gray-800 flex items-center justify-center text-gray-600 text-[10px]">${_tvEsc(_tvT('no_poster'))}</div>`;
 }
 
 /** @brief Browse into a show: its seasons. */
@@ -116,10 +116,10 @@ async function _tvSeasons() {
   const show = tvCtx.show;
   if (!list || !show) return;
   const d = await _tvGet('/api/tv/seasons?show=' + encodeURIComponent(show.rel_path));
-  _tvCrumbs([{ label: 'Shows', onclick: () => { tvCtx = { show: null, season: null }; tvReload(); } },
+  _tvCrumbs([{ label: _tvT('shows'), onclick: () => { tvCtx = { show: null, season: null }; tvReload(); } },
              { label: show.title }]);
   if (!d || !d.success) {
-    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || 'Could not load the seasons')}</div>`;
+    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || _tvT('load_seasons_failed'))}</div>`;
     return;
   }
   _tvShowDetail(d.show || show);
@@ -128,7 +128,7 @@ async function _tvSeasons() {
     + seasons.map((s, i) => `<div class="tv-season cursor-pointer group" data-idx="${i}">
         ${_tvArt(s.poster_rel)}
         <div class="mt-1 text-[11px] leading-tight truncate group-hover:text-blue-300">${_tvEsc(s.label)}</div>
-        <div class="text-[10px] text-gray-500">${s.episodes} episode${s.episodes === 1 ? '' : 's'}</div>
+        <div class="text-[10px] text-gray-500">${_tvEsc(_tn('tv.ui.episodes', s.episodes))}</div>
       </div>`).join('') + '</div>';
   list.querySelectorAll('.tv-season').forEach(el =>
     el.addEventListener('click', () => tvOpenSeason(seasons[Number(el.dataset.idx)].season)));
@@ -141,12 +141,12 @@ async function _tvEpisodes() {
   const q = new URLSearchParams({ show: show.rel_path, extras: '1' });
   if (tvCtx.season !== null && tvCtx.season !== undefined) q.set('season', String(tvCtx.season));
   const d = await _tvGet('/api/tv/episodes?' + q.toString());
-  const label = tvCtx.season === 0 ? 'Specials' : (tvCtx.season == null ? 'Unknown season' : 'Season ' + tvCtx.season);
-  _tvCrumbs([{ label: 'Shows', onclick: () => { tvCtx = { show: null, season: null }; tvReload(); } },
+  const label = tvCtx.season === 0 ? _tvT('specials') : (tvCtx.season == null ? _tvT('unknown_season') : _tvT('season', { n: tvCtx.season }));
+  _tvCrumbs([{ label: _tvT('shows'), onclick: () => { tvCtx = { show: null, season: null }; tvReload(); } },
              { label: show.title, onclick: () => { tvCtx.season = null; tvReload(); } },
              { label }]);
   if (!d || !d.success) {
-    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || 'Could not load the episodes')}</div>`;
+    list.innerHTML = `<div class="text-red-400 text-xs">${_tvEsc((d && d.error) || _tvT('load_episodes_failed'))}</div>`;
     return;
   }
   const eps = d.episodes || [];
@@ -190,7 +190,7 @@ function _tvAttachSubtitles(rel, subs) {
     t.kind = 'subtitles';
     t.src = '/api/tv/subtitle/' + encodeURIComponent(s.rel);
     if (s.lang) t.srclang = s.lang;
-    t.label = [s.lang || 'subtitles', s.forced ? 'forced' : '', s.sdh ? 'SDH' : ''].filter(Boolean).join(' ');
+    t.label = [s.lang || _tvT('subtitles'), s.forced ? _tvT('forced') : '', s.sdh ? 'SDH' : ''].filter(Boolean).join(' ');
     t.setAttribute('data-cim-sub', '1');
     v.appendChild(t);
   }
@@ -209,7 +209,8 @@ async function tvRefreshStatus() {
   const st = await _tvGet('/api/tv/status');
   const el = document.getElementById('tv_stat');
   if (el && st && st.success)
-    el.textContent = `${st.shows} shows, ${st.episodes} episodes` + (st.state.indexing ? ` (scanning ${st.state.indexed}/${st.state.total})` : '');
+    el.textContent = _tvT('stat', { shows: st.shows, episodes: st.episodes })
+      + (st.state.indexing ? _tvT('stat_scanning', { done: st.state.indexed, total: st.state.total }) : '');
 }
 
 function tvSearchDebounced() {
@@ -227,7 +228,7 @@ function tvSortChanged() {
 function tvToggleDir() {
   _tvSort.desc = !_tvSort.desc;
   const b = document.getElementById('tv_sort_dir');
-  if (b) { b.innerHTML = _tvSort.desc ? '&#8595;' : '&#8593;'; b.title = _tvSort.desc ? 'Descending' : 'Ascending'; }
+  if (b) { b.innerHTML = _tvSort.desc ? '&#8595;' : '&#8593;'; b.title = _tvSort.desc ? _tvT('descending') : _tvT('ascending'); }
   tvCtx = { show: null, season: null };
   tvReload();
 }

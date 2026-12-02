@@ -75,14 +75,17 @@ import tarfile
 import hashlib
 import subprocess
 import threading
+from collections import OrderedDict
 import html as _html
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+
 
 import numpy as np
 import base64 as _b64
 import shutil as _sh
 import tempfile
+from urllib.parse import quote as _quote, unquote as _unquote
 
 from optional_deps import optional_import
 from .book_meta_write import EMBEDDED_FMTS, opf_name, read_pdf_xmp
@@ -119,7 +122,7 @@ UNAMBIGUOUS_BOOK_EXTS = {
 #    directory context, so they must NOT be accepted blind on upload - only the
 #    MEDIA_DIR walk, which can see that context, may classify them.
 KIND_AMBIGUOUS_BOOK_EXTS = {
-    '.pdf',      # book | comic | scanned junk    → sniffable ('%PDF-'), kind TBD
+    '.pdf',      # book | comic | scanned junk    -> sniffable ('%PDF-'), kind TBD
     '.doc',      # book | any OLE2 compound file
 }
 SIGNATURE_AMBIGUOUS_BOOK_EXTS = {
@@ -289,7 +292,9 @@ def sniff(path: str) -> str | None:
             return _PALM_BOOK_TYPES[tc]
         # Looks structurally like a PDB (printable type/creator) but isn't a
         # book type -> say so explicitly so classify() can reject with a reason.
-        if all(32 <= b < 127 for b in tc) and head[0] not in (0, 32):
+        # (not a zip: a stored zip whose first member is text - a .cbz with
+        # ComicInfo.xml first - has printable bytes there too)
+        if all(32 <= b < 127 for b in tc) and head[0] not in (0, 32) and head[:4] != b'PK\x03\x04':
             return 'palm-other'
 
     # -- ZIP-based: epub vs cbz vs docx vs plain zip ---------------------------
@@ -508,6 +513,10 @@ def classify(abs_path: str, ctx: dict | None = None) -> Verdict:
             if fmt in ('rar', '7z', 'ole2') and canonical in ('epub', 'docx'):
                 return Verdict('triage', fmt, 'book',
                                f'.{ext.lstrip(".")} but content is {fmt}')
+        if canonical == 'epub' and epub_is_comic(abs_path):
+            # a comic packed as an epub (calibre's comic output, a fixed-layout manga):
+            # every page is a picture, so it reads page by page like a .cbz
+            return Verdict('book', 'epub', 'comic', 'image-only epub (a comic)')
         return Verdict('book', canonical, 'book', f'{canonical} by extension')
 
     return Verdict('triage', fmt, 'book', 'unclassified')
@@ -742,6 +751,13 @@ def ensure_tables(db):
         );
         CREATE INDEX IF NOT EXISTS idx_bpage_path ON book_pages(rel_path);
 
+        -- Covers this app drew (book_cover.STYLE): redrawn when the style changes.
+        CREATE TABLE IF NOT EXISTS book_cover_style (
+            rel_path TEXT PRIMARY KEY,
+            style    INTEGER,
+            ours     INTEGER DEFAULT 1      -- 0: checked, the book has its own cover
+        );
+
         -- The triage queue: files we refused to guess about. `decision` is
         -- NULL until a human answers; then 'book' or 'not_book'.
         CREATE TABLE IF NOT EXISTS book_triage (
@@ -756,6 +772,9 @@ def ensure_tables(db):
             created  REAL
         );
     """)
+    # A PDF is a book: PDFs shelved as comics by an older text-amount guess open in
+    # the book reader again (its paged mode has fit width / height and spreads).
+    db.execute("UPDATE books SET kind='book' WHERE fmt='pdf' AND kind='comic'")
     db.commit()
 
 # ==============================================================================
@@ -1270,6 +1289,8 @@ def comic_page_names(abs_path: str, fmt: str) -> list[str]:
                 names = [n for n in s.getnames()]
         elif fmt == 'cba':
             return []          # ACE has no maintained Python reader; needs unace
+        elif fmt == 'epub':
+            return epub_page_images(abs_path)   # reading order, not name order
     except Exception:
         return []
     names = [n for n in names
@@ -1282,7 +1303,7 @@ def _natural_key(s: str):
 
 def comic_page_bytes(abs_path: str, fmt: str, name: str) -> bytes | None:
     try:
-        if fmt == 'cbz':
+        if fmt in ('cbz', 'epub'):
             with zipfile.ZipFile(abs_path) as z:
                 return z.read(name)
         if fmt == 'cbt':
@@ -1482,6 +1503,11 @@ def _meta_mobi(path: str, meta: dict):
 def _meta_docx(path: str, meta: dict):
     try:
         with zipfile.ZipFile(path) as z:
+            # the package thumbnail (Office / Windows show it) is the document's cover
+            thumb = next((n for n in z.namelist() if n.lower().startswith('docprops/thumbnail.')
+                          and n.lower().rsplit('.', 1)[-1] in ('jpeg', 'jpg', 'png')), None)
+            if thumb:
+                meta['cover_bytes'] = z.read(thumb)
             core = z.read('docProps/core.xml')
     except Exception:
         return
@@ -1558,6 +1584,140 @@ def _meta_text(path: str, meta: dict):
 # 7. TEXT EXTRACTION -> SECTIONS
 # ==============================================================================
 
+# -- epubs made of pictures ----------------------------------------------------
+# <img src>, and the <svg><image xlink:href> wrapper calibre's comic output uses
+_IMG_REF = re.compile(r'<(?:img|image)\b[^>]*?\s(?:src|xlink:href|href)\s*=\s*(["\'])(.*?)\1',
+                      re.I | re.S)
+_SVG_BLOCK = re.compile(r'<svg\b.*?</svg>', re.I | re.S)
+
+
+def _epub_spine(z: zipfile.ZipFile) -> list[str]:
+    """! @brief The epub's content documents (zip names) in reading order: the OPF spine,
+    else every (x)html file in natural order."""
+    order = []
+    opf = _epub_opf_name(z)
+    if opf:
+        try:
+            root = ET.fromstring(z.read(opf))
+            base = os.path.dirname(opf)
+            manifest = {el.get('id'): el.get('href')
+                        for el in root.iter() if el.tag == _OPF + 'item'}
+            for el in root.iter():
+                if el.tag == _OPF + 'itemref':
+                    h = manifest.get(el.get('idref')) or ''
+                    j = _zip_join(base, _unquote(h), z) or _zip_join(base, h, z)
+                    if j and j not in order:
+                        order.append(j)
+        except Exception:
+            order = []
+    if not order:
+        order = sorted((n for n in z.namelist() if _ext(n) in ('.html', '.xhtml', '.htm')),
+                       key=_natural_key)
+    return order
+
+
+def _epub_ref(z: zipfile.ZipFile, doc: str, href: str) -> str | None:
+    """! @brief The zip name an image reference in content document `doc` points at."""
+    href = _html.unescape(href or '').split('#', 1)[0].strip()
+    if not href or href.lower().startswith(('data:', 'http:', 'https:', '//')):
+        return None
+    base = os.path.dirname(doc)
+    return _zip_join(base, _unquote(href), z) or _zip_join(base, href, z)
+
+
+def _doc_images(z: zipfile.ZipFile, doc: str, raw: str) -> list[str]:
+    out = []
+    for _q, href in _IMG_REF.findall(raw):
+        j = _epub_ref(z, doc, href)
+        if j and _is_page_image(j) and j not in out:
+            out.append(j)
+    return out
+
+
+def _read_doc(z: zipfile.ZipFile, name: str) -> str:
+    try:
+        return z.read(name).decode('utf-8', 'replace')
+    except Exception:
+        return ''
+
+
+def epub_is_comic(abs_path: str) -> bool:
+    """! @brief True when an epub's pages are pictures with (almost) no text: a comic
+    converted by calibre, a fixed-layout manga. A sample of the spine decides, so a
+    big novel costs a few small reads."""
+    try:
+        with zipfile.ZipFile(abs_path) as z:
+            # an epub may say what it is: <meta name="cim:kind" content="book"/> keeps
+            # picture-heavy pages whose HTML matters (text around the art, layouts
+            # that break out of the panel) in the flowing reader
+            for n in z.namelist():
+                if n.lower().endswith(".opf"):
+                    m = re.search(rb'<meta[^>]+name=["\']cim:kind["\'][^>]+content=["\'](\w+)', z.read(n))
+                    if m:
+                        return m.group(1).lower() == b"comic"
+                    break
+            spine = _epub_spine(z)
+            if len(spine) < 2:
+                return False
+            if len(spine) <= 12:
+                sample = spine
+            else:
+                step = len(spine) / 6
+                sample = list(dict.fromkeys(spine[:6] + [spine[int(i * step)] for i in range(6)]))
+            pictures = 0
+            for doc in sample:
+                raw = _read_doc(z, doc)
+                text = _strip_tags(_SVG_BLOCK.sub(' ', _body_of(raw)))
+                if len(text) >= 200:
+                    return False        # a page of prose: a book, even if illustrated
+                if _doc_images(z, doc, raw) and len(text) < 80:
+                    pictures += 1
+            return pictures >= 2 and pictures >= 0.6 * len(sample)
+    except Exception:
+        return False
+
+
+def epub_page_images(abs_path: str) -> list[str]:
+    """! @brief The pictures of an image epub in reading order (each spine document's
+    images); every image in the zip, naturally sorted, when the spine names none."""
+    with zipfile.ZipFile(abs_path) as z:
+        out = []
+        for doc in _epub_spine(z):
+            for j in _doc_images(z, doc, _read_doc(z, doc)):
+                if j not in out:
+                    out.append(j)
+        if not out:
+            out = sorted((n for n in z.namelist()
+                          if not n.endswith('/') and _is_page_image(n)), key=_natural_key)
+        return out
+
+
+# A flow epub's pictures are served from the book (/api/books/asset); a section's html
+# carries them as EPUB_ASSET + the quoted zip name, which the section route resolves.
+EPUB_ASSET = '__epub__/'
+
+
+def _epub_images_to_assets(z: zipfile.ZipFile, doc: str, body: str) -> str:
+    def ref(href):
+        j = _epub_ref(z, doc, href)
+        return EPUB_ASSET + _quote(j, safe='/') if j and _is_page_image(j) else None
+
+    def svg(m):
+        refs = [ref(h) for _q, h in _IMG_REF.findall(m.group(0))]
+        return ''.join(f'<img src="{r}" alt="">' for r in refs if r)
+
+    def img(m):
+        r = ref(m.group(3))
+        return m.group(1) + '"' + (r or m.group(3)) + '"'
+    body = _SVG_BLOCK.sub(svg, body)
+    return re.sub(r'(<img\b[^>]*?\ssrc\s*=\s*)(["\'])(.*?)\2', img, body, flags=re.I | re.S)
+
+
+def _doc_title(raw: str) -> str:
+    m = re.search(r'<title[^>]*>(.*?)</title>', raw or '', re.I | re.S)
+    return _strip_tags(m.group(1))[:120] if m else ''
+
+
 class ExtractResult:
     __slots__ = ('status', 'sections', 'error', 'word_count')
 
@@ -1606,39 +1766,35 @@ def _finish(sections) -> ExtractResult:
 
 def _extract_epub(path: str) -> ExtractResult:
     with zipfile.ZipFile(path) as z:
-        opf_name = _epub_opf_name(z)
-        order = []
-        if opf_name:
-            try:
-                root = ET.fromstring(z.read(opf_name))
-                base = os.path.dirname(opf_name)
-                manifest = {}
-                for el in root.iter():
-                    if el.tag == _OPF + 'item':
-                        manifest[el.get('id')] = el.get('href')
-                for el in root.iter():
-                    if el.tag == _OPF + 'itemref':
-                        href = manifest.get(el.get('idref'))
-                        j = _zip_join(base, href, z)
-                        if j:
-                            order.append(j)
-            except Exception:
-                order = []
-        if not order:
-            order = [n for n in z.namelist()
-                     if _ext(n) in ('.html', '.xhtml', '.htm')]
-            order.sort(key=_natural_key)
-
         sections = []
-        for n in order:
+        for n in _epub_spine(z):
             try:
                 raw = z.read(n).decode('utf-8', 'replace')
             except Exception:
                 continue
-            body = _body_of(raw)
-            sections.append({'title': _first_heading(body) or os.path.basename(n),
-                             'html': sanitize_html(body)})
+            body = _epub_images_to_assets(z, n, _body_of(raw))
+            html = sanitize_html(body)
+            if _placeholder_section(html):
+                continue
+            title = (_first_heading(body) or _doc_title(raw)
+                     or os.path.splitext(os.path.basename(n))[0])
+            sections.append({'title': title, 'html': html})
     return _finish(sections)
+
+
+## @brief Words a converter leaves on a page whose picture it dropped (or never had).
+_PLACEHOLDER_WORDS = {'cover', 'front cover', 'back cover', 'title page', 'titlepage',
+                      'image', 'illustration', 'untitled'}
+
+
+def _placeholder_section(html: str) -> bool:
+    """! @brief True for a content document with nothing to read: no picture, and no
+    text beyond a stub label like "COVER" (calibre's titlepage when the cover image
+    is missing, a converter's cover.xhtml with only its <h1>)."""
+    if re.search(r'<img\b', html or '', re.I):
+        return False
+    text = _strip_tags(html).strip().lower()
+    return not text or text in _PLACEHOLDER_WORDS
 
 def _extract_opf_folder(opf_path: str) -> ExtractResult:
     d = os.path.dirname(opf_path)
@@ -1834,8 +1990,8 @@ def _extract_via_calibre(abs_path: str, fmt: str) -> ExtractResult:
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, 'out.epub')
         try:
-            p = subprocess.run(['ebook-convert', abs_path, out],
-                               capture_output=True, timeout=900)
+            cmd, env = _media.calibre_command('ebook-convert', abs_path, out)   # away from the app's lxml
+            p = subprocess.run(cmd, capture_output=True, timeout=900, env=env)
         except subprocess.TimeoutExpired:
             return ExtractResult('failed', error='ebook-convert timed out (>15 min)')
         if p.returncode != 0 or not os.path.exists(out):
@@ -2020,8 +2176,9 @@ def rank_by_vector(qv: np.ndarray, rows) -> list[tuple]:
 # 10. MISC
 # ==============================================================================
 
-def reader_for(fmt: str) -> str:
-    return 'paged' if fmt in PAGED_FORMATS else 'flow'
+def reader_for(fmt: str, kind: str | None = None) -> str:
+    """! @brief 'paged' for PDFs, comic archives and comics packed as an epub."""
+    return 'paged' if fmt in PAGED_FORMATS or (fmt == 'epub' and kind == 'comic') else 'flow'
 
 def sort_title(title: str) -> str:
     """! @brief 'The Hobbit' -> 'hobbit, the' so browsing by title isn't 4000 T's."""
@@ -2034,6 +2191,15 @@ def sort_title(title: str) -> str:
 def cover_cache_name(rel_path: str) -> str:
     h = hashlib.sha1(rel_path.encode('utf-8')).hexdigest()
     return f"{h}.jpg"
+
+def decode_image(data: bytes | None):
+    """! @brief Encoded image bytes -> a BGR array, or None."""
+    if not data or not _HAVE_CV2:
+        return None
+    try:
+        return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    except Exception:
+        return None
 
 def make_cover_jpeg(data: bytes, max_edge: int = 640) -> bytes | None:
     """! @brief Normalise any cover image to a bounded JPEG. cv2 is already a hard dep."""
@@ -2054,22 +2220,118 @@ def make_cover_jpeg(data: bytes, max_edge: int = 640) -> bytes | None:
     except Exception:
         return None
 
+## @brief PyMuPDF is not thread-safe: one render at a time. The page cache below is
+# what keeps that from mattering - a page or thumbnail is rendered once.
+_PDF_LOCK = threading.Lock()
+
+
 def render_pdf_page(abs_path: str, page: int, dpi: int = 150) -> bytes | None:
-    doc = _open_pdf(abs_path)
-    if doc is None:
-        return None
-    try:
-        if page < 0 or page >= doc.page_count:
+    key = ('pdf', page, int(dpi))
+    hit = _page_cache_get(abs_path, key)
+    if hit is not None:
+        return hit
+    with _PDF_LOCK:
+        hit = _page_cache_get(abs_path, key)    # rendered while this request waited
+        if hit is not None:
+            return hit
+        doc = _open_pdf(abs_path)
+        if doc is None:
             return None
-        pix = doc.load_page(page).get_pixmap(dpi=dpi)
-        return pix.tobytes('jpeg') if hasattr(pix, 'tobytes') else pix.getImageData('jpeg')
-    except Exception:
-        return None
-    finally:
         try:
-            doc.close()
+            if page < 0 or page >= doc.page_count:
+                return None
+            pix = doc.load_page(page).get_pixmap(dpi=dpi)
+            data = pix.tobytes('jpeg') if hasattr(pix, 'tobytes') else pix.getImageData('jpeg')
         except Exception:
-            pass
+            return None
+        finally:
+            try:
+                doc.close()
+            except Exception:
+                pass
+    _page_cache_put(abs_path, key, data)
+    return data
+
+
+# -- rendered page cache ------------------------------------------------------------
+# Paging through a comic asks for the same few pages over and over (the page, its
+# neighbours, the thumbnail strip). Rendering a PDF page or pulling a page out of a
+# rar / 7z is the slow part, so the bytes are kept, bounded by size. Keys carry the
+# file's mtime + size, so an edited book never serves a stale page.
+_PAGE_CACHE: "OrderedDict[tuple, bytes]" = OrderedDict()
+_PAGE_CACHE_BYTES = [0]
+PAGE_CACHE_LIMIT = 192 * 1024 * 1024
+_PAGE_CACHE_LOCK = threading.Lock()
+
+
+def _file_stamp(abs_path: str):
+    try:
+        st = os.stat(abs_path)
+        return (abs_path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _page_cache_get(abs_path: str, key: tuple):
+    stamp = _file_stamp(abs_path)
+    if stamp is None:
+        return None
+    with _PAGE_CACHE_LOCK:
+        k = stamp + key
+        v = _PAGE_CACHE.get(k)
+        if v is not None:
+            _PAGE_CACHE.move_to_end(k)
+        return v
+
+
+def _cache_size(v) -> int:
+    return len(v) if isinstance(v, (bytes, bytearray)) else 256 * len(v)   # a name list: rough
+
+
+def _page_cache_put(abs_path: str, key: tuple, data):
+    stamp = _file_stamp(abs_path)
+    if stamp is None or data is None:
+        return
+    size = _cache_size(data)
+    if size > PAGE_CACHE_LIMIT // 8:
+        return
+    with _PAGE_CACHE_LOCK:
+        k = stamp + key
+        old = _PAGE_CACHE.pop(k, None)
+        if old is not None:
+            _PAGE_CACHE_BYTES[0] -= _cache_size(old)
+        _PAGE_CACHE[k] = data
+        _PAGE_CACHE_BYTES[0] += size
+        while _PAGE_CACHE_BYTES[0] > PAGE_CACHE_LIMIT and _PAGE_CACHE:
+            _k, v = _PAGE_CACHE.popitem(last=False)
+            _PAGE_CACHE_BYTES[0] -= _cache_size(v)
+
+
+def cached_page_names(abs_path: str, fmt: str) -> list[str]:
+    """! @brief comic_page_names, listed once per file version (a rar or 7z listing
+    is a full read of its headers, and every page request needs it)."""
+    key = ('names', fmt)
+    hit = _page_cache_get(abs_path, key)
+    if hit is not None:
+        return list(hit)
+    names = comic_page_names(abs_path, fmt)
+    if names:
+        _page_cache_put(abs_path, key, tuple(names))
+    return names
+
+
+def cached_comic_page(abs_path: str, fmt: str, name: str, thumb: bool = False) -> bytes | None:
+    """! @brief One archive page's bytes; thumb=True gives a small JPEG instead of the
+    full scan (the thumbnail strip would otherwise pull every full page)."""
+    key = ('page', name, 'thumb' if thumb else 'full')
+    hit = _page_cache_get(abs_path, key)
+    if hit is not None:
+        return hit
+    data = comic_page_bytes(abs_path, fmt, name)
+    if data is not None and thumb:
+        data = make_cover_jpeg(data, max_edge=320) or data
+    _page_cache_put(abs_path, key, data)
+    return data
 
 def page_count_for(abs_path: str, fmt: str) -> int | None:
     if fmt == 'pdf':
@@ -2086,29 +2348,3 @@ def page_count_for(abs_path: str, fmt: str) -> int | None:
     if fmt in COMIC_ARCHIVE_EXTS or fmt in ('cbz', 'cbr', 'cb7', 'cbt', 'cba'):
         return len(comic_page_names(abs_path, fmt))
     return None
-
-def pdf_is_probably_comic(abs_path: str) -> bool:
-    """! @brief A PDF whose first pages carry almost no extractable text is a scan - i.e.
-    a comic/manga rip, not a novel. Decides `kind` so the reader defaults to the
-    right chrome (spreads + fit-width vs columns + font size)."""
-    doc = _open_pdf(abs_path)
-    if doc is None:
-        return False
-    try:
-        n = min(5, doc.page_count)
-        if n == 0:
-            return False
-        total = 0
-        for i in range(n):
-            try:
-                total += len(doc.load_page(i).get_text().strip())
-            except Exception:
-                pass
-        return (total / n) < 120
-    except Exception:
-        return False
-    finally:
-        try:
-            doc.close()
-        except Exception:
-            pass

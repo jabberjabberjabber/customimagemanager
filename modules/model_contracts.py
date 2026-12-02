@@ -33,7 +33,7 @@ CORE_CAPABILITIES = {
     },
     "detect.persons": {
         "label": "Person detection",
-        "background": True,  # body boxes and identity per image (people module)
+        "group": "people",
         "summary": "People/characters as boxes: the picked Detection model's person "
                    "class, or dedicated (often oriented-box) person weights.",
         "input": _IMG,
@@ -42,11 +42,13 @@ CORE_CAPABILITIES = {
     },
     "detect.faces": {
         "label": "Face detection",
-        "background": True,
+        "group": "people",
         "summary": "Faces as boxes (dedicated face detectors; feeds the person "
-                   "module).",
+                   "pipeline). Landmark detectors (SCRFD, YuNet, cheetah) add 5 "
+                   "keypoints per face, which recognition aligns on directly.",
         "input": _IMG,
-        "output": "list of {cx, cy, w, h, conf} normalized 0..1 center-form",
+        "output": "list of {cx, cy, w, h, conf, kps?} normalized 0..1 center-form; "
+                  "kps = 5 [x, y] (left eye, right eye, nose, left / right mouth corner)",
     },
     "detect.barcodes": {
         "label": "Barcode detection",
@@ -85,6 +87,7 @@ CORE_CAPABILITIES = {
     },
     "pose": {
         "label": "Pose / keypoints",
+        "group": "people",
         "background": True,  # non-region: the module's background sweep
         "summary": "Human pose estimation: per-person keypoints.",
         "input": _IMG,
@@ -137,6 +140,8 @@ CORE_CAPABILITIES = {
     },
     "embed.text": {
         "label": "Text embedding",
+        "media": "text",
+        "background": True,  # non-region: the books module's passage sweep
         "summary": "Text-to-text embedding for passages and queries (books, notes, "
                    "descriptions). A separate space from image embeddings: a dedicated "
                    "text model handles long passages and query/document asymmetry.",
@@ -147,6 +152,7 @@ CORE_CAPABILITIES = {
     },
     "embed.audio": {
         "label": "Audio embedding",
+        "media": "audio",
         "background": True,  # non-region: the music module's sweep
         "summary": "Whole-track audio embedding for similarity, clustering and "
                    "shuffle-by. A model with a joint text space (CLAP, MuQ-MuLan) "

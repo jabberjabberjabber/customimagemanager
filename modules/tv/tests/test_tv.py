@@ -197,6 +197,14 @@ def test_browse_routes(app, host, tree, client):
     st = client.get("/api/tv/status").get_json()
     assert st["success"] and st["shows"] >= 2 and st["episodes"] >= 5 and st["view"]["rows"]
     assert client.post("/api/tv/reindex", json={}).get_json()["success"]
+    # the scan runs in the background: let it end before the tree is torn down, or it
+    # re-adds rows under the next test (it raced test_rename_delete_and_sync)
+    import time
+    state = app.module_host.get_service("tv")["state"]
+    for _ in range(100):
+        if not state["indexing"]:
+            break
+        time.sleep(0.05)
 
 
 def test_rename_delete_and_sync(app, host, tree):
@@ -248,5 +256,6 @@ def test_upload_of_a_non_video_kind_is_accepted(app, client, tree):
     j = r.get_json()
     assert j["success"] and j["filename"].startswith(f"{SHOW}/Season 01/song.")
     assert os.path.isfile(os.path.join(app.MEDIA_DIR, j["filename"]))
-    assert app.mt.kind(j["filename"]) == "audio"
+    if app.mt.is_audio("x.mp3"):  # audio is a kind only with the music module (mutagen) on
+        assert app.mt.kind(j["filename"]) == "audio"
     assert _ep(app, j["filename"]) is None

@@ -17,7 +17,6 @@ Adapter surface used here (kept small so a version bump is one edit):
     model.fit_landmarks(kpts_xy)             -> {betas, confidence}    [anny]
     model.forward(betas)                     -> (vertices, faces)
 """
-import os
 import numpy as np
 import model_registry
 from optional_deps import optional_import

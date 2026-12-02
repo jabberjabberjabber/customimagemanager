@@ -4,10 +4,10 @@ thumbnails, dedup and the background workers. Modules extend it through the
 Host (modules/host.py).
 """
 
-import os, sys, glob, subprocess, shutil, errno, numpy as np
 from types import SimpleNamespace
-import tempfile, io, time, random, json, threading
 import base64, re, xml.sax.saxutils as saxutils
+import tempfile, io, time, random, json, threading
+import os, sys, glob, subprocess, shutil, errno, numpy as np
 from optional_deps import optional_import
 # The modules package installs the core modules under their old flat names
 # (auth, thread_manager, exif_import, ...), so it must be imported first.
@@ -20,7 +20,9 @@ pyexiv2, _HAVE_PYEXIV2 = optional_import("pyexiv2")
 import hashlib, sqlite3, uuid, functools
 import urllib.request, urllib.parse
 import atexit
-from datetime import datetime
+import _thread
+import signal
+from datetime import datetime, timedelta, timezone
 from collections import OrderedDict
 import thread_manager
 from flask import Flask, render_template, request, jsonify, send_file, Response, g, has_request_context
@@ -39,6 +41,7 @@ modules.config.declare("filename_cleanup", default=dict(mt.DEFAULT_FILENAME_PREF
 import video_tracks as vt
 import tiering
 import assets as _assets
+import i18n
 
 def _read_bytes_loose(path):
     try:
@@ -53,6 +56,7 @@ def _read_text_loose(path, encoding="utf-8", errors="replace"):
 
 import auth as _auth
 import features
+import capabilities
 import exif_import, exif_export
 import xmp_import, xmp_export
 import iptc_import
@@ -90,6 +94,7 @@ shutil.rmtree(os.path.join(MEDIA_DIR, ".thumbs"), ignore_errors=True)  # old loo
 os.makedirs("logs",     exist_ok=True)
 
 from cimlogger import access_logger, audit, training_logger as cimlogger_training_logger
+import xml.etree.ElementTree as ET
 
 state = {
     "classes": ["object"], "available_models": [],
@@ -119,9 +124,6 @@ state = {
     "meta_cache_max": 4096,
     "wsgi_threads": max(8, min(32, (os.cpu_count() or 8) // 2)),
     "cjxl_threads": max(1, (os.cpu_count() or 8) // 4),
-    "gdl_sites": {},
-    "gdl_opts": {}, 
-    "gdl_auth": {}
 }
 
 # in-memory thumbnail LRU over the disk cache
@@ -209,6 +211,55 @@ _all_conns = {}                  # id(conn) -> (conn, thread)
 _all_conns_lock = threading.Lock()
 DB_BUSY_TIMEOUT_MS = 30000
 
+# What every connection is doing, for the report a "database is locked" error logs:
+# id(conn) -> {"sql": last statement, "at": when it started, "txn": when the open
+# transaction began (None outside one)}. Filled by a trace callback: one small
+# call per statement, so the holder of the write lock can be named instead of
+# guessed at.
+_conn_trace = {}
+_lock_report_at = [0.0]
+
+def _trace_cb(conn_id):
+    def cb(sql):
+        now = time.time()
+        rec = _conn_trace.get(conn_id)
+        if rec is None:
+            rec = _conn_trace[conn_id] = {"sql": "", "at": now, "txn": None}
+        head = sql[:6].upper()
+        if head.startswith("BEGIN"):
+            rec["txn"] = now
+        elif head.startswith(("COMMIT", "ROLLBA")):
+            rec["txn"] = None
+        else:
+            rec["sql"], rec["at"] = sql[:160], now
+    return cb
+
+def _db_lock_report(context: str) -> None:
+    """! @brief Log who holds a transaction open right now (thread, age, last statement):
+    the information a "database is locked" error lacks. At most once every 10 s."""
+    now = time.time()
+    if now - _lock_report_at[0] < 10:
+        return
+    _lock_report_at[0] = now
+    lines = []
+    with _all_conns_lock:
+        conns = list(_all_conns.values())
+    for c, t in conns:
+        try:
+            if not c.in_transaction:
+                continue
+        except Exception:
+            continue
+        rec = _conn_trace.get(id(c)) or {}
+        age = now - rec["txn"] if rec.get("txn") else None
+        lines.append(f"  {t.name}: transaction open"
+                     + (f" for {age:.1f}s" if age is not None else "")
+                     + (f", last: {rec['sql']!r} ({now - rec['at']:.1f}s ago)" if rec.get("sql") else ""))
+    me = threading.current_thread().name
+    access_logger.error(f"database is locked ({context}; thread {me}); open transactions:\n"
+                        + ("\n".join(lines) if lines else "  none in this process: another process "
+                           "(a second instance, a tool on the DB file?) or the filesystem holds it"))
+
 # The gallery's COUNT(*) is a full scan of `files` (every filter is a NOT IN or
 # a LIKE) and runs on every page turn; a page itself is a short index walk. The
 # count is remembered per WHERE and reused while nothing in the DB changed:
@@ -238,6 +289,8 @@ def _register_conn(conn):
         dead = [k for k, (_c, t) in _all_conns.items() if not t.is_alive()]
         stale = [_all_conns.pop(k)[0] for k in dead]
         _all_conns[id(conn)] = (conn, threading.current_thread())
+    for k in dead:
+        _conn_trace.pop(k, None)
     for c in stale:
         try:
             c.close()
@@ -260,6 +313,7 @@ def _db() -> sqlite3.Connection:
         # ORDER BY / GROUP BY spill b-trees go to RAM, not a temp file.
         conn.execute("PRAGMA temp_store=MEMORY")
         conn.row_factory = sqlite3.Row
+        conn.set_trace_callback(_trace_cb(id(conn)))
         _db_local.conn = conn
         _register_conn(conn)
     return conn
@@ -282,6 +336,7 @@ def _db_retry(fn, *args, attempts=6, **kwargs):
             except Exception:
                 pass
             if i == attempts - 1:
+                _db_lock_report(getattr(fn, "__name__", "write"))
                 raise
             # jittered backoff so contending writers don't collide again
             time.sleep(min(2.0, 0.05 * (2 ** i)) * (1.0 + random.random() * 0.25))
@@ -311,15 +366,10 @@ def _db_close():
         with _all_conns_lock:
             _all_conns.pop(id(conn), None)
         _count_cache_forget(id(conn))
+        _conn_trace.pop(id(conn), None)
         try:
             if conn.in_transaction:
                 conn.rollback()
-        except Exception:
-            pass
-        try:
-            # keeps the planner's statistics fresh; cheap, and what SQLite
-            # recommends before closing a long-lived connection
-            conn.execute("PRAGMA optimize")
         except Exception:
             pass
         try:
@@ -388,7 +438,8 @@ def _init_db():
             error       TEXT DEFAULT '',
             rel_path    TEXT DEFAULT '',   -- set once processed
             created     REAL NOT NULL,
-            updated     REAL NOT NULL
+            updated     REAL NOT NULL,
+            upload_ctx  TEXT DEFAULT '{}'  -- who sent it (+ module extras), see _upload_ctx
         );
         CREATE INDEX IF NOT EXISTS idx_uq_status ON upload_queue(status, id);
 
@@ -540,6 +591,13 @@ def _init_db():
         db.commit()
     except Exception:
         pass
+    # who sent a queued upload: the queue worker hands it back to the modules
+    try:
+        if "upload_ctx" not in {r[1] for r in db.execute("PRAGMA table_info(upload_queue)")}:
+            db.execute("ALTER TABLE upload_queue ADD COLUMN upload_ctx TEXT DEFAULT '{}'")
+            db.commit()
+    except Exception:
+        pass
     # Fold legacy manual IQA stars (iqa_manual=1) into rating / rating_user,
     # for rows without a user rating yet. Idempotent.
     try:
@@ -552,6 +610,14 @@ def _init_db():
                 "AND iqa_score IS NOT NULL")
             db.execute("UPDATE files SET iqa_manual=0 WHERE COALESCE(iqa_manual,0)=1")
             db.commit()
+    except Exception:
+        pass
+    # Planner statistics, once, before anything else runs: bounded (analysis_limit)
+    # so a large library does not sit under the write lock for long.
+    try:
+        db.execute("PRAGMA analysis_limit=1000")
+        db.execute("PRAGMA optimize")
+        db.commit()
     except Exception:
         pass
 
@@ -878,8 +944,8 @@ def _raw_uid_for_image(rel_path):
     try:
         fp = os.path.join(MEDIA_DIR, rel_path)
         edata = exif_import.read_exif(fp)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "RawDataUniqueID" and f.get("present"):
                     return str(f.get("raw")).strip() or None
     except Exception:
@@ -898,8 +964,8 @@ def _raw_name_for_image(rel_path):
     fp = os.path.join(MEDIA_DIR, rel_path)
     try:
         edata = exif_import.read_exif(fp)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "OriginalRawFileName" and f.get("present"):
                     return str(f.get("raw")).strip() or None
     except Exception:
@@ -958,8 +1024,8 @@ def _link_raw_to_image(raw_src_path, orig_name, derived_rel, derived_abs):
         existing_name = None
         try:
             edata = exif_import.read_exif(derived_abs)
-            for g in edata.get("groups", []):
-                for f in g.get("fields", []):
+            for grp in edata.get("groups", []):
+                for f in grp.get("fields", []):
                     if f.get("name") == "OriginalRawFileName" and f.get("present"):
                         existing_name = f.get("raw")
         except Exception:
@@ -1001,7 +1067,8 @@ def _purge_file_everywhere(rel_path):
 def _get_file_row(rel_path):
     return _db().execute("SELECT * FROM files WHERE rel_path=?", (rel_path,)).fetchone()
 
-_FILTER_RE = re.compile(r'(width|height|min|max):?\s*(<=|>=|<|>|=)\s*(\d+)$', re.I)
+# width>512, width:>512, width:512 (exact), width:100..2000 (range) - with or without the colon
+_FILTER_RE = re.compile(r'(width|height|min|max)(?::(?=\d|<|>|=)|(?=<|>|=))(<=|>=|<|>|=)?(\d+)(?:\.\.(\d+))?$', re.I)
 # min / max = shorter / longer side: "min<512" means either side under 512
 _DIM_COLS = {"width": "width", "height": "height",
              "min": "MIN(width,height)", "max": "MAX(width,height)"}
@@ -1081,11 +1148,23 @@ def _parse_search(search: str) -> tuple[str, list, list, list]:
     text, where, params, structured = [], [], [], []
     for tok in _SEARCH_TOKEN_RE.findall(search or ""):
         m = _FILTER_RE.match(tok)
-        if m:
-            col, opx, val = m.group(1).lower(), m.group(2), int(m.group(3))
-            where.append(f"{_DIM_COLS[col]} {opx} ?")
-            params.append(val)
-            structured.append(("dim", col, opx, val))  # images only
+        if m and not (m.group(4) and m.group(2)):          # "width:>1..2" is malformed
+            col, val = m.group(1).lower(), int(m.group(3))
+            # 0 x 0 is "size unknown" (a file that did not decode when indexed): it is
+            # not smaller than anything, so only width:0 / width:=0 asks for it
+            if not (val == 0 and not m.group(4) and (m.group(2) or "=") in ("=", "<=")):
+                where.append("(width > 0 AND height > 0)")
+            if m.group(4):
+                hi = int(m.group(4))
+                where.append(f"{_DIM_COLS[col]} BETWEEN ? AND ?")
+                params += [min(val, hi), max(val, hi)]
+                structured.append(("dim", col, ">=", min(val, hi)))
+                structured.append(("dim", col, "<=", max(val, hi)))
+            else:
+                opx = m.group(2) or "="
+                where.append(f"{_DIM_COLS[col]} {opx} ?")
+                params.append(val)
+                structured.append(("dim", col, opx, val))  # images only
             continue
         dm = _DATE_RE.match(tok)
         if dm:
@@ -1132,7 +1211,7 @@ def _parse_search(search: str) -> tuple[str, list, list, list]:
             if callable(expr):
                 expr = expr()
             if expr:
-                structured.append(("sort", expr, desc))
+                structured.append(("sort", expr, desc, key))
             continue
         if low == 'is:untagged':
             where.append("(tags IS NULL OR tags='' OR tags='[]')")
@@ -1175,8 +1254,9 @@ def _files_where(search: str, folder: str = '', album: str = '', recursive: bool
         recursive = _recursive_arg()
     text, where, params, structured = _parse_search(search)
     clauses, p = list(where), list(params)
-    # modules hide container members (a comic's pages) from the flat gallery
-    clauses.extend(module_host.gallery_filters)
+    # modules hide container members (a comic's pages) from the flat gallery; library
+    # sections stay out unless the user shows them ("Libraries in the gallery")
+    clauses.extend(module_host.gallery_clauses())
     vclauses, vp = module_host.files_clause("rel_path")  # access policies
     clauses += vclauses
     p += vp
@@ -1213,10 +1293,231 @@ def _files_count(where_sql: str, params: list) -> int:
             _count_cache.popitem(last=False)
     return n
 
+def _split_top_level(expr: str) -> list:
+    """! @brief An ORDER BY expression split on its top-level commas."""
+    parts, depth, quote, cur = [], 0, None, ""
+    for ch in expr:
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    parts.append(cur.strip())
+    return [x for x in parts if x]
+
+
+def _sort_spec(structured) -> list:
+    """! @brief The gallery's `sort:` tokens as [(key, value_expr, desc, nulls_last, nocase)].
+    A key's expression is its value, optionally led by an "(x IS NULL)" part that
+    puts files without a value last; otherwise NULLs sort as SQLite does (first
+    ascending, last descending)."""
+    spec = []
+    for s in structured:
+        if s[0] != "sort":
+            continue
+        parts = _split_top_level(s[1])
+        value = parts[-1]
+        nulls_last = bool(s[2]) or any(x.replace(" ", "").upper().endswith("ISNULL)") for x in parts[:-1])
+        nocase = value.upper().replace(" ", "").endswith("COLLATENOCASE")
+        spec.append((s[3] if len(s) > 3 else "", value, bool(s[2]), nulls_last, nocase))
+    return spec
+
+
+def _sql_rank(v):
+    """! @brief SQLite's ordering of storage classes: NULL < numbers < text < blobs."""
+    if v is None:
+        return 0
+    if isinstance(v, (bool, int, float)):
+        return 1
+    if isinstance(v, str):
+        return 2
+    return 3
+
+
+def _sort_cmp(spec, a, b) -> int:
+    """! @brief Compare two (values, path) keys the way ORDER BY <spec>, rel_path does."""
+    for (_k, _e, desc, nulls_last, nocase), x, y in zip(spec, a[0], b[0]):
+        if nocase:
+            x = x.lower() if isinstance(x, str) else x
+            y = y.lower() if isinstance(y, str) else y
+        if x is None or y is None:
+            if x is None and y is None:
+                continue
+            first = x is None                 # x is the NULL one
+            return (1 if first else -1) if nulls_last else (-1 if first else 1)
+        rx, ry = _sql_rank(x), _sql_rank(y)
+        if rx != ry or x != y:
+            lt = rx < ry if rx != ry else x < y
+            c = -1 if lt else 1
+            return -c if desc else c
+    return (a[1] > b[1]) - (a[1] < b[1])
+
+
+def _files_before(where_sql: str, params: list, spec: list, key) -> int:
+    """! @brief How many files of the query sort before a (values, path) key."""
+    vals, path = key
+    pred, pp = "files.rel_path < ?", [path]
+    for (_k, expr, desc, nulls_last, _nc), v in reversed(list(zip(spec, vals))):
+        if v is None:
+            before = f"({expr}) IS NOT NULL" if nulls_last else "0"
+            eq, ep, bp = f"({expr}) IS NULL", [], []
+        else:
+            op = ">" if desc else "<"
+            before = f"(({expr}) {op} ?)" if nulls_last else f"(({expr}) IS NULL OR ({expr}) {op} ?)"
+            eq, ep, bp = f"({expr}) = ?", [v], [v]
+        pred, pp = f"({before} OR ({eq} AND {pred}))", bp + ep + pp
+    w = f"{where_sql} AND {pred}" if where_sql else f" WHERE {pred}"
+    return _db().execute(f"SELECT COUNT(*) FROM files{w}", (*params, *pp)).fetchone()[0]
+
+
+def _may_read(feature_key: str) -> bool:
+    """! @brief The current user may read `feature_key` (outside a request: yes)."""
+    if not has_request_context():
+        return True
+    u = g.get("user")
+    if not u:
+        return False
+    if capabilities.capability_denials().get(feature_key) is False:
+        return False
+    return bool(u.get("is_admin")) or features.has_level(u.get("features") or {}, feature_key, "read")
+
+
+def _entry_visible(e) -> bool:
+    """! @brief A module search result the access policies let the current user see:
+    its own path, and its cover when it names one."""
+    paths = [e.get("rel_path") or e.get("filename") or e.get("folder")]
+    if e.get("cover"):
+        paths.append(e["cover"])
+    if not paths[0]:
+        return False
+    return all(module_host.check_path(str(x), False) for x in paths if x)
+
+
+def _entry_key(spec, e):
+    """! @brief Where a module's search result sorts: its `sort` values for the gallery's
+    sort keys (missing = NULL), then its path."""
+    sv = e.get("sort") or {}
+    path = e.get("sort_path") or e.get("rel_path") or e.get("filename") or e.get("folder") or ""
+    return tuple(sv.get(k) for k, *_ in spec), path
+
+
+## @brief Module search results (music, books, comics) of recent queries, sorted: the
+# next page of the same search reuses them instead of asking every provider for its
+# whole result set again. Dropped on any library change and after _PROV_TTL seconds.
+_PROV_CACHE: "OrderedDict[tuple, tuple]" = OrderedDict()
+_PROV_TTL = 30.0
+_prov_gen = [0]
+
+
+def _gallery_sections_shown() -> set:
+    """! @brief The library sections the request's user shows in the gallery: their own
+    "Libraries in the gallery" setting, else the admin's default, else each section's
+    module default. Outside a request, the admin's default."""
+    base = _gallery_sections_shown_default()
+    v = None
+    if has_request_context() and "gallery_libraries" in getattr(module_host, "user_settings", {}):
+        v = _user_setting("gallery_libraries")
+    v = v if isinstance(v, dict) else {}
+    return {sid for sid in mt.library_sections() if v.get(sid, sid in base)}
+
+
+def _gallery_sections_shown_default() -> set:
+    """! @brief The admin's "Libraries in the gallery" default, each section its module's
+    default where the admin said nothing."""
+    v = state.get("gallery_libraries")
+    v = v if isinstance(v, dict) else {}
+    return {sid for sid, spec in mt.library_sections().items()
+            if v.get(sid, spec.get("gallery_default", False))}
+
+
+def _gallery_sections_hidden() -> set:
+    """! @brief The registered sections the request's user keeps out of the gallery."""
+    return set(mt.library_sections()) - _gallery_sections_shown()
+
+
+def _clean_gallery_libraries(v):
+    """! @brief "Libraries in the gallery": a list of the shown section ids (what the
+    checkboxes send) or {id: bool} -> {id: bool} over the registered sections; a
+    section registered later keeps its module's default until someone saves."""
+    secs = mt.library_sections()
+    if isinstance(v, (list, tuple)):
+        on = {str(x) for x in v}
+        return {sid: sid in on for sid in secs}
+    if isinstance(v, dict):
+        return {str(k): bool(x) for k, x in v.items() if str(k) in secs}
+    raise ValueError("expected a list of library ids")
+
+
+def _gallery_library_options() -> list:
+    """! @brief The registered sections as checkbox options, labelled in the request's language."""
+    secs = mt.library_sections()
+    return [{"value": s["id"], "label": s["label"],
+             "default": bool((secs.get(s["id"]) or {}).get("gallery_default"))} for s in _sections_reply()]
+
+
+def _provider_results_stale(**_kw):
+    """! @brief A file was added, changed, moved or removed: cached results may be wrong."""
+    _prov_gen[0] += 1
+    _PROV_CACHE.clear()
+
+
+def _provider_results(search, text, folder, filters, spec, fresh=True) -> list:
+    """! @brief [(sort key, entry)] of every search provider's results for this query, in
+    the query's order.
+    @param fresh  ask the providers (the first page of a search); False reuses what the
+                  first page found (cached per user and query, see _PROV_CACHE)."""
+    user = ""
+    recursive = ""
+    if has_request_context():
+        user = str((getattr(g, "user", None) or {}).get("id") or "")
+        recursive = request.args.get("recursive", "")
+    hidden = _gallery_sections_hidden()
+    key = (user, search, folder, recursive, frozenset(hidden))
+    hit = None if fresh else _PROV_CACHE.get(key)
+    if hit is not None and hit[1] == _prov_gen[0] and time.time() - hit[0] < _PROV_TTL:
+        _PROV_CACHE.move_to_end(key)
+        return hit[2]
+    gen = _prov_gen[0]
+    extra = []
+    if 'module_host' in globals():
+        feats = getattr(module_host, "search_provider_features", {})
+        for prov in getattr(module_host, "search_providers", []):
+            need = feats.get(id(prov))
+            if need and not _may_read(need):
+                continue
+            try:
+                got = prov(text, folder, filters) or []
+            except Exception as e:
+                access_logger.error(f"search provider failed: {e}")
+                continue
+            # a provider's results obey the access policies like the files do, whether
+            # or not the provider filtered them itself
+            extra += [e for e in got if _entry_visible(e)
+                      and mt.library_section(e.get("rel_path") or e.get("filename")
+                                             or e.get("folder") or "")[0] not in hidden]
+    keyed = sorted(((_entry_key(spec, e), e) for e in extra),
+                   key=functools.cmp_to_key(lambda a, b: _sort_cmp(spec, a[0], b[0])))
+    if gen == _prov_gen[0]:              # nothing changed while it ran
+        _PROV_CACHE[key] = (time.time(), gen, keyed)
+        while len(_PROV_CACHE) > 64:
+            _PROV_CACHE.popitem(last=False)
+    return keyed
+
+
 def _query_files(search: str, offset: int, limit: int,
                  folder: str = '', album: str = '') -> tuple[list, int]:
-    """! @brief One gallery page: module results (books, comics: one tile each) first,
-    then images.
+    """! @brief One gallery page: images and module results (books, comics: one tile
+    each) interleaved in the query's order.
+    Module results sort by path, or by the value they give for each `sort:` key in
+    entry["sort"] (missing = NULL, like a file without one).
     @param album  only that album's images; module results are left out.
     @return (entries, total); entries carry kind "comic" | "book" | "image".
     """
@@ -1230,37 +1531,49 @@ def _query_files(search: str, offset: int, limit: int,
         # an open album uses its own sort unless the search names one
         order, order_p = _album_order(album)
     order_sql = f"{order}, rel_path" if order else "rel_path"
-    comic_entries = []
-    if not album and 'module_host' in globals():
-        for prov in getattr(module_host, "search_providers", []):
-            try:
-                comic_entries += prov(text, folder, filters) or []
-            except Exception as e:
-                access_logger.error(f"search provider failed: {e}")
-    nc = len(comic_entries)
-
+    spec = _sort_spec(structured) if not album else []
+    # the first page asks the providers; the next pages of the same search reuse that
+    keyed = _provider_results(search, text, folder, filters, spec, fresh=offset == 0) if not album else []
+    nc = len(keyed)
     total_files = _files_count(where_sql, p)
     total = nc + total_files
+    # results before the page: the first i whose place (i + files before it) is at or
+    # past the offset; a place only grows with i, so a binary search finds it
+    lo, hi = 0, (nc if offset > 0 else 0)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if mid + _files_before(where_sql, p, spec, keyed[mid][0]) >= offset:
+            hi = mid
+        else:
+            lo = mid + 1
+    before = lo
+    file_offset = max(0, offset - before)
 
-    entries = []
-    if offset < nc:
-        entries.extend(comic_entries[offset:offset + limit])
-    need = limit - len(entries)
-    if need > 0:
-        file_offset = max(0, offset - nc)
-        rows = _db().execute(
-            f"SELECT rel_path, tags, description, width, height "
-            f"FROM files{where_sql} "
-            f"ORDER BY {order_sql} LIMIT ? OFFSET ?", (*p, *order_p, need, file_offset)).fetchall()
-        batch = []
-        for r in rows:
-            batch.append({"kind": "image", "filename": r["rel_path"],
-                          "tags": json.loads(r["tags"] or "[]"),
-                          "description": r["description"] or "",
-                          "width": r["width"] or 0, "height": r["height"] or 0})
-        # module fields (rating, ...) from the registered enrichers
-        module_host.enrich_file_rows(_db(), batch)
-        entries.extend(batch)
+    vcols = "".join(f", {v} AS _sk{i}" for i, (_k, v, *_r) in enumerate(spec))
+    rows = _db().execute(
+        f"SELECT rel_path, tags, description, width, height{vcols} "
+        f"FROM files{where_sql} "
+        f"ORDER BY {order_sql} LIMIT ? OFFSET ?", (*p, *order_p, limit, file_offset)).fetchall()
+    batch = []
+    for r in rows:
+        batch.append({"kind": "image", "filename": r["rel_path"],
+                      "tags": json.loads(r["tags"] or "[]"),
+                      "description": r["description"] or "",
+                      "width": r["width"] or 0, "height": r["height"] or 0})
+    # module fields (rating, ...) from the registered enrichers
+    module_host.enrich_file_rows(_db(), batch)
+
+    entries, i, j, rest = [], 0, 0, keyed[before:]
+    while len(entries) < limit and (i < len(batch) or j < len(rest)):
+        take_file = j >= len(rest) or (i < len(batch) and _sort_cmp(
+            spec, (tuple(rows[i][f"_sk{n}"] for n in range(len(spec))), rows[i]["rel_path"]),
+            rest[j][0]) <= 0)
+        if take_file:
+            entries.append(batch[i])
+            i += 1
+        else:
+            entries.append(rest[j][1])
+            j += 1
     return entries, total
 
 _MEDIA_ABS = os.path.abspath(MEDIA_DIR)
@@ -1282,15 +1595,40 @@ def get_safe_path(base_dir: str, user_path: str) -> str | None:
             return None
     return abs_target
 
-def read_jxl(path: str) -> np.ndarray | None:
+## @brief Videos already logged as having no poster frame (once per file and mtime, not
+# on every thumbnail / embedding request).
+_NO_POSTER_LOGGED: dict = {}
+
+
+def _log_no_poster(path: str):
+    """! @brief Say why a video gives no picture: it holds only audio (a song saved as a
+    video: Review -> Corrupt files repairs it into its audio file), or its frames don't
+    decode."""
+    key = (path, _getmtime_loose(path))
+    if key in _NO_POSTER_LOGGED:
+        return
+    if len(_NO_POSTER_LOGGED) > 5000:
+        _NO_POSTER_LOGGED.clear()
+    _NO_POSTER_LOGGED[key] = True
+    info = mt.video_probe(path)
+    if info is not None and not info.get("width"):
+        access_logger.info(f"video has no picture, only audio (no thumbnail): {path}")
+    else:
+        access_logger.warning(f"video: could not decode a poster frame for the thumbnail: {path}")
+
+
+def read_jxl(path: str, cache: bool = True) -> np.ndarray | None:
     """! @brief Decode a stored image (or a video's poster frame), cached on mtime.
+    @param cache  False for one-pass library sweeps (embedding): their full-res decodes
+                  are never asked for again and would fill the 48-entry cache with
+                  arrays nothing reuses.
     @return uint8 (h, w) gray, (h, w, 3) RGB or (h, w, 4) RGBA; None when missing
             or undecodable (logged).
     """
     if mt.is_video(path):
         frame = mt.video_poster_frame(path)
         if frame is None:
-            access_logger.warning(f"read_jxl: could not extract video frame: {path}")
+            _log_no_poster(path)
         return frame
     try:
         mtime = _getmtime_loose(path)  # 0.0 = missing
@@ -1300,6 +1638,8 @@ def read_jxl(path: str) -> np.ndarray | None:
         if path.lower().endswith(".jxl"):
             # a JXL's Orientation lives in its sidecar: a rotate changes only that
             mtime = max(mtime, _getmtime_loose(os.path.splitext(path)[0] + ".xmp"))
+        if not cache:
+            return _decode_jxl_uncached(path)
         return _decode_cached(path, mtime)
     except OSError:
         access_logger.warning(f"read_jxl: file missing: {path}")
@@ -1319,7 +1659,15 @@ def _decode_jxl_uncached(path: str) -> np.ndarray | None:
         is_bare      = data[:2] == b'\xff\x0a'
         is_container = data[4:8] == b'JXL '
         if is_bare or is_container:
-            img = mt.jxl_decode(data)
+            # the first frame only: index=None decodes every frame of an animation
+            # into memory (a long 1080p animation is tens of GB) to keep frame 0
+            img = mt.jxl_decode(data, index=0)
+        elif mt.is_svg(path):
+            # a vector logo: rasterized for whoever needs pixels; the .svg stays as it is
+            img = mt.decode_svg(path)
+            if img is None:
+                access_logger.warning(f"read_jxl: svg not rasterizable ({mt.missing_decoder(path) or 'rasterizer failed'}): {path}")
+                return None
         elif mt.is_raw(path):
             # a camera raw found on disk is shown in place (indexed only with rawpy)
             img = mt.decode_raw(path)
@@ -1482,15 +1830,26 @@ def _index_file(rel_path: str, force: bool = False,
     abs_path = get_safe_path(MEDIA_DIR, rel_path)
     if not abs_path or not os.path.exists(abs_path):
         return False
+    # An unchanged file (its row carries the same mtime) costs one SELECT and
+    # nothing else: no module gets to look at it. The startup walk visits every
+    # file, and "file.index" handlers used to run for each one - a module with no
+    # row for the file still issued a DELETE for it, hundreds of thousands of
+    # write transactions before the first changed file.
+    try:
+        mtime = _getmtime_loose(abs_path)
+        row   = _get_file_row(rel_path)
+    except Exception as e:
+        access_logger.error(f"_index_file {rel_path}: {e}")
+        return False
+    if not force and row and row['mtime'] is not None and abs(row['mtime'] - mtime) < 0.01:
+        return False
+    # a track of a video stored as separate streams belongs to that video: no row of its own
+    if mt.is_stream_part(abs_path):
+        return True
     # kinds a module owns (audio) are indexed by the module
     if module_host.emit("file.index", rel_path=rel_path, abs_path=abs_path, force=force):
         return True
     try:
-        mtime = _getmtime_loose(abs_path)
-        row   = _get_file_row(rel_path)
-        if not force and row and abs(row['mtime'] - mtime) < 0.01:
-            return False
-
         sha = known_sha or _sha256(abs_path)
         img = read_jxl(abs_path)
 
@@ -1620,6 +1979,8 @@ def _enumerate_library():
                 continue
             if not mt.is_library_file(f):  # module kinds included
                 continue
+            if mt.is_stream_part(os.path.join(root, f)):  # a track of a separate-streams video
+                continue
             rel = _rel(os.path.join(root, f))
             if rel not in seen:
                 seen.add(rel)
@@ -1660,7 +2021,7 @@ def load_config():
 
 def save_config():
     keys = ["remote_ip","keep_raws",
-            "brand_name","brand_logo","auth","gdl_sites","gdl_opts","gdl_auth",
+            "brand_name","brand_logo","auth",
             "page_size","thumb_lru_bytes","meta_cache_max","wsgi_threads","cjxl_threads","search_quick_filters","tiers","modules","model_selection"]
     # settings modules declared persist too
     try:
@@ -1745,12 +2106,21 @@ def _ensure_document_id(filepath, doc_id=None):
     cur = _document_id(filepath)
     if cur:
         return cur
+    if not _present(filepath):
+        # a dangling tier link (its object moved or missing) with no sidecar: nothing to
+        # write into - say so instead of a bare "write failed"
+        why = "its tier object is missing" if os.path.islink(filepath) else "the file is missing"
+        raise ValueError(f"DocumentID for {filepath}: {why}")
     if not os.path.exists(os.path.splitext(filepath)[0] + '.xmp'):
-        update_file(filepath, force=True)
+        made = update_file(filepath, force=True)
+        if not made.get("success"):
+            raise ValueError(f"DocumentID for {filepath}: no sidecar ({made.get('error') or 'write failed'})")
     doc_id = doc_id or uuid.uuid4().hex
-    res = update_file(filepath, xmp={"Xmp.xmpMM.DocumentID": doc_id}).get("xmp") or {"success": False, "skipped": "write failed"}
-    if not res["success"]:
-        raise ValueError(f"DocumentID for {filepath}: {res['skipped']}")
+    out = update_file(filepath, xmp={"Xmp.xmpMM.DocumentID": doc_id})
+    res = out.get("xmp") or {}
+    if not out.get("success") or not res.get("success"):
+        reasons = "; ".join(str(x.get("reason")) for x in res.get("skipped") or [] if isinstance(x, dict))
+        raise ValueError(f"DocumentID for {filepath}: {out.get('error') or reasons or 'write failed'}")
     return doc_id
 
 def _read_analysis_from_xmp(xmp_path):
@@ -2051,7 +2421,6 @@ def _mk_date(y, mo, d, hh, mm, ss, tz) -> tuple[str, float] | None:
     if not (1 <= d <= 31):
         return None
     try:
-        from datetime import timezone, timedelta
         # an impossible day of month is clamped, not rejected
         for dd in (d, 28):
             try:
@@ -2216,8 +2585,8 @@ def _exif_rating(filepath: str) -> int | None:
     try:
         edata = exif_import.read_exif(filepath)
         raw = {}
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("present") and f.get("name") in ("Rating", "RatingPercent"):
                     raw[f["name"]] = f.get("raw")
         for name, conv in (("RatingPercent", exif_export._rating_percent),
@@ -2234,8 +2603,8 @@ def _exif_description(filepath: str) -> str:
     """! @brief EXIF ImageDescription, or ''."""
     try:
         edata = exif_import.read_exif(filepath)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 if f.get("name") == "ImageDescription" and f.get("present"):
                     ev = f.get("raw")
                     return str(ev).strip() if ev else ""
@@ -2250,8 +2619,8 @@ def _read_xp_fields(filepath: str) -> dict:
              "XPKeywords": "keywords", "XPSubject": "subject"}
     try:
         edata = exif_import.read_exif(filepath)
-        for g in edata.get("groups", []):
-            for f in g.get("fields", []):
+        for grp in edata.get("groups", []):
+            for f in grp.get("fields", []):
                 key = names.get(f.get("name"))
                 if key and f.get("present"):
                     v = f.get("raw")
@@ -2393,7 +2762,7 @@ def set_file_data(rel_path: str, key: str, value) -> dict:
         raise ValueError("set_file_data: key must be a non-empty string")
     rel, fp = _norm_target(rel_path)
     if not _present(fp):
-        return {"success": False, "changed": [], "error": "file not found"}
+        return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
     with _file_data_lock:
         obj = file_data(rel)
         if value is None:
@@ -2868,8 +3237,6 @@ def _foreign_xmp_xml(xmp_path: str) -> str:
     """! @brief The sidecar properties write_metadata doesn't own, as XML (attributes become elements)."""
     if not os.path.exists(xmp_path):
         return ""
-    import xml.etree.ElementTree as ET
-    from xml.sax.saxutils import escape
     try:
         prefixes = {}
         for _ev, (pfx, uri) in ET.iterparse(xmp_path, events=("start-ns",)):
@@ -2894,7 +3261,7 @@ def _foreign_xmp_xml(xmp_path: str) -> str:
             if ns in ("", _XMP_RDF_NS) or _xmp_owned(ns, local):
                 continue
             pfx = by_uri.get(ns) or "ns" + str(abs(hash(ns)) % 10000)
-            out.append(f'<{pfx}:{local} xmlns:{pfx}="{escape(ns)}">{escape(v)}</{pfx}:{local}>')
+            out.append(f'<{pfx}:{local} xmlns:{pfx}="{saxutils.escape(ns)}">{saxutils.escape(v)}</{pfx}:{local}>')
         for child in list(desc):
             ns, local = split(child.tag)
             if _xmp_owned(ns, local):
@@ -3233,6 +3600,20 @@ def _mirror_exif_db(rel, db_cols):
                        ("" if val is None else str(val), rel))
 
 
+def _describe_rows(target, key, where) -> str:
+    """! @brief The rows a module-table write addresses, for a log line: "rel_path=a.jpg,
+    kind=x" / "stack_id=? (3,)" / "every row"."""
+    parts = []
+    if isinstance(target, str):
+        parts.append(f"rel_path={target}")
+    for k, v in (key or {}).items():
+        parts.append(f"{k}={v!r}")
+    if where:
+        w, prm = where[0], (where[1] if len(where) > 1 else ())
+        parts.append("every row" if w.replace(" ", "") == "1=1" else f"{w} {tuple(prm)}")
+    return ", ".join(parts) or "every row"
+
+
 def _update_table(table, target, *, set_, remove, key, where, defaults=None):
     """! @brief Upsert / update / delete rows of a module table keyed by rel_path (+ key)."""
     table = _ident(table)
@@ -3324,10 +3705,30 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         if table != "files":
             if not dont_write:
                 raise ValueError(f"update_file: table {table!r} is DB-only; pass dont_write=True")
-            n = _update_table(table, target, set_=set, remove=remove, key=key, where=where,
-                              defaults=defaults)
-            if commit:
-                _db().commit()
+            if remove and target is None:
+                # a bulk purge (a module rebuilding its table): say so in the log
+                access_logger.info(f"update_file: deleting from {table} where "
+                                   f"{_describe_rows(target, key, where)}")
+
+            def _go():
+                n = _update_table(table, target, set_=set, remove=remove, key=key, where=where,
+                                  defaults=defaults)
+                if commit:
+                    _db().commit()
+                return n
+            own = commit and not _db().in_transaction
+            try:
+                # a self-contained write waits out a busy DB; one inside the caller's
+                # transaction cannot be retried here (a rollback would lose their work)
+                n = _db_retry(_go) if own else _go()
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e).lower() and "busy" not in str(e).lower():
+                    raise
+                what = ("delete from" if remove else "update") + f" {table} where {_describe_rows(target, key, where)}"
+                access_logger.error(f"update_file: database is locked: {what}"
+                                    + ("" if own else " (inside the caller's open transaction)"))
+                _db_lock_report(what)
+                return {"success": False, "changed": [], "error": _tr("errors.database_locked", what=what)}
             return {"success": True, "changed": list(set or {}) if n else [], "rows": n}
 
         if where is not None:
@@ -3347,7 +3748,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
 
         rel, fp = _norm_target(target)
         if not dont_write and not _present(fp):
-            return {"success": False, "changed": [], "error": "file not found"}
+            return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
         set, add, remove = dict(set or {}), dict(add or {}), dict(remove or {})
         changed = []
         result = {"success": True, "changed": changed}
@@ -3358,7 +3759,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         if mine:
             out = kind_writer(rel, fp, mine, dont_write)
             if not out:
-                return {"success": False, "changed": [], "error": "file not found"}
+                return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
             if isinstance(out, dict):
                 result.update({k: v for k, v in out.items() if k not in ("success", "changed")})
             changed += list(mine)
@@ -3371,7 +3772,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         if (exif or xmp) and dont_write:
             raise ValueError("update_file: exif / xmp patches are file writes")
         if (fields or force) and (not _present(fp)):
-            return {"success": False, "changed": [], "error": "file not found"}
+            return {"success": False, "changed": [], "error": _tr("errors.file_not_found")}
         if not dont_write and (fields or force or exif or xmp):
             # a sidecar another tool left malformed is repaired (or at least backed
             # up) first, so the merge below carries its other fields, not drops them
@@ -3421,12 +3822,12 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
                         pose=new.get("pose"), page_count=new.get("page_count"),
                         albums=new.get("albums"), anim_delays=new.get("anim_delays"))
                     if not ok:
-                        return {"success": False, "changed": [], "error": "metadata write failed"}
+                        return {"success": False, "changed": [], "error": _tr("errors.metadata_write_failed")}
                 result.update({f: new[f] for f in fields if f != "pose"})
 
         if exif:
             if not _present(fp):
-                return {"success": False, "changed": changed, "error": "file not found"}
+                return {"success": False, "changed": changed, "error": _tr("errors.file_not_found")}
             before = {}
             if history:
                 try:
@@ -3458,7 +3859,7 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
 
         if xmp:
             if not _present(fp):
-                return {"success": False, "changed": changed, "error": "file not found"}
+                return {"success": False, "changed": changed, "error": _tr("errors.file_not_found")}
             res = xmp_export.write_xmp(fp, xmp)
             result["xmp"] = res
             if not res.get("success"):
@@ -3488,10 +3889,14 @@ def update_file(target=None, *, set=None, add=None, remove=None, exif=None, xmp=
         raise
     except sqlite3.OperationalError as e:
         if "no such table" not in str(e):
-            access_logger.error(f"update_file {target}: {e}", exc_info=True)
+            access_logger.error(f"update_file {table} {_describe_rows(target, key, where)}: {e}",
+                                exc_info=True)
+        if "locked" in str(e).lower() or "busy" in str(e).lower():
+            _db_lock_report(f"update_file {table}")
         return {"success": False, "changed": [], "error": str(e)}
     except Exception as e:
-        access_logger.error(f"update_file {target}: {type(e).__name__}: {e}", exc_info=True)
+        access_logger.error(f"update_file {table} {_describe_rows(target, key, where)}: "
+                            f"{type(e).__name__}: {e}", exc_info=True)
         return {"success": False, "changed": [], "error": str(e)}
 
 
@@ -3668,7 +4073,8 @@ def _make_thumb_bytes(abs_path: str) -> bytes | None:
     return _thumb_from_array(img)
 
 def serve_thumb(rel_path: str, abs_path: str, mtime: float | None = None):
-    """! @brief A thumbnail response (LRU, cache, then generated); the file itself or 404 when none can be made."""
+    """! @brief A thumbnail response (LRU, cache, then generated); the file itself when
+    browsers show its format, else 422 "could not load file"."""
     if mtime is None:
         mtime = _getmtime_loose(abs_path)
 
@@ -3689,16 +4095,43 @@ def serve_thumb(rel_path: str, abs_path: str, mtime: float | None = None):
             resp.last_modified = mtime
         return resp
 
+    if mt.is_svg(abs_path) and not _image_adjust(abs_path)["crop"]:
+        # a vector's best thumbnail is itself: the tile's <img> scales it sharply, and
+        # it is smaller than a JPEG of it (a crs: crop still goes through pixels)
+        data = _read_bytes_loose(abs_path)
+        if data:
+            resp = _finish(data, "image/svg+xml")
+            resp.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            resp.headers["X-Content-Type-Options"] = "nosniff"
+            return resp
     got = thumb_bytes(rel_path, abs_path, mtime)
     if got is None:
-        return "", 404
+        resp = app.response_class("could not load file", status=422, mimetype="text/plain")
+        resp.headers["Cache-Control"] = "private, max-age=3600"   # don't re-ask on every scroll
+        return resp
     return _finish(*got)
+
+
+## @brief rel_path -> mtime of files no thumbnail could be made from.
+_thumb_failed: dict = {}
+
+
+def _thumb_raw_fallback(abs_path: str):
+    """! @brief The file itself as its thumbnail, only when browsers show the format
+    natively; anything else (a broken JXL, say) would only reach the browser to fail
+    there again. @return (bytes, mimetype) or None."""
+    if os.path.splitext(abs_path)[1].lower() not in mt.SAFE_EXTS.get('image', ()):
+        return None
+    raw = _read_bytes_loose(abs_path)
+    if raw is None:
+        return None
+    return raw, mt.mime_for(abs_path) or 'application/octet-stream'
 
 
 def thumb_bytes(rel_path: str, abs_path: str, mtime: float | None = None):
     """! @brief A file's thumbnail (LRU, cache, then generated).
-    @return (bytes, mimetype): the file itself when no thumbnail can be made;
-            None when unreadable.
+    @return (bytes, mimetype): the file itself when no thumbnail can be made and
+            browsers can show it; None otherwise.
     """
     if mtime is None:
         mtime = _getmtime_loose(abs_path)
@@ -3710,11 +4143,17 @@ def thumb_bytes(rel_path: str, abs_path: str, mtime: float | None = None):
     if data:
         _thumb_lru_put(rel_path, mtime, data)
         return data, _thumb_mime(data)
+    bad = _thumb_failed.get(rel_path)
+    if bad is not None and bad == mtime:
+        return _thumb_raw_fallback(abs_path)
     data = _make_thumb_bytes(abs_path)
     if data is None:
-        raw = _read_bytes_loose(abs_path)
-        if raw is None: return None
-        return raw, mt.mime_for(abs_path) or 'application/octet-stream'
+        # once per file version: a broken file is not decoded again on every scroll
+        if len(_thumb_failed) > 4096:
+            _thumb_failed.clear()
+        _thumb_failed[rel_path] = mtime
+        access_logger.warning(f"thumbnail: could not load {rel_path}")
+        return _thumb_raw_fallback(abs_path)
     if gen == _thumb_gen[0]:
         _thumb_put(rel_path, data, mtime, gen)
         _thumb_lru_put(rel_path, mtime, data)
@@ -3932,9 +4371,14 @@ def _folder_scope_clause(column: str, folder: str, recursive: bool = False) -> t
         return ([], []) if recursive else ([f"{column} NOT LIKE '%/%'"], [])
     if folder:
         f = folder.strip('/').replace('\\', '/')
+        # the range [f/, f0) ('0' sorts right after '/') lets SQLite seek the folder in
+        # the rel_path index instead of testing LIKE on every row of the library; it also
+        # keeps `_` / `%` in a folder name from matching other folders
+        rng = f"{column} >= ? AND {column} < ?"
+        lo, hi = f + '/', f + '0'
         if recursive:
-            return [f"{column} LIKE ?"], [f + '/%']
-        return [f"({column} LIKE ? AND {column} NOT LIKE ?)"], [f + '/%', f + '/%/%']
+            return [f"({rng} AND {column} LIKE ?)"], [lo, hi, f + '/%']
+        return [f"({rng} AND {column} LIKE ? AND {column} NOT LIKE ?)"], [lo, hi, f + '/%', f + '/%/%']
     return [], []
 
 def _library_section(rel_path: str) -> tuple:
@@ -3954,7 +4398,9 @@ def _sections_reply() -> list:
     """! @brief The registered sections for GET /api/sections: [{id, label, kinds, folders}]."""
     out = []
     for sid, spec in sorted(mt.library_sections().items()):
-        out.append({"id": sid, "label": spec["label"], "kinds": sorted(spec["kinds"]),
+        out.append({"id": sid, "label": _tr(f"{_module_ns(spec.get('module_id'))}library_sections.{_kid(sid)}",
+                                            spec["label"]) if has_request_context() else spec["label"],
+                    "kinds": sorted(spec["kinds"]),
                     "sidecars": sorted(spec.get("sidecars") or ()),
                     "per_user": bool(spec["per_user"]), "folders": _section_folders(sid)})
     return out
@@ -3997,7 +4443,8 @@ def _folder_tree(counts: dict) -> dict:
 # -- routes --
 # Polled endpoints don't count as activity, or an open tab would keep the
 # idle-only background work from ever running.
-_POLL_PATHS = {"/api/state", "/api/faces/progress", "/api/workers"}
+# Modules add theirs with host.add_route(..., poll=True).
+_POLL_PATHS = {"/api/state", "/api/workers", "/api/tiers/status", "/api/training_log"}
 
 @app.before_request
 def _touch_activity():
@@ -4043,13 +4490,13 @@ _EXIF_DB_COLUMNS = {"description", "rating"}
 def _resolve_media(filename):
     """! @brief A rel path under MEDIA_DIR. @return (abs_path, None) or (None, (json, status))."""
     if not filename:
-        return None, (jsonify({"success": False, "error": "filename required"}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.filename_required")}), 400)
     abs_media = os.path.abspath(MEDIA_DIR)
     fp = os.path.abspath(os.path.join(MEDIA_DIR, filename))
     if not (fp == abs_media or fp.startswith(abs_media + os.sep)):
-        return None, (jsonify({"success": False, "error": "invalid path"}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.invalid_path")}), 400)
     if not os.path.exists(fp):
-        return None, (jsonify({"success": False, "error": "file not found"}), 404)
+        return None, (jsonify({"success": False, "error": _tr("errors.file_not_found")}), 404)
     return fp, None
 
 @app.route("/api/metadata/failures")
@@ -4077,14 +4524,14 @@ def api_metadata_write():
     data = request.get_json(force=True, silent=True) or {}
     kind = (data.get("kind") or "exif").lower()
     if kind not in ("exif", "iptc", "xmp"):
-        return jsonify({"success": False, "error": "bad kind"}), 400
+        return jsonify({"success": False, "error": _tr("errors.bad_kind")}), 400
     u = getattr(g, "user", None) or {}
     if not u.get("is_admin"):
         if not features.has_level(u.get("features") or {}, "meta." + kind, "write"):
-            return jsonify({"error": "feature not permitted"}), 403
+            return jsonify({"error": _tr("errors.feature_not_permitted")}), 403
     writer = module_host.get_service("metadata_write")
     if not writer:
-        return jsonify({"success": False, "error": "metadata module unavailable"}), 503
+        return jsonify({"success": False, "error": _tr("errors.metadata_module_unavailable")}), 503
     return writer(kind, data.get("filename", ""), data.get("patch") or {})
 
 @app.route("/api/exif/history", methods=["POST"])
@@ -4135,7 +4582,7 @@ def _apply_history_step(fp, rel, entry, which):
     field = entry["field"]  # e.g. 'exif:Compression'
     target = entry[which]
     if not field.startswith("exif:"):
-        return jsonify({"success": False, "error": f"can't revert field {field}"})
+        return jsonify({"success": False, "error": _tr("errors.cannot_revert_field", field=field)})
     tag = field.split(":", 1)[1]
     try:
         out = update_file(fp, exif={tag: target}, history=False)
@@ -4173,12 +4620,12 @@ def api_raw_open(uid):
     """! @brief Serve the stored raw with this RawDataUniqueID (the only way to reach the hidden store)."""
     row = _raw_by_uid(uid)
     if not row:
-        return jsonify({"success": False, "error": "raw not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.raw_not_found")}), 404
     abs_path = os.path.abspath(os.path.join(MEDIA_DIR, row["path"]))
     store = os.path.abspath(_raw_store_dir())
     # stay inside the raw store
     if not abs_path.startswith(store + os.sep) or not os.path.exists(abs_path):
-        return jsonify({"success": False, "error": "raw file missing"}), 404
+        return jsonify({"success": False, "error": _tr("errors.raw_file_missing")}), 404
     return send_file(abs_path, as_attachment=True,
                      download_name=row["orig_name"] or os.path.basename(abs_path))
 
@@ -4196,12 +4643,13 @@ def api_state():
     # state.get(): one missing setting must not break the whole UI bootstrap
     out = {k: state.get(k) for k in
         ("classes","available_models","status_text","remote_ip",
-         "model_groups","iqa_model","brand_name","brand_logo",
+         "model_groups","brand_name","brand_logo",
          "media_storage","filename_cleanup")}
     out["media_targets"] = media_encoding.media_targets
     out["thumb_v"] = _thumb_signature().replace(":", "")  # busts cached thumbnail URLs
     # per user: their own chips, else the admin default
     out["search_quick_filters"] = _user_setting("search_quick_filters") or []
+    out["boot_id"] = BOOT_ID          # changes when the server restarts
     return jsonify(out)
 
 @app.route("/api/workers")
@@ -4212,10 +4660,12 @@ def api_workers():
 def api_modules():
     """! @brief Every module's descriptor and on/off state (Settings > Modules)."""
     # tabs of enabled modules only
-    tabs = [t for t in getattr(module_host, "settings_tabs", [])
+    tabs = [dict(t, label=_tr(f"{_module_ns(t['module_id'])}tabs.{t['id']}", t["label"]))
+            for t in getattr(module_host, "settings_tabs", [])
             if module_registry.is_enabled(t["module_id"])]
     # pipeline stages of enabled modules only
-    stages = [{"name": name, "label": s["label"], "editor": s["editor"]}
+    stages = [{"name": name, "label": _tr(f"{_module_ns(s['module_id'])}pipeline_stages.{_kid(name)}", s["label"]),
+               "editor": s["editor"]}
               for name, s in getattr(module_host, "pipeline_stages", {}).items()
               if module_registry.is_enabled(s["module_id"])]
     # option callables resolved now
@@ -4229,12 +4679,16 @@ def api_modules():
                 opts = opts()
             except Exception:
                 opts = []
-        fields.append({"key": f["key"], "label": f["label"], "kind": f["kind"],
+        fields.append(_tr_entry({"key": f["key"], "label": f["label"], "kind": f["kind"],
                        "pane": f["pane"], "tab": f["tab"], "options": opts,
                        "help": f["help"], "admin_only": f["admin_only"],
                        "section": f.get("section"), "columns": f.get("columns"),
-                       "module_id": f["module_id"], "value": state.get(f["key"])})
-    return jsonify({"modules": module_registry.status(),
+                       "module_id": f["module_id"], "value": state.get(f["key"])},
+                       f"{_module_ns(f['module_id'])}fields.{f['key']}."))
+    mods = [dict(m, name=_tr(f"{m['id']}.module.name", m["name"]),
+                 description=_tr(f"{m['id']}.module.description", m["description"]))
+            for m in module_registry.status()]
+    return jsonify({"modules": mods,
                     "settings_tabs": tabs,
                     "pipeline_stages": stages,
                     "settings_fields": fields,
@@ -4251,7 +4705,7 @@ def api_modules_toggle():
     val = bool(d.get("enabled"))
     ok, err = module_registry.set_enabled(mid, val)
     if not ok:
-        return jsonify({"error": err or "toggle failed"}), 400
+        return jsonify({"error": err or _tr("errors.toggle_failed")}), 400
     state["modules"] = module_registry.current_state()
     save_config()
     return jsonify({"success": True, "modules": module_registry.status()})
@@ -4262,7 +4716,18 @@ def _models_payload():
     for c in modules.broker.status():
         if c.get("hidden"):
             continue
+        # labels in the request's language: "<owner>.capabilities.<cap>.label|summary"
+        # ("capabilities..." for the core's), "<module>.models.<cap>.<provider>.label|note"
+        cns = f"{_module_ns(c['owner'] if c.get('owner') != 'core' else None)}capabilities.{_kid(c['id'])}."
+        c["label"] = _tr(cns + "label", c.get("label"))
+        if c.get("summary"):
+            c["summary"] = _tr(cns + "summary", c["summary"])
         for p in c["providers"]:
+            pns = f"{_module_ns(p.get('module_id'))}models.{_kid(c['id'])}.{_kid(p['id'])}."
+            p["label"] = _tr(pns + "label", p.get("label"))
+            if p.get("note"):
+                p["note"] = _tr(pns + "note", p["note"])
+            settings = []
             for f in p.get("settings", []):
                 opts = f.get("options")
                 if callable(opts):
@@ -4272,6 +4737,8 @@ def _models_payload():
                         opts = []
                 f["options"] = opts
                 f["value"] = state.get(f["key"])
+                settings.append(_tr_entry(f, f"{_module_ns(p.get('module_id'))}fields.{f['key']}."))
+            p["settings"] = settings
         caps.append(c)
     return caps
 
@@ -4307,6 +4774,12 @@ def api_models():
     """! @brief Capabilities, their providers (sizes, types, widgets) and the current picks."""
     return jsonify({"capabilities": _models_payload()})
 
+@app.route("/api/background/progress")
+@_auth.require_feature("settings.models", level="read")
+def api_background_progress():
+    """! @brief Each background sweep's progress (Settings > Models bars)."""
+    return jsonify({"success": True, "sweeps": module_host.sweep_progress()})
+
 @app.route("/api/models/classes")
 @_auth.require_feature("settings.models")
 def api_models_classes():
@@ -4327,7 +4800,7 @@ def api_models_select():
                                     d.get("background"), d.get("classes"),
                                     d.get("bg"), d.get("conf"))
     if not ok:
-        return jsonify({"error": err or "selection failed"}), 400
+        return jsonify({"error": err or _tr("errors.selection_failed")}), 400
     state["model_selection"] = modules.broker.current_selection()
     save_config()
     thread_manager.wake()  # a background switch flipped: start now
@@ -4388,11 +4861,11 @@ def _clean_quick_filters(v):
 def update_settings():
     d = request.json or {}
     if not isinstance(d, dict):
-        return jsonify({"error": "expected an object"}), 400
+        return jsonify({"error": _tr("errors.expected_an_object")}), 400
     denied = _settings_denied(d.keys())
     if denied:
         audit("update_settings_denied", f"user={(g.get('user') or {}).get('username')!r} keys={denied}")
-        return jsonify({"error": "not permitted to change: " + ", ".join(sorted(denied)),
+        return jsonify({"error": _tr("errors.not_permitted_settings", settings=", ".join(sorted(denied))),
                         "denied": sorted(denied)}), 403
     # declared settings: validated, stored and their handlers run here
     _reg_errors = {}
@@ -4423,6 +4896,54 @@ def _user_setting(key, username=None):
     dflt = spec["default"]
     return dflt(g.get("user") or {}) if callable(dflt) else dflt
 
+# -- translations: locales/<lang>.json, plus modules/<id>/locales/<lang>.json under "<id>." --
+catalog = i18n.Catalog()
+# core modules too (encoding, metadata, theming): they are not plugins, but their
+# modules/<id>/locales are read the same way
+for _mid, _folder in {**module_registry.core_folders(), **module_registry.folders()}.items():
+    catalog.add_module(_mid, _folder)
+
+def _lang():
+    """! @brief The request's language: the user's pick, else the browser's best match."""
+    if not has_request_context():
+        return i18n.DEFAULT
+    if "lang" not in g:
+        picked = _user_setting("language") if "language" in module_host.user_settings else None
+        codes = {c["code"] for c in catalog.languages()}
+        g.lang = picked if picked in codes else catalog.best_match(request.accept_languages.values())
+    return g.lang
+
+def _tr(key, default=None, **params):
+    """! @brief `key` in the request's language; `default` (else the key) when no catalog has it."""
+    return catalog.t(key, _lang(), default, **params)
+
+def _tr_entry(entry, ns):
+    """! @brief A settings field / user setting with label, help, column and option labels
+    looked up under `ns` ("fields.<key>." or "<module>.fields.<key>.")."""
+    out = dict(entry)
+    out["label"] = _tr(ns + "label", entry.get("label"))
+    if entry.get("help"):
+        out["help"] = _tr(ns + "help", entry["help"])
+    if entry.get("columns"):
+        out["columns"] = [dict(c, label=_tr(f"{ns}columns.{c.get('key')}", c.get("label")))
+                          for c in entry["columns"]]
+    if isinstance(entry.get("options"), list):
+        out["options"] = [dict(o, label=_tr(f"{ns}options.{o.get('value')}", o.get("label")))
+                          if isinstance(o, dict) else o for o in entry["options"]]
+    return out
+
+def _module_ns(module_id):
+    return f"{module_id}." if module_id else ""
+
+app.jinja_env.globals["t"] = _tr
+# the permission catalog (Users, API keys) in the request's language
+features.set_translator(lambda key, default: _tr(key, default) if has_request_context() else default)
+
+@app.context_processor
+def _inject_i18n():
+    """! @brief The page's language and its strings (globals.js _t() reads CIM_I18N)."""
+    return {"lang": _lang(), "i18n": catalog.strings(_lang())}
+
 def _user_setting_is_set(key):
     r = _db().execute("SELECT 1 FROM user_prefs WHERE username=? AND key=?",
                       (_user_name(), key)).fetchone()
@@ -4447,11 +4968,12 @@ def _user_settings_payload():
                 opts = opts()
             except Exception:
                 opts = []
-        out.append({"key": spec["key"], "label": spec["label"], "kind": spec["kind"],
+        out.append(_tr_entry({"key": spec["key"], "label": spec["label"], "kind": spec["kind"],
                     "options": opts, "columns": spec.get("columns"), "help": spec.get("help"),
                     "module_id": spec["module_id"], "value": _user_setting(spec["key"]),
                     "is_set": _user_setting_is_set(spec["key"]),
-                    "editable": _user_can_write_setting(spec)})
+                    "editable": _user_can_write_setting(spec)},
+                    f"{_module_ns(spec['module_id'])}user_fields.{spec['key']}."))
     return out
 
 @app.route("/api/user/settings", methods=["GET"])
@@ -4465,14 +4987,14 @@ def api_user_settings_save():
     """
     d = request.json or {}
     if not isinstance(d, dict):
-        return jsonify({"success": False, "error": "expected an object"}), 400
+        return jsonify({"success": False, "error": _tr("errors.expected_an_object")}), 400
     clean = {}
     for k, v in d.items():
         spec = module_host.user_settings.get(k)
         if spec is None or (spec["module_id"] and not module_registry.is_enabled(spec["module_id"])):
-            return jsonify({"success": False, "error": f"unknown setting {k!r}"}), 400
+            return jsonify({"success": False, "error": _tr("errors.unknown_setting", setting=repr(k))}), 400
         if not _user_can_write_setting(spec):
-            return jsonify({"success": False, "error": f"not permitted to change {k!r}"}), 403
+            return jsonify({"success": False, "error": _tr("errors.not_permitted_setting", setting=repr(k))}), 403
         if v is not None and spec.get("validate"):
             try:
                 v = spec["validate"](v)
@@ -4505,7 +5027,7 @@ def update_branding():
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
         if ext not in (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"):
-            return jsonify({"error": "unsupported image type"}), 400
+            return jsonify({"error": _tr("errors.unsupported_image_type")}), 400
         brand_dir = os.path.join(MEDIA_DIR, "branding")
         os.makedirs(brand_dir, exist_ok=True)
         dest = os.path.join(brand_dir, "logo" + ext)
@@ -4543,7 +5065,7 @@ def api_sections():
 @_auth.require_feature("tab.gallery")
 def api_folders():
     clauses, p = module_host.files_clause("rel_path")
-    clauses = list(module_host.gallery_filters) + clauses
+    clauses = list(module_host.gallery_clauses()) + clauses
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     rows = _db().execute(f"SELECT rel_path FROM files{where}", p).fetchall()
     counts = {}
@@ -4577,12 +5099,25 @@ def api_list():
             return jsonify({"success": False, "error": err,
                             "files": [], "total": 0, "page": page,
                             "page_size": state["page_size"]})
+        contains = request.args.get("contains", "").strip()
         return jsonify({"success": True, "files": entries, "total": total,
-                        "page": page, "page_size": state["page_size"], "mode": "semantic"})
+                        "page": page, "page_size": state["page_size"], "mode": "semantic",
+                        "contains": bool(contains) and any(e.get("filename") == contains for e in entries)})
 
     entries, total = _query_files(search, page * state["page_size"], state["page_size"], folder, album)
-    return jsonify({"success":True,"files":entries,"total":total,
-                    "page":page,"page_size": state["page_size"]})
+    out = {"success":True,"files":entries,"total":total,
+           "page":page,"page_size": state["page_size"]}
+    # ?contains=<rel_path>: does this query match that file at all (any page)?
+    # Lets the client keep the open image selected when a new search still includes it.
+    contains = request.args.get("contains", "").strip()
+    if contains:
+        if any(e.get("filename") == contains or e.get("folder") == contains for e in entries):
+            out["contains"] = True
+        else:
+            where_sql, p, _, _ = _files_where(search, folder, album)
+            sql = f"SELECT 1 FROM files{where_sql}{' AND' if where_sql else ' WHERE'} rel_path=? LIMIT 1"
+            out["contains"] = _db().execute(sql, (*p, contains)).fetchone() is not None
+    return jsonify(out)
 
 @app.route("/api/list_all")
 @_auth.require_feature("tab.gallery")
@@ -4590,8 +5125,7 @@ def api_list_all():
     """! @brief Every image rel_path a gallery query matches, unpaged (bulk "select all")."""
     search = request.args.get("q", "").strip()
     if search.lower().startswith("sem:") or search.startswith("~"):
-        return jsonify({"success": False, "error": "Select-all is not available for a ranked semantic "
-                        "search (sem:/~); switch it to a filter (about:) to select every match."})
+        return jsonify({"success": False, "error": _tr("errors.select_all_ranked")})
     where_sql, p, _, _ = _files_where(search, request.args.get("folder", "").strip(),
                                       request.args.get("album", "").strip())
     rows = _db().execute(f"SELECT rel_path FROM files{where_sql} ORDER BY rel_path", p).fetchall()
@@ -4661,10 +5195,10 @@ def api_album_create():
     d = request.json or {}
     name = str(d.get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     exists = _db().execute("SELECT 1 FROM albums WHERE name=?", (name,)).fetchone()
     if exists:
-        return jsonify({"success": False, "error": "An album with that name already exists."}), 409
+        return jsonify({"success": False, "error": _tr("errors.an_album_with_that_name_already")}), 409
     try:
         sort = _album_sort_clean(d.get("sort"))
     except ValueError as e:
@@ -4717,9 +5251,9 @@ def api_album_delete():
     d = request.json or {}
     name = str(d.get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     if module_host.album_level(name) != "owner":
-        return jsonify({"success": False, "error": "Only the album owner can delete it."}), 403
+        return jsonify({"success": False, "error": _tr("errors.only_the_album_owner_can_delete")}), 403
     members = [r["rel_path"] for r in _db().execute(
         "SELECT rel_path FROM album_members WHERE album=?", (name,)).fetchall()]
     cover = _album_cover(name)
@@ -4743,13 +5277,13 @@ def api_album_rename():
     old = str(d.get("name", "")).strip()
     new = str(d.get("new_name", "")).strip()
     if not old or not new:
-        return jsonify({"success": False, "error": "Both names are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.both_names_are_required")}), 400
     if old == new:
         return jsonify({"success": True, "changed": 0})
     if module_host.album_level(old) != "owner":
-        return jsonify({"success": False, "error": "Only the album owner can rename it."}), 403
+        return jsonify({"success": False, "error": _tr("errors.only_the_album_owner_can_rename")}), 403
     if _db().execute("SELECT 1 FROM albums WHERE name=?", (new,)).fetchone():
-        return jsonify({"success": False, "error": "An album with that name already exists."}), 409
+        return jsonify({"success": False, "error": _tr("errors.an_album_with_that_name_already")}), 409
     members = [r["rel_path"] for r in _db().execute(
         "SELECT rel_path FROM album_members WHERE album=?", (old,)).fetchall()]
     # when each member joined and its manual position carry over to the new name
@@ -4799,9 +5333,9 @@ def api_album_add():
     name = str(d.get("album", "")).strip()
     files = d.get("files") or []
     if not name or not files:
-        return jsonify({"success": False, "error": "Album and files are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_and_files_are_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot add to this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_add_to_this_album")}), 403
     return jsonify({"success": True, "added": _album_add(files, name)})
 
 @app.route("/api/albums/remove", methods=["POST"])
@@ -4812,9 +5346,9 @@ def api_album_remove():
     name = str(d.get("album", "")).strip()
     files = d.get("files") or []
     if not name or not files:
-        return jsonify({"success": False, "error": "Album and files are required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_and_files_are_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot remove from this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_remove_from_this_album")}), 403
     return jsonify({"success": True, "removed": _album_remove(files, name)})
 
 @app.route("/api/albums/set_cover", methods=["POST"])
@@ -4825,9 +5359,9 @@ def api_album_set_cover():
     name = str(d.get("album", "")).strip()
     cover = str(d.get("cover", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "Album name required."}), 400
+        return jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400
     if module_host.album_level(name) not in ("owner", "write"):
-        return jsonify({"success": False, "error": "You cannot edit this album."}), 403
+        return jsonify({"success": False, "error": _tr("errors.you_cannot_edit_this_album")}), 403
     old_cover = _album_cover(name)
     _db().execute("UPDATE albums SET cover=? WHERE name=?", (cover, name))
     _db().commit()
@@ -4840,11 +5374,11 @@ def _album_edit_target(d):
     """
     name = str(d.get("album", "")).strip()
     if not name:
-        return None, (jsonify({"success": False, "error": "Album name required."}), 400)
+        return None, (jsonify({"success": False, "error": _tr("errors.album_name_required")}), 400)
     if not _db().execute("SELECT 1 FROM albums WHERE name=?", (name,)).fetchone():
-        return None, (jsonify({"success": False, "error": "No such album."}), 404)
+        return None, (jsonify({"success": False, "error": _tr("errors.no_such_album")}), 404)
     if module_host.album_level(name) not in ("owner", "write"):
-        return None, (jsonify({"success": False, "error": "You cannot edit this album."}), 403)
+        return None, (jsonify({"success": False, "error": _tr("errors.you_cannot_edit_this_album")}), 403)
     return name, None
 
 @app.route("/api/albums/describe", methods=["POST"])
@@ -4897,7 +5431,7 @@ def api_album_order():
     index = {r: i for i, r in enumerate(members)}
     rels = [r for r in dict.fromkeys(str(x) for x in (d.get("rel_paths") or [])) if r in index]
     if not rels:
-        return jsonify({"success": False, "error": "No album members given."}), 400
+        return jsonify({"success": False, "error": _tr("errors.no_album_members_given")}), 400
     new = list(members)
     for slot, rp in zip(sorted(index[r] for r in rels), rels):
         new[slot] = rp
@@ -4946,6 +5480,7 @@ def _enqueue_spooled_upload(spool_path, orig_name, folder, metadata, pred):
     @return the response tuple; 500 (spool removed) when queueing fails.
     """
     now = time.time()
+    upload_ctx = json.dumps(_upload_ctx())
     def _enqueue():
         db = _db()
         # a job for this name is pending: fold the repeat into it
@@ -4957,9 +5492,9 @@ def _enqueue_spooled_upload(spool_path, orig_name, folder, metadata, pred):
             return ("dup", dup["id"])
         cur = db.execute(
             "INSERT INTO upload_queue"
-            "(spool_path, orig_name, folder, metadata, status, created, updated) "
-            "VALUES(?,?,?,?,'pending',?,?)",
-            (spool_path, orig_name, folder, metadata, now, now))
+            "(spool_path, orig_name, folder, metadata, status, created, updated, upload_ctx) "
+            "VALUES(?,?,?,?,'pending',?,?,?)",
+            (spool_path, orig_name, folder, metadata, now, now, upload_ctx))
         db.commit()
         return ("new", cur.lastrowid)
     try:
@@ -4969,7 +5504,7 @@ def _enqueue_spooled_upload(spool_path, orig_name, folder, metadata, pred):
         except OSError: pass
         access_logger.error(f"upload enqueue failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not queue upload."}), 500
+                        "error": _tr("errors.could_not_queue_upload")}), 500
 
     if kind == "dup":
         try: os.remove(spool_path)
@@ -4993,7 +5528,7 @@ def _process_spooled_inline(spool_path, orig_name, folder, metadata):
             data = f.read()
     except OSError as e:
         # spool gone: transient; queueing will notice too
-        return "retry", {"error": f"spool missing: {e}"}, 503
+        return "retry", {"error": _tr("errors.spool_missing", error=e)}, 503
     # the sha of the bytes as sent: a client that deletes its copy after a
     # receipt (upload.py --delete-source) compares it with its own
     source_sha = hashlib.sha256(data).hexdigest()
@@ -5050,22 +5585,39 @@ def api_upload():
     """
     if 'file' not in request.files:
         return jsonify({"success": False, "error_code": "no_file",
-                        "error": "No file part in request."}), 400
-    file   = request.files['file']
+                        "error": _tr("errors.no_file_part_in_request")}), 400
+    file = request.files['file']
+    return _upload_file(file, file.filename, request.form,
+                        size=request.content_length or 0,
+                        want_sha=(request.headers.get("X-Content-SHA256") or "").strip().lower(),
+                        mode=request.form.get("mode", "auto"))
+
+def _upload_file(file, filename, form, size=0, want_sha="", mode="auto"):
+    """! @brief Store one uploaded file the way /api/upload does, for the current user.
+    Runs the access policies' folder redirect (personal / public scope), the module
+    refusals (quotas), the storage guard and the duplicate check, then spools and
+    ingests the file inline or through the queue.
+    @param file      anything with save(path) (a werkzeug FileStorage)
+    @param filename  the name the sender gave it
+    @param form      the form fields: folder, scope, metadata (a dict works)
+    @param size      the size in bytes, when known, for the module refusals
+    @param want_sha  the sender's sha256 of the bytes, checked when given
+    @param mode      "sync", "spool" or "auto"
+    @return the response tuple, as /api/upload answers it.
+    """
     # access policies may redirect the target folder
-    folder = module_host.upload_folder(request.form.get("folder", "").strip(), request.form)
+    folder = module_host.upload_folder(str(form.get("folder", "") or "").strip(), form)
     tdir   = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": "Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
 
-    orig_name = mt.clean_filename(file.filename, folder=folder) or "upload.bin"
-    metadata  = request.form.get("metadata", "{}") or "{}"
+    orig_name = mt.clean_filename(filename, folder=folder) or "upload.bin"
+    metadata  = form.get("metadata", "{}") or "{}"
     pred      = _predicted_rel(tdir, orig_name)
 
     # a module may refuse the upload before anything is written (storage quotas):
     # a handler answers with the reason as a string
-    size = request.content_length or 0
     for reason in module_host.emit("upload.check", folder=folder, filename=orig_name, size=size):
         if reason:
             return jsonify({"success": False, "error_code": "refused", "error": str(reason)}), 413
@@ -5089,20 +5641,18 @@ def api_upload():
             return _storage_full_reply("the server's disk is full; the upload resumes when space is freed")
         access_logger.error(f"upload spool write failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not stage upload."}), 500
+                        "error": _tr("errors.could_not_stage_upload")}), 500
     except Exception as e:
         access_logger.error(f"upload spool write failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not stage upload."}), 500
+                        "error": _tr("errors.could_not_stage_upload")}), 500
 
     # optional end-to-end check: the client sent the sha256 of what it meant to send
-    want_sha = (request.headers.get("X-Content-SHA256") or "").strip().lower()
     if want_sha:
         bad = _spool_checksum_error(spool_path, want_sha)
         if bad:
             return bad
-    return _ingest_spooled(spool_path, orig_name, folder, metadata, pred,
-                           request.form.get("mode", "auto"))
+    return _ingest_spooled(spool_path, orig_name, folder, metadata, pred, mode)
 
 def _spool_checksum_error(path, want_sha):
     """! @brief Compare a staged file with the sha256 the client computed.
@@ -5113,7 +5663,7 @@ def _spool_checksum_error(path, want_sha):
         try: os.remove(path)
         except OSError: pass
         return jsonify({"success": False, "error_code": "bad_checksum",
-                        "error": "sha256 must be 64 hex digits."}), 400
+                        "error": _tr("errors.sha256_must_be_64_hex_digits")}), 400
     got = _file_sha256(path)
     if got == want_sha:
         return None
@@ -5122,8 +5672,7 @@ def _spool_checksum_error(path, want_sha):
     access_logger.warning(f"upload: sha256 mismatch for {os.path.basename(path)} "
                           f"(client {want_sha}, server {got}); discarded")
     return jsonify({"success": False, "error_code": "checksum_mismatch",
-                    "error": "The received file does not match its sha256; it was "
-                             "discarded, send it again.",
+                    "error": _tr("errors.sha256_mismatch"),
                     "expected": want_sha, "received_sha256": got}), 422
 
 def _file_sha256(path):
@@ -5185,7 +5734,7 @@ def _expand_uploaded_archive(path, fname, folder):
     depth = int(meta.pop("_archive_depth", 0) or 0)
     if depth >= _ARCHIVE_MAX_DEPTH:
         return jsonify({"success": False, "error_code": "conversion_failed",
-                        "error": f"Archive nested more than {_ARCHIVE_MAX_DEPTH} deep.",
+                        "error": _tr("errors.archive_too_deep", depth=_ARCHIVE_MAX_DEPTH),
                         "detail": f"'{fname}' was not unpacked."}), 422
     meta.pop("regions", None)
     meta["_archive_depth"] = depth + 1
@@ -5202,12 +5751,12 @@ def _expand_uploaded_archive(path, fname, folder):
             if "free space" in msg:
                 # not a verdict on the archive: it waits for room like any upload
                 return jsonify({"success": False, "error_code": "server_error",
-                                "error": f"waiting for disk space: {msg}"}), 507
+                                "error": _tr("errors.waiting_for_disk", reason=msg)}), 507
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Could not unpack '{fname}'.", "detail": msg}), 422
+                            "error": _tr("errors.could_not_unpack", name=fname), "detail": msg}), 422
         except Exception as e:
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Could not unpack '{fname}'.", "detail": str(e) or e.__class__.__name__}), 422
+                            "error": _tr("errors.could_not_unpack", name=fname), "detail": str(e) or e.__class__.__name__}), 422
         accepted = mt.UPLOAD_EXTS
         queued, skipped = 0, []
         for rel in files:
@@ -5239,13 +5788,13 @@ def _run_upload():
     """
     if 'file' not in request.files:
         return jsonify({"success": False, "error_code": "no_file",
-                        "error": "No file part in request."}), 400
+                        "error": _tr("errors.no_file_part_in_request")}), 400
     file   = request.files['file']
     folder = request.form.get("folder", "").strip()
     tdir   = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": f"Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
     os.makedirs(tdir, exist_ok=True)
 
     fname    = mt.clean_filename(file.filename, folder=folder)
@@ -5282,6 +5831,24 @@ def _run_upload():
             return jsonify({"success": True, "queued": False, "filename": rel_path,
                             "sidecar": True, "sha256": _sha256(out)}), 200
 
+        # how the sender wants it stored (a fetcher's downloads): '_sidecar' keeps a
+        # non-media file (a video's subtitles) as sent beside its media anywhere;
+        # '_store_as_is' keeps a video / audio file exactly as downloaded
+        req_meta = _form_metadata(fname)
+        if req_meta.get("_sidecar") and in_ext in mt.SUBTITLE_EXTS:
+            out = os.path.join(tdir, fname)
+            if os.path.exists(out):
+                rel_path = _rel(out)
+                return jsonify({"success": True, "queued": False, "duplicate": True,
+                                "filename": rel_path, "existing_file": rel_path,
+                                "existing_sha256": _sha256(out)}), 200
+            shutil.move(orig, out)
+            rel_path = _rel(out)
+            module_host.emit("upload.stored", rel_path=rel_path, filename=fname)
+            return jsonify({"success": True, "queued": False, "filename": rel_path,
+                            "sidecar": True, "sha256": _sha256(out)}), 200
+        keep_as_is = bool(req_meta.get("_store_as_is"))
+
         # Always check the extension against the bytes: a JPEG named .png has a
         # valid-looking extension and would make cjxl fail.
         fixed_name, sniffed, sniff_status = mt.reconcile_ext(orig, fname)
@@ -5289,7 +5856,7 @@ def _run_upload():
         if sniff_status == 'unknown' and unknown_type:
             # unknown extension and unknown content: reject
             return jsonify({"success": False, "error_code": "conversion_failed",
-                            "error": f"Unsupported file type '{in_ext}'.",
+                            "error": _tr("errors.unsupported_type", ext=in_ext),
                             "detail": "Accepted: images, gifs, "
                                       "camera raws (→ developed), "
                                       "video, and audio files. Content did "
@@ -5315,8 +5882,9 @@ def _run_upload():
                 os.rename(orig, new_orig)
                 orig = new_orig
 
-        # name and format per Settings > Media
-        store_name = media_encoding.stored_name(fname, orig)
+        # name and format per Settings > Media (or as downloaded, when the sender asked)
+        keep_as_is = keep_as_is and (mt.is_video(fname) or mt.is_audio(fname))
+        store_name = fname if keep_as_is else media_encoding.stored_name(fname, orig)
         store_ext  = os.path.splitext(store_name)[1].lower()
         store_path = os.path.join(tdir, store_name)
         rel_path   = _rel(store_path)
@@ -5380,7 +5948,7 @@ def _run_upload():
                 if not ok:
                     return jsonify({
                         "success": False, "error_code": "conversion_failed",
-                        "error": "Animation-to-video transcode failed.",
+                        "error": _tr("errors.animation_to_video_transcode_failed"),
                         "detail": f"Could not transcode '{fname}' to video."
                     }), 422
                 # the video holds the timing now
@@ -5389,9 +5957,9 @@ def _run_upload():
                 # Video, audio and books: stored as uploaded or converted to the Settings > Media
                 # target; the music and books modules index them. A video already in its
                 # container is still re-encoded / remuxed when the settings ask for it.
-                if in_ext == store_ext and not (mt.is_video(fname) and (
+                if in_ext == store_ext and (keep_as_is or not (mt.is_video(fname) and (
                         media_encoding.av_needs_work(orig, store_ext)
-                        or media_encoding.needs_browser_convert(orig))):
+                        or media_encoding.needs_browser_convert(orig)))):
                     shutil.copy(orig, out)
                 else:
                     err = (media_encoding.convert_book(orig, out) if mt.is_uploadable_book(fname)
@@ -5411,7 +5979,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": f"Conversion to {store_ext} failed.",
+                            "error": _tr("errors.conversion_failed", ext=store_ext),
                             "detail": err}), 422
             elif in_ext == store_ext:
                 shutil.copy(orig, out)
@@ -5423,7 +5991,7 @@ def _run_upload():
                     if not media_encoding.develop_raw(orig, dev_png):
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "RAW development failed.",
+                            "error": _tr("errors.raw_development_failed"),
                             "detail": f"Could not develop '{fname}' with rawpy."
                         }), 422
                     cjxl_src = dev_png
@@ -5432,7 +6000,7 @@ def _run_upload():
                     if not mt.develop_heif(orig, dev_png):
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "HEIC/HEIF decoding failed.",
+                            "error": _tr("errors.heic_heif_decoding_failed"),
                             "detail": f"Could not decode '{fname}' (needs pillow-heif: "
                                       f"pip install pillow-heif)."
                         }), 422
@@ -5450,7 +6018,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": f"Conversion to {store_ext} failed.",
+                            "error": _tr("errors.conversion_failed", ext=store_ext),
                             "detail": err}), 422
                 else:
                     # --lossless_jpeg only for a real JPEG bitstream; codec arguments from the encoding module
@@ -5460,7 +6028,7 @@ def _run_upload():
                     if err:
                         return jsonify({
                             "success": False, "error_code": "conversion_failed",
-                            "error": "cjxl conversion failed.",
+                            "error": _tr("errors.cjxl_conversion_failed"),
                             "detail": err
                         }), 422
 
@@ -5469,7 +6037,7 @@ def _run_upload():
             for bdup in module_host.emit("upload.duplicate_check", sha=sha, filename=fname):
                 return jsonify({
                     "success": False, "error_code": "exact_duplicate",
-                    "error": "This file is already in the library.",
+                    "error": _tr("errors.this_file_is_already_in_the"),
                     "existing_file": bdup
                 }), 409
             dup = _db().execute(
@@ -5490,16 +6058,18 @@ def _run_upload():
 
             # books: index this one file now, not a whole-tree walk per upload
             module_host.emit("upload.stored", rel_path=rel_path, filename=fname)
-            if mt.is_book(fname) or in_ext in mt.media_group('book', 'sidecar'):
+            # every book format an uploader may send (a PDF too), not only the
+            # unambiguous ones: anything else here would be indexed as an image
+            if mt.is_uploadable_book(fname) or in_ext in mt.media_group('book', 'sidecar'):
                 resp = {"success": True, "filename": rel_path, "media_kind": "book"}
                 if corrected_from is not None:
                     resp["corrected_extension"] = {"from": corrected_from,
                                                    "to": in_ext}
                 return jsonify(resp), 200
 
-            # audio: indexed by the music module on upload.stored
+            # audio: indexed by the music module on upload.stored (emitted above; a
+            # second emit here queued every song twice)
             if mt.is_audio(fname):
-                module_host.emit("upload.stored", rel_path=rel_path, filename=fname)
                 resp = {"success": True, "filename": rel_path}
                 if corrected_from is not None:
                     resp["corrected_extension"] = {"from": corrected_from,
@@ -5561,6 +6131,21 @@ def _run_upload():
                     access_logger.error(
                         f"upload: xmp patch failed for {rel_path}: {e}")
 
+            # like xmp, but only the capture date / position the file doesn't already
+            # carry itself (an exported photo's sidecar next to its own EXIF)
+            xmp_fill = meta.get("xmp_fallback")
+            if isinstance(xmp_fill, dict) and xmp_fill:
+                try:
+                    own = exif_import.capture_xmp(orig if os.path.exists(orig) else store_path) or {}
+                    fill = {k: v for k, v in xmp_fill.items()
+                            if not (k == "exif:DateTimeOriginal" and k in own)
+                            and not (k.startswith("exif:GPS") and "exif:GPSLatitude" in own)}
+                    if fill:
+                        update_file(store_path, xmp=fill)
+                except Exception as e:
+                    access_logger.error(
+                        f"upload: xmp fallback failed for {rel_path}: {e}")
+
             st = os.stat(store_path)
             unchanged = (st.st_size, st.st_mtime_ns) == (stored_stat.st_size, stored_stat.st_mtime_ns)
             if not _index_file(rel_path, force=True, known_sha=sha if unchanged else None):
@@ -5574,8 +6159,7 @@ def _run_upload():
                         access_logger.error(f"upload rollback {p}: {e}")
                 _delete_file_row(rel_path)
                 return jsonify({"success": False, "error_code": "index_failed",
-                                "error": "File stored but could not be indexed; "
-                                         "upload rolled back."}), 500
+                                "error": _tr("errors.file_stored_but_could_not_be")}), 500
 
             _row = _get_file_row(rel_path)
             if _row is not None:
@@ -5699,6 +6283,10 @@ def _process_upload_job(job) -> tuple[str, str, str]:
             "folder": job["folder"] or "", "metadata": job["metadata"] or "{}"},
             content_type="multipart/form-data")
     with ctx:
+        try:
+            g.upload_ctx = json.loads(job.get("upload_ctx") or "{}") or {}
+        except (TypeError, ValueError):
+            g.upload_ctx = {}
         resp = _run_upload()
         body, code = (resp if isinstance(resp, tuple) else (resp, 200))
         payload = body.get_json(silent=True) or {}
@@ -6184,12 +6772,12 @@ def api_upload_discard():
     """! @brief Drop a parked job and its spool (the only way an errored original is deleted)."""
     _id = (request.json or {}).get("id")
     if _id is None:
-        return jsonify({"success": False, "error": "id required"}), 400
+        return jsonify({"success": False, "error": _tr("errors.id_required")}), 400
     db = _db()
     row = db.execute("SELECT spool_path FROM upload_queue WHERE id=?",
                      (_id,)).fetchone()
     if row is None:
-        return jsonify({"success": False, "error": "no such job"}), 404
+        return jsonify({"success": False, "error": _tr("errors.no_such_job")}), 404
     if row["spool_path"]:
         try: os.remove(row["spool_path"])
         except OSError: pass
@@ -6211,6 +6799,18 @@ _session_locks_guard = threading.Lock()
 def _upload_user():
     """! @brief The requester's username ('' with auth off), the owner of a session."""
     return (getattr(g, "user", None) or {}).get("username", "") if has_request_context() else ""
+
+def _upload_ctx():
+    """! @brief Who an upload is from, carried through the queue: {"user": name, ...}.
+    In the queue worker it is the context the job was queued with; in a request it
+    is the requester plus what modules put in g.upload_ctx_extra (the ownership
+    module's private / public choice). Modules read it with host.upload_context().
+    """
+    if not has_request_context():
+        return {}
+    if g.get("upload_ctx") is not None:
+        return dict(g.upload_ctx)
+    return {**(g.get("upload_ctx_extra") or {}), "user": _upload_user()}
 
 def _session_lock(sid):
     """! @brief The lock serialising writes to one session."""
@@ -6249,7 +6849,7 @@ def _session_get(sid):
         row = None
     if row is None or (row["username"] or "") != (_upload_user() or ""):
         return None, (jsonify({"success": False, "error_code": "no_session",
-                               "error": "Unknown or expired upload session."}), 404)
+                               "error": _tr("errors.unknown_or_expired_upload_session")}), 404)
     return dict(row), None
 
 def _session_received(sid):
@@ -6282,17 +6882,17 @@ def api_upload_session_create():
         size = -1
     if size < 0:
         return jsonify({"success": False, "error_code": "bad_size",
-                        "error": "size (bytes) is required."}), 400
+                        "error": _tr("errors.size_bytes_is_required")}), 400
     want_sha = str(d.get("sha256") or "").strip().lower()
     if want_sha and not _SHA256_RE.match(want_sha):
         return jsonify({"success": False, "error_code": "bad_checksum",
-                        "error": "sha256 must be 64 hex digits."}), 400
+                        "error": _tr("errors.sha256_must_be_64_hex_digits")}), 400
     form = {"scope": str(d.get("scope") or ""), "folder": str(d.get("folder") or "")}
     folder = module_host.upload_folder(form["folder"].strip(), form)
     tdir = get_safe_path(MEDIA_DIR, folder) if folder else MEDIA_DIR
     if not tdir:
         return jsonify({"success": False, "error_code": "bad_folder",
-                        "error": "Folder path is outside media directory."}), 400
+                        "error": _tr("errors.folder_path_is_outside_media_directory")}), 400
     orig_name = mt.clean_filename(str(d.get("filename") or ""), folder=folder) or "upload.bin"
     for reason in module_host.emit("upload.check", folder=folder, filename=orig_name, size=size):
         if reason:
@@ -6325,7 +6925,7 @@ def api_upload_session_create():
         except OSError: pass
         access_logger.error(f"upload session create failed for {orig_name}: {e}")
         return jsonify({"success": False, "error_code": "server_error",
-                        "error": "Could not open an upload session."}), 500
+                        "error": _tr("errors.could_not_open_an_upload_session")}), 500
     return jsonify({"success": True, "id": sid, "chunk_size": _UPLOAD_CHUNK_BYTES,
                     "received": 0, "size": size, "filename": pred})
 
@@ -6356,12 +6956,12 @@ def api_upload_session_put(sid):
         received = _session_received(row["id"])
         if offset != received:
             return jsonify({"success": False, "error_code": "offset_mismatch",
-                            "error": f"Expected offset {received}.",
+                            "error": _tr("errors.expected_offset", received=received),
                             "received": received}), 409
         length = request.content_length
         if length is not None and offset + length > row["size"]:
             return jsonify({"success": False, "error_code": "too_large",
-                            "error": "More bytes than the session's size.",
+                            "error": _tr("errors.more_bytes_than_the_session_s"),
                             "received": received}), 413
         written = 0
         try:
@@ -6375,7 +6975,7 @@ def api_upload_session_put(sid):
                     if offset + written + len(piece) > row["size"]:
                         f.truncate(offset)
                         return jsonify({"success": False, "error_code": "too_large",
-                                        "error": "More bytes than the session's size.",
+                                        "error": _tr("errors.more_bytes_than_the_session_s"),
                                         "received": offset}), 413
                     f.write(piece)
                     written += len(piece)
@@ -6383,11 +6983,11 @@ def api_upload_session_put(sid):
             if e.errno == errno.ENOSPC:
                 # keep what arrived: the uploader resumes from `received` once space is freed
                 return jsonify({"success": False, "error_code": "storage_full", "retry_after": 60,
-                                "error": "the server's disk is full; the upload resumes when space is freed",
+                                "error": _tr("errors.disk_full"),
                                 "received": _session_received(row["id"])}), 507
             access_logger.error(f"upload session {row['id']} write failed: {e}")
             return jsonify({"success": False, "error_code": "server_error",
-                            "error": "Could not store the chunk.",
+                            "error": _tr("errors.could_not_store_the_chunk"),
                             "received": _session_received(row["id"])}), 500
         received = offset + written
         def _upd():
@@ -6422,7 +7022,7 @@ def api_upload_session_complete(sid):
         received = _session_received(row["id"])
         if received != row["size"]:
             return jsonify({"success": False, "error_code": "incomplete",
-                            "error": f"Received {received} of {row['size']} bytes.",
+                            "error": _tr("errors.incomplete_upload", received=received, size=row['size']),
                             "received": received}), 409
         part = _session_part(row["id"])
         if row["sha256"]:
@@ -6448,7 +7048,7 @@ def api_upload_session_complete(sid):
         except OSError as e:
             access_logger.error(f"upload session {row['id']} hand-off failed: {e}")
             return jsonify({"success": False, "error_code": "server_error",
-                            "error": "Could not stage upload."}), 500
+                            "error": _tr("errors.could_not_stage_upload")}), 500
         _session_drop(row["id"])
     return _ingest_spooled(spool_path, orig_name, folder, row["metadata"], pred,
                            d.get("mode") or row["mode"])
@@ -6525,6 +7125,103 @@ def _move_file(rel_path: str, new_rel: str, content: str | None = None) -> tuple
         access_logger.warning(f"_move_file: re-index of {new_rel} failed")
     module_host.emit("file.renamed", old_rel=rel_path, new_rel=new_rel)
     return True, ""
+
+def _move_folder(src_rel: str, dst_rel: str) -> dict:
+    """! @brief Move (or rename) a whole folder: every file in it lands at the same place
+    under dst_rel. Library files and module kinds (books, music, ...) go through
+    _move_file, so their sidecars, rows, albums and module tables follow; any other
+    file is moved as it is. A file whose target exists, or that the access policies
+    don't let this user move, stays where it is and is reported. Folders emptied by
+    the move are removed. Modules with folder-keyed rows (folder comics) hear
+    folder.renamed.
+    @return {"success", "moved", "skipped": [{"rel_path", "error"}], "folder"}"""
+    src_rel = str(src_rel or "").replace("\\", "/").strip("/")
+    dst_rel = str(dst_rel or "").replace("\\", "/").strip("/")
+    src = get_safe_path(MEDIA_DIR, src_rel) if src_rel else None
+    dst = get_safe_path(MEDIA_DIR, dst_rel) if dst_rel else None
+    if not src or not os.path.isdir(src):
+        return {"success": False, "error": _tr("errors.folder_not_found")}
+    if not dst:
+        return {"success": False, "error": _tr("errors.rejected_target")}
+    if any(p.startswith(".") for p in src_rel.split("/") + dst_rel.split("/")):
+        return {"success": False, "error": _tr("errors.the_app_s_own_folders_can")}
+    if dst_rel == src_rel:
+        return {"success": True, "moved": 0, "skipped": [], "folder": dst_rel}
+    if (dst_rel + "/").startswith(src_rel + "/"):
+        return {"success": False, "error": _tr("errors.a_folder_can_t_move_into")}
+    if os.path.isfile(dst):
+        return {"success": False, "error": _tr("errors.a_file_has_that_name")}
+
+    files = []
+    for dirpath, _dirs, names in os.walk(src):
+        for n in names:
+            files.append(_rel(os.path.join(dirpath, n)))
+    module_kinds = mt.registered_exts("exts")
+    lib = [r for r in files if mt.is_library_file(r)]
+    moved, skipped = 0, []
+    held = set()      # stems of files that stayed: their sidecars stay with them
+
+    def _target(rel):
+        return dst_rel + rel[len(src_rel):]
+
+    def _allowed(rel, new_rel):
+        return module_host.check_path(rel, True) and module_host.check_path(new_rel, True)
+
+    # library files first: each takes its sidecars along
+    for rel in lib:
+        new_rel = _target(rel)
+        if not os.path.exists(get_safe_path(MEDIA_DIR, rel) or ""):
+            continue
+        ok, err = _move_file(rel, new_rel) if _allowed(rel, new_rel) else (False, "not allowed")
+        if ok:
+            moved += 1
+        else:
+            skipped.append({"rel_path": rel, "error": err})
+            held.add(os.path.splitext(rel)[0])
+    reported = {s["rel_path"] for s in skipped}
+    # then what is left: module kinds through _move_file, anything else as a plain file
+    for rel in files:
+        ap = get_safe_path(MEDIA_DIR, rel)
+        if not ap or not os.path.exists(ap) or rel in reported:
+            continue
+        if os.path.splitext(rel)[0] in held and rel.lower().endswith(tuple(mt.SIDECAR_EXTS)):
+            continue      # the sidecar of a file that stayed
+        new_rel = _target(rel)
+        if not _allowed(rel, new_rel):
+            skipped.append({"rel_path": rel, "error": _tr("errors.not_allowed")}); continue
+        if os.path.splitext(rel)[1].lower() in module_kinds:
+            ok, err = _move_file(rel, new_rel)
+        else:
+            np = get_safe_path(MEDIA_DIR, new_rel)
+            if os.path.exists(np):
+                ok, err = False, "target exists"
+            else:
+                os.makedirs(os.path.dirname(np), exist_ok=True)
+                shutil.move(ap, np)
+                ok, err = True, ""
+        if ok:
+            moved += 1
+        else:
+            skipped.append({"rel_path": rel, "error": err})
+    os.makedirs(dst, exist_ok=True)
+    # folders the move emptied go (deepest first); one that still holds a skipped file stays
+    for dirpath, _dirs, _names in sorted(os.walk(src), key=lambda t: -len(t[0])):
+        try:
+            os.rmdir(dirpath)
+        except OSError:
+            pass
+    module_host.emit("folder.renamed", old_folder=src_rel, new_folder=dst_rel)
+    return {"success": True, "moved": moved, "skipped": skipped, "folder": dst_rel}
+
+
+@app.route("/api/move_folder", methods=["POST"])
+@_auth.require_feature("data.move", level="write", action="move_folder",
+                       fields=("folder", "new_folder"))
+def api_move_folder():
+    """! @brief POST {folder, new_folder}: move or rename a whole folder (_move_folder)."""
+    d = request.json or {}
+    return jsonify(_move_folder(d.get("folder", ""), d.get("new_folder", "")))
+
 
 @app.route("/api/move", methods=["POST"])
 @_auth.require_feature("data.move", level="write", action="move_file",
@@ -6621,8 +7318,20 @@ def api_file(filename):
                 return jsonify({"success": False, "preparing": True, **(extra or {})}), 202
             if path != fp:
                 return send_file(path, mimetype=extra, conditional=True)
+        if (mt.is_video(fp) and os.path.splitext(fp)[1].lower() in mt.STREAM_EXTS
+                and media_encoding is not None and hasattr(media_encoding, "video_original_path")):
+            # stored as separate streams: the original is the file rebuilt from its parts
+            whole = media_encoding.video_original_path(filename, fp)
+            if whole and whole != fp:
+                return send_file(whole, mimetype="video/x-matroska", conditional=True,
+                                 download_name=os.path.splitext(os.path.basename(fp))[0] + ".mkv")
         # conditional=True: Range requests, so <video> can seek
-        return send_file(fp, mimetype=mt.mime_for(filename), conditional=True)
+        resp = send_file(fp, mimetype=mt.mime_for(filename), conditional=True)
+        if mt.is_svg(fp):
+            # an SVG opened directly must not run its scripts on this origin
+            resp.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
     access_logger.error("api_file: not found on disk %r", filename)
     return "",404
 
@@ -6686,10 +7395,10 @@ def api_jxl_frames(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp) or mt.kind(fp) != 'image':
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     info = mt.jxl_anim_info(fp)
     if not info.get("animated"):
-        return jsonify({"success": False, "error": "not animated"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_animated")}), 400
     n = info.get("n_frames") or 0
     idxs = mt.jxl_keyframe_indices(n)
     delays = _read_anim_delays_from_xmp(os.path.splitext(fp)[0] + '.xmp')
@@ -6727,20 +7436,20 @@ def api_jxl_track(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp) or mt.kind(fp) != 'image':
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     info = mt.jxl_anim_info(fp)
     if not info.get("animated"):
-        return jsonify({"success": False, "error": "not animated"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_animated")}), 400
     body = request.get_json(silent=True) or {}
     in_tracks = body.get("tracks") or []
     if not in_tracks:
-        return jsonify({"success": False, "error": "no boxes to track"}), 400
+        return jsonify({"success": False, "error": _tr("errors.no_boxes_to_track")}), 400
 
     n = info.get("n_frames") or 0
     idxs = mt.jxl_keyframe_indices(n)
     frames = mt.jxl_decode_frames(fp, idxs)
     if not frames:
-        return jsonify({"success": False, "error": "decode failed"}), 422
+        return jsonify({"success": False, "error": _tr("errors.decode_failed")}), 422
 
     delays = _read_anim_delays_from_xmp(os.path.splitext(fp)[0] + '.xmp')
     dl = (delays or {}).get("delays_ms")
@@ -6805,39 +7514,96 @@ def api_jxl_track(filename):
         })
     return jsonify({"success": True, "tracks": out})
 
+## @brief Disk cache of /api/crop results (disposable): decoding a full-size original
+# for every face chip would be slow, and the same chips come back on every visit.
+_CROP_CACHE_DIR = os.path.join(os.path.dirname(DB_PATH), ".crop_cache")
+_CROP_CACHE_MAX = 50000
+
+
+def _crop_cache_prune():
+    """! @brief Drop the oldest half of the crop cache once it outgrows _CROP_CACHE_MAX."""
+    try:
+        names = os.listdir(_CROP_CACHE_DIR)
+        if len(names) <= _CROP_CACHE_MAX:
+            return
+        paths = sorted((os.path.join(_CROP_CACHE_DIR, n) for n in names), key=_getmtime_loose)
+        for p in paths[: len(paths) // 2]:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 @app.route("/api/crop")
 @_auth.require_feature("tab.gallery")
 def api_crop():
-    """! @brief A downscaled JPEG of one normalised box of an image.
-    Query: file, cx, cy, w, h.
+    """! @brief A JPEG of one normalised box of an image, cut from the original (a
+    video: from its poster frame), so a small face is as sharp as the file allows.
+    Query: file, cx, cy, w, h, size (longest side in px, 32..512, default 128).
     """
     fn = request.args.get("file", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
         return "", 404
     try:
-        img = read_jxl(fp)
-        if img is None:
-            return "", 404
-        bgr = _to_bgr(img); H, W = bgr.shape[:2]
         cx = float(request.args.get("cx", .5)); cy = float(request.args.get("cy", .5))
         w  = float(request.args.get("w", 1.));  h  = float(request.args.get("h", 1.))
-        x1 = max(0, int((cx - w / 2) * W)); y1 = max(0, int((cy - h / 2) * H))
-        x2 = min(W, int((cx + w / 2) * W)); y2 = min(H, int((cy + h / 2) * H))
-        if x2 - x1 < 2 or y2 - y1 < 2:
-            return "", 404
-        crop = bgr[y1:y2, x1:x2]
-        scale = 128 / max(crop.shape[0], crop.shape[1])
-        if scale < 1:
-            crop = cv2.resize(crop, (int(crop.shape[1] * scale), int(crop.shape[0] * scale)),
-                              interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if not ok:
-            return "", 500
-        return Response(buf.tobytes(), mimetype="image/jpeg")
-    except Exception as e:
-        access_logger.warning(f"api_crop {fn}: {e}")
-        return "", 500
+        size = max(32, min(512, int(float(request.args.get("size", 128)))))
+    except (TypeError, ValueError):
+        return "", 400
+    mtime = _getmtime_loose(fp)
+    key = hashlib.sha1(f"{fn}|{mtime}|{cx:.5f}|{cy:.5f}|{w:.5f}|{h:.5f}|{size}".encode()).hexdigest()
+    etag = key[:24]
+    inm = request.headers.get("If-None-Match")
+    if inm and etag in [t.strip().strip('"') for t in inm.split(",")]:
+        resp = app.response_class(status=304)
+    else:
+        cached = os.path.join(_CROP_CACHE_DIR, key + ".jpg")
+        data = _read_bytes_loose(cached) if os.path.exists(cached) else None
+        if not data:
+            try:
+                img = read_jxl(fp)
+                if img is None:      # a video, or a format only the thumbnailer reads
+                    tb = _make_thumb_bytes(fp)
+                    img = cv2.imdecode(np.frombuffer(tb, np.uint8), cv2.IMREAD_COLOR) if tb else None
+                    bgr = img
+                else:
+                    bgr = _to_bgr(img)
+                if bgr is None:
+                    return "", 404
+                H, W = bgr.shape[:2]
+                x1 = max(0, int((cx - w / 2) * W)); y1 = max(0, int((cy - h / 2) * H))
+                x2 = min(W, int((cx + w / 2) * W)); y2 = min(H, int((cy + h / 2) * H))
+                if x2 - x1 < 2 or y2 - y1 < 2:
+                    return "", 404
+                crop = bgr[y1:y2, x1:x2]
+                scale = size / max(crop.shape[0], crop.shape[1])
+                if scale < 1:
+                    crop = cv2.resize(crop, (max(1, int(crop.shape[1] * scale)), max(1, int(crop.shape[0] * scale))),
+                                      interpolation=cv2.INTER_AREA)
+                ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                if not ok:
+                    return "", 500
+                data = buf.tobytes()
+                try:
+                    os.makedirs(_CROP_CACHE_DIR, exist_ok=True)
+                    with open(cached + ".tmp", "wb") as f:
+                        f.write(data)
+                    os.replace(cached + ".tmp", cached)
+                    if random.random() < 0.01:
+                        _crop_cache_prune()
+                except OSError as e:
+                    access_logger.warning(f"api_crop cache {fn}: {e}")
+            except Exception as e:
+                access_logger.warning(f"api_crop {fn}: {e}")
+                return "", 500
+        resp = Response(data, mimetype="image/jpeg")
+    # the URL names the box and size, and the ETag the file's version
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    resp.headers["ETag"] = f'"{etag}"'
+    return resp
 
 @app.route("/api/video_tracks/<path:filename>", methods=["GET"])
 @_auth.require_feature("annot.boxes")
@@ -6845,9 +7611,9 @@ def api_video_tracks_get(filename):
     """! @brief A video's tracks; ?t=<sec> also returns the boxes visible then."""
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
     doc = vt.load(fp)
     resp = {"success": True, "tracks": doc["tracks"], "labels": vt.labels(doc)}
     t = request.args.get("t")
@@ -6862,9 +7628,9 @@ def api_video_tracks_set(filename):
     """! @brief Replace a video's tracks document (only the sidecar is written)."""
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
     doc = request.json or {}
     try:
         saved = vt.save(fp, doc)
@@ -6888,13 +7654,13 @@ def api_video_detect(filename):
     """
     fp = get_safe_path(MEDIA_DIR, filename)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": _tr("errors.not_found")}), 404
     if not mt.is_video(filename):
-        return jsonify({"success": False, "error": "not a video"}), 400
+        return jsonify({"success": False, "error": _tr("errors.not_a_video")}), 400
 
     dur = mt.video_duration(fp) or 0.0
     if dur <= 0:
-        return jsonify({"success": False, "error": "could not read video duration"}), 422
+        return jsonify({"success": False, "error": _tr("errors.could_not_read_video_duration")}), 422
 
     # ~2 frames per second, at most 48
     n = max(2, min(48, int(dur / 0.5)))
@@ -6913,7 +7679,7 @@ def api_video_detect(filename):
 
     cap = cv2.VideoCapture(fp)
     if not cap.isOpened():
-        return jsonify({"success": False, "error": "could not open video"}), 422
+        return jsonify({"success": False, "error": _tr("errors.could_not_open_video")}), 422
 
     tracks = []  # {id, label, class_name, keyframes, _last}
     counters = {}
@@ -7064,7 +7830,7 @@ def api_metadata():
             return not u.get("is_admin") and not features.has_level(
                 u.get("features") or {}, key, "write")
         if all(_denied(k) for k in ("annot.description", "annot.tags", "annot.boxes")):
-            return jsonify({"error": "feature not permitted"}), 403
+            return jsonify({"error": _tr("errors.feature_not_permitted")}), 403
         tags = d.get("tags", [])
         desc = d.get("description", "")
         regions = d.get("regions", [])
@@ -7162,7 +7928,7 @@ def api_tiers_status():
 @app.route("/api/tiers/rebalance", methods=["POST"])
 @_auth.require_feature("settings.storage", level="write", action="tiers_rebalance")
 def api_tiers_rebalance():
-    tiering.rebalance(block=False)
+    tiering.rebalance(block=False, manual=True)
     return jsonify({"success": True})
 
 @app.route("/api/tiers/cancel", methods=["POST"])
@@ -7218,9 +7984,59 @@ def _delete_file(rel_path, permanent=False):
 _sync_lock = threading.Lock()
 _sync_state = {"running": False, "mode": "", "phase": "", "done": 0, "total": 0,
                "started": None, "finished": None, "result": None, "error": None}
+## @brief Set while no sync runs; boot waits on it before starting the workers.
+_sync_done = threading.Event()
+_sync_done.set()
 ## @brief A sync the launch check asked for, started once the server is up: {"mode", "reason"}.
 _scheduled_sync = {"mode": None, "reason": ""}
 LAUNCH_MARKER = os.path.join(MEDIA_DIR, ".cim", "last_launch")
+
+# -- restart -------------------------------------------------------------------------------
+## @brief Exit status meaning "start me again": run.sh, run.bat, entrypoint.sh, service.py run
+# (systemd, the Windows service, the scheduled tasks) and the desktop app (desktop/server.py)
+# relaunch on it, rerunning their steps (module deps, native build check) first.
+RESTART_EXIT = 75
+## @brief This process: /api/state carries it, so a page sees the restarted server.
+BOOT_ID = uuid.uuid4().hex
+_restart_requested = threading.Event()
+
+
+def _restartable():
+    """! @brief Was this server started by a launcher that starts it again (CIM_RESTARTABLE)?
+    A bare `python manager.py` is not: it would only stop."""
+    return os.environ.get("CIM_RESTARTABLE") == "1"
+
+
+def _request_restart():
+    """! @brief Stop serving a moment after the reply is sent; the main thread then exits
+    with RESTART_EXIT, its shutdown hooks run as on Ctrl+C."""
+    _restart_requested.set()
+    access_logger.info("Restart requested: stopping the server")
+
+    def stop():
+        time.sleep(0.5)
+        _thread.interrupt_main()
+    threading.Thread(target=stop, daemon=True, name="cim-restart").start()
+
+
+def _restart_status():
+    if _restartable():
+        return {"lines": [_tr("server_restart.ready", "Restarting stops every running job; "
+                                                      "unfinished ones resume after the start.")]}
+    return {"lines": [_tr("server_restart.unsupervised",
+                          "Started without a launcher (python manager.py): it would only stop. "
+                          "Start it with run.sh / run.bat, the service or the desktop app.")]}
+
+
+def _restart_action(body):
+    if not _restartable():
+        return {"success": False, "error": _tr("server_restart.unsupervised_short",
+                                               "started without a launcher: restart it where it was started")}
+    audit("server.restart", "")
+    _request_restart()
+    return {"message": _tr("server_restart.restarting", "Restarting..."), "reconnect": True,
+            "boot_id": BOOT_ID}
+
 
 def _meta_get(db, key):
     """! @brief A cim_meta value, or None."""
@@ -7328,7 +8144,7 @@ def api_job(job_id):
     """! @brief A bulk job's progress: {id, label, total, done, errors, counts, running, started, finished}."""
     j = job_status(job_id)
     if j is None:
-        return jsonify({"success": False, "error": "no such job"}), 404
+        return jsonify({"success": False, "error": _tr("errors.no_such_job")}), 404
     return jsonify({"success": True, "job": j})
 
 def sync_status() -> dict:
@@ -7348,6 +8164,7 @@ def start_sync(mode: str = "quick") -> bool:
             return False
         _sync_state.update(running=True, mode=mode, phase="starting", done=0, total=0,
                            started=time.time(), finished=None, result=None, error=None)
+        _sync_done.clear()
     threading.Thread(target=_run_sync, args=(mode,), daemon=True, name="cim-sync").start()
     return True
 
@@ -7462,6 +8279,7 @@ def _run_sync(mode: str) -> None:
     with _sync_lock:
         _sync_state.update(running=False, phase="done" if not error else "error",
                            finished=time.time(), result=result, error=error)
+        _sync_done.set()
     module_host.set_status(summary)
     access_logger.info(summary)
     try:
@@ -7529,9 +8347,9 @@ def api_sync():
     """
     mode = str((request.get_json(silent=True) or {}).get("mode") or "quick")
     if mode not in ("quick", "full"):
-        return jsonify({"success": False, "error": "mode must be quick or full"}), 400
+        return jsonify({"success": False, "error": _tr("errors.mode_must_be_quick_or_full")}), 400
     if not start_sync(mode):
-        return jsonify({"success": False, "started": False, "error": "a sync is already running",
+        return jsonify({"success": False, "started": False, "error": _tr("errors.a_sync_is_already_running"),
                         "status": sync_status()}), 409
     return jsonify({"success": True, "started": True, "status": sync_status()})
 
@@ -7563,9 +8381,9 @@ def api_tag_review():
     action = d.get("action", "accept")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     if not tag:
-        return jsonify({"success": False, "error": "No tag given."})
+        return jsonify({"success": False, "error": _tr("errors.no_tag_given")})
     meta = read_metadata(fp)
     out, found = [], False
     for t in meta["tags"]:
@@ -7589,7 +8407,7 @@ def api_confirm_all_tags():
     fn = (request.json or {}).get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     out = [make_tag(t, confirmed=True) for t in meta["tags"]]
     update_file(fp, set={"tags": out}, meta=meta)
@@ -7621,7 +8439,7 @@ def bulk_tag():
     filenames = request.json.get("filenames", [])
     new_tags  = [t.strip() for t in request.json.get("tags", []) if t.strip()]
     if not filenames or not new_tags:
-        return jsonify({"success": False, "error": "Need filenames and tags."})
+        return jsonify({"success": False, "error": _tr("errors.need_filenames_and_tags")})
     items, errors = _resolve_bulk(filenames)
     tags = [make_tag(tag_name(t), confirmed=True) for t in new_tags]
 
@@ -7641,7 +8459,7 @@ def bulk_untag():
     filenames = request.json.get("filenames", [])
     drop = {tag_name(t).lower() for t in request.json.get("tags", []) if t.strip()}
     if not filenames or not drop:
-        return jsonify({"success": False, "error": "Need filenames and tags."})
+        return jsonify({"success": False, "error": _tr("errors.need_filenames_and_tags")})
     items, errors = _resolve_bulk(filenames)
 
     def work(item, job):
@@ -7675,7 +8493,7 @@ def api_audit_log():
     """! @brief The tail of the audit log (admin only)."""
     u = g.get("user") or {}
     if not u.get("is_admin"):
-        return jsonify({"error": "admin only"}), 403
+        return jsonify({"error": _tr("errors.admin_only")}), 403
     try:
         n = min(int(request.args.get("lines", 500)), 5000)
     except Exception:
@@ -7759,7 +8577,7 @@ def api_flag():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     delete = bool(request.json.get("delete", False))
     reason = str(request.json.get("reason", ""))[:300]
     update_file(fp, set={"flag": {"delete": delete, "reason": reason}})
@@ -7777,7 +8595,7 @@ def api_review_boxes():
     decisions = d.get("decisions", []) or []
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     regions = list(meta.get("regions", []))
 
@@ -7819,7 +8637,7 @@ def api_confirm_all():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": _tr("errors.file_not_found")})
     meta = read_metadata(fp)
     regions = [{**r, "confirmed": True} for r in meta["regions"]]
     update_file(fp, set={"regions": regions}, meta=meta)
@@ -7839,9 +8657,10 @@ def bulk_box():
         "Identify the main subjects/objects in this image and return a bounding "
         "box for each, with a short class_name. Coordinates normalised 0..1.")
     if method == "yolo" and (not model or not os.path.exists(model)):
-        return jsonify({"success": False, "error": "Invalid YOLO model."})
-    if method == "llm" and (not state.get("oai_endpoint") or not state.get("oai_model")):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": _tr("errors.invalid_yolo_model")})
+    _llm = module_host.get_service("llm") if method == "llm" else None
+    if method == "llm" and (_llm is None or not _llm.get("configured", lambda: True)()):
+        return jsonify({"success": False, "error": _tr("errors.llm_not_configured")})
 
     yolo = _load_yolo(model) if method == "yolo" else None
     detect = None
@@ -7849,7 +8668,7 @@ def bulk_box():
         try:
             detect = modules.broker.request("detect")
         except Exception as e:
-            return jsonify({"success": False, "error": f"No detection model: {e}"})
+            return jsonify({"success": False, "error": _tr("errors.no_detection_model", error=e)})
     items, errors = _resolve_bulk(filenames)
 
     def work(item, job):
@@ -7900,18 +8719,6 @@ def bulk_box():
     return jsonify({"success": True, "done": res["done"], "boxed": res["counts"].get("boxed", 0),
                     "errors": res["errors"]})
 
-def _bodies():
-    """! @brief The bodies module's service, or None."""
-    return module_host.get_service("bodies") if 'module_host' in globals() else None
-
-def _body_on():
-    b = _bodies()
-    return bool(b and b["enabled"]())
-
-def _faces():
-    """! @brief The faces module's service, or None."""
-    return module_host.get_service("faces") if 'module_host' in globals() else None
-
 def _embedding_iter():
     """! @brief The embedding module's image-embedding iterator, or None."""
     svc = module_host.get_service("embedding") if 'module_host' in globals() else None
@@ -7926,33 +8733,39 @@ AI_TARGET_LABELS = [("description", "📝 Description"), ("tags", "🏷 Tags"), 
 
 
 def _ai_sources():
-    for g in module_host.ai_action_groups:
-        if g["module_id"] and not module_registry.is_enabled(g["module_id"]):
+    for grp in module_host.ai_action_groups:
+        if grp["module_id"] and not module_registry.is_enabled(grp["module_id"]):
             continue
         try:
-            acts = list(g["list"]() or [])
+            acts = list(grp["list"]() or [])
         except Exception as e:
-            access_logger.error(f"ai actions {g['source']}: {e}"); acts = []
+            access_logger.error(f"ai actions {grp['source']}: {e}"); acts = []
         for a in acts:
-            yield g, a
+            yield grp, a
 
 
 def _ai_groups():
     """! @brief [{target, label, actions: [{id, label}]}]: fixed target order, unknown last, empty dropped."""
     by = {}
-    for g, a in _ai_sources():
+    for grp, a in _ai_sources():
+        # "<module>.ai_actions.<source>_<id>"; the action's own label is the default
+        label = a.get("label") or str(a["id"])
+        key = f"{_module_ns(grp.get('module_id'))}ai_actions.{_kid(grp['source'])}_{_kid(a['id'])}"
         by.setdefault(str(a.get("target") or "description"), []).append(
-            {"id": f"{g['source']}:{a['id']}", "label": a.get("label") or a["id"]})
+            {"id": f"{grp['source']}:{a['id']}", "label": _tr(key, label) if has_request_context() else label})
     order = [t for t, _ in AI_TARGET_LABELS] + sorted(t for t in by if t not in dict(AI_TARGET_LABELS))
     labels = dict(AI_TARGET_LABELS)
-    return [{"target": t, "label": labels.get(t, t.title()), "actions": by[t]} for t in order if by.get(t)]
+    def target_label(t):
+        lbl = labels.get(t, t.title())
+        return _tr(f"ai.targets.{_kid(t)}", lbl) if has_request_context() else lbl
+    return [{"target": t, "label": target_label(t), "actions": by[t]} for t in order if by.get(t)]
 
 
 def _ai_resolve(action_id):
     src, _, aid = str(action_id or "").partition(":")
-    for g, a in _ai_sources():
-        if g["source"] == src and str(a["id"]) == aid:
-            return g, a
+    for grp, a in _ai_sources():
+        if grp["source"] == src and str(a["id"]) == aid:
+            return grp, a
     return None, None
 
 
@@ -7985,10 +8798,10 @@ def api_ai_run():
     d = request.json or {}
     g, a = _ai_resolve(d.get("action"))
     if not g:
-        return jsonify({"success": False, "error": "Unknown AI action."})
+        return jsonify({"success": False, "error": _tr("errors.unknown_ai_action")})
     files = d.get("filenames") or ([d["filename"]] if d.get("filename") else [])
     if not files:
-        return jsonify({"success": False, "error": "No file."})
+        return jsonify({"success": False, "error": _tr("errors.no_file")})
     bulk = "filenames" in d
     items, missing = _resolve_bulk(files)
     errors = [f"{fn}: not found" for fn in missing]
@@ -8003,7 +8816,7 @@ def api_ai_run():
 
     if not bulk:  # the editor applies single runs itself
         if not items:
-            return jsonify({"success": False, "error": errors[0] if errors else "failed"})
+            return jsonify({"success": False, "error": errors[0] if errors else _tr("errors.failed")})
         fn, fp = items[0]
         try:
             _meta, out = _run_one(fp)
@@ -8036,7 +8849,7 @@ def api_box_labels():
 @app.route("/tailwind")
 def get_tailwind():
     if not os.path.exists('static/tailwindcss.js'):
-        return jsonify({"error":"not found"}),404
+        return jsonify({"error":_tr("errors.not_found")}),404
     return open('static/tailwindcss.js').read(),200,{'Content-Type':'application/javascript'}
 
 # -- precompiled Tailwind --
@@ -8089,6 +8902,7 @@ def _inject_tailwind():
 # Everything a module needs from the core, as one namespace handed over on
 # host.core. Add here instead of letting modules import manager.
 _core_api = SimpleNamespace(
+    t=_tr, lang=_lang,
     run_bulk=run_bulk, resolve_bulk=_resolve_bulk, bulk_reply=_bulk_reply,
     detect_boxes=_detect_obb_or_box, refresh_model_groups=populate_model_selector,
     meta_cache_drop=_meta_cache_drop, folder_scope_clause=_folder_scope_clause,
@@ -8115,11 +8929,12 @@ _core_api = SimpleNamespace(
     current_user=lambda: (getattr(g, "user", None) or {}).get("username", ""),
     object_grouping=og,
     ingest_inline=_process_spooled_inline, enqueue_spooled_upload=_enqueue_spooled_upload,
+    upload_context=lambda: _upload_ctx(),
     file_albums=_file_albums, set_file_albums=_set_file_albums, delete_file=_delete_file,
     album_create=_album_create, album_add=_album_add, album_remove=_album_remove,
     album_set_description=_album_set_description, album_set_cover=_album_set_cover,
     album_list=lambda: _album_list(),
-    move_file=_move_file,
+    move_file=_move_file, upload_file=_upload_file,
     get_file_row=_get_file_row, thumb_bytes=thumb_bytes, thumb_reset=_thumb_reset,
     files_where=_files_where,
     user_setting=lambda key, username=None: _user_setting(key, username),
@@ -8127,6 +8942,12 @@ _core_api = SimpleNamespace(
     storage_limit_reason=lambda max_age=60.0: _storage_limit_reason(max_age),
     start_sync=start_sync, sync_status=sync_status,
     image_adjust=_image_adjust, jxl_orientation=_jxl_orientation,
+    # is a plugin registered on this server (True for None = the core)
+    module_loaded=lambda module_id: module_id is None or bool(
+        module_registry._plugins.get(module_id) is not None and module_registry._plugins[module_id].registered),
+    # {feature: False} for what this machine can't run (a missing package), see capabilities
+    capability_denials=lambda: capabilities.capability_denials(),
+    poll_paths=_POLL_PATHS,
 )
 
 module_host = modules.host.Host(
@@ -8143,6 +8964,10 @@ module_host = modules.host.Host(
     core=_core_api,
     media=mt,
 )
+# cached gallery provider results (_provider_results) are dropped on any library change
+for _evt in ("file.index", "file.indexed", "file.deleted", "file.renamed", "file.metadata_changed",
+             "folder.renamed", "upload.stored", "library.sync", "library.reconcile", "file.trash"):
+    module_host.on(_evt, _provider_results_stale)
 
 ## @brief Serve modules' static assets at /modules/<id>/static/<file>.
 @app.route("/modules/<module_id>/static/<path:filename>")
@@ -8159,8 +8984,7 @@ def module_static(module_id, filename):
     if not filename.lower().endswith((".js", ".css", ".map", ".svg", ".png",
                                       ".woff", ".woff2")):
         return ("forbidden", 403)
-    from flask import send_file as _send_file
-    return _send_file(fp)
+    return send_file(fp)
 
 # Core modules register first (the loader doesn't discover them), then enabled
 # plugins in dependency order. Then the core's own AI action.
@@ -8197,18 +9021,20 @@ modules.config.declare("upload_session_hours", default=24, owner="core",
                        validate=lambda v: max(1, min(24 * 30, int(float(v)))))
 modules.config.declare("upload_janitor_minutes", default=60, owner="core",
                        validate=lambda v: max(5, min(24 * 60, int(float(v)))))
+# Settings -> General, at the top: every front end draws it (a declared section)
+module_host.add_settings_section(
+    "general", "server", title="Server", status=_restart_status, placement="top", order=0,
+    feature="settings.modules",
+    actions=[{"id": "restart", "label": "Restart server", "run": _restart_action, "variant": "danger",
+              "confirm": "Restart the server now? Everyone using it is disconnected for a moment.",
+              "title": "Stop and start the server: applies module changes and restart-only settings"}])
 module_host.add_settings_field(
-    key="upload_validate", label="Verify uploads (sha256)", kind="toggle", section="system",
-    help="The web uploader and upload.py send each file's sha256 and the server refuses "
-         "a file whose bytes differ (the client sends it again).")
+    key="upload_validate", label="Verify uploads (sha256)", kind="toggle", section="system")
 module_host.add_settings_field(
-    key="upload_session_hours", label="Resume uploads for (hours)", kind="number", section="system",
-    help="An interrupted chunked upload can resume this long; then its partial bytes are deleted.")
+    key="upload_session_hours", label="Resume uploads for (hours)", kind="number", section="system")
 module_host.add_settings_field(
     key="upload_janitor_minutes", label="Upload spool clean-up (minutes)", kind="number",
-    section="system",
-    help="At most this often (and only when there is something to do) the spool janitor "
-         "retries failed uploads, removes finished ones and drops expired sessions.")
+    section="system")
 # storage limits (Settings -> Storage, "Limits"): what this app may hold in total, and the free
 # space downloads keep on the drive. Both stop new data coming in (fetch, browser uploads);
 # the upload spool keeps ingesting, since its files are already here.
@@ -8220,13 +9046,10 @@ modules.config.declare("library_max_gb", default=0, owner="core",
                        validate=lambda v: max(0.0, float(v or 0)))
 module_host.add_settings_field(
     key="library_max_gb", label="Max total size (GB)", kind="number", pane="storage", section="limits",
-    help="Everything this app stores: library files (media and tiers), database, thumbnails, video copies, "
-         "re-encode backups, trash. When reached, fetch pauses and browser uploads wait; both resume by "
-         "themselves when space is freed. 0 = no limit.")
+    help="0 = no limit.")
 module_host.add_settings_field(
     key="min_free_gb", label="Keep free on the drive (GB)", kind="number", pane="storage", section="limits",
-    help="Fetch and model downloads pause while the drive has less free space than this "
-         "(the whole drive, other programs included). 0 = automatic: 10 GB on drives over 1 TB, else 1 GB.")
+    help="0 = automatic.")
 module_host.on_startup(lambda: _set_min_free(state.get("min_free_gb")))
 
 def _storage_limit_reason(max_age=60.0) -> str:
@@ -8241,8 +9064,8 @@ def _storage_limit_reason(max_age=60.0) -> str:
         access_logger.error(f"storage usage: {e}")
         return ""
     if used >= cap * (1 << 30):
-        return (f"storage limit reached: this app holds {used / (1 << 30):.1f} GB of its "
-                f"{cap:g} GB maximum (Settings > Storage)")
+        return _tr("storage.errors.limit_reached", "storage limit reached ({used} of {cap} GB)",
+                   used=f"{used / (1 << 30):.1f}", cap=f"{cap:g}")
     return ""
 
 def _storage_full_reply(reason):
@@ -8268,7 +9091,7 @@ for _t, _k in (
         ("upload_queue", "state"),          # ingest jobs in flight
         ("cim_meta", "state")):
     module_host.declare_table(_t, _k)
-for _t in ("auth_users", "auth_groups", "auth_sessions"):
+for _t in ("auth_users", "auth_groups", "auth_user_groups", "auth_sessions"):
     module_host.declare_table(_t, "state", module_id="auth")
 # album description / sort / cover and manual positions come back from the files on a pull
 module_host.on("library.sync", _album_restore)
@@ -8277,16 +9100,37 @@ modules.config.declare("search_quick_filters", default=state["search_quick_filte
 _QF_COLUMNS = [{"key": "label", "label": "Label", "placeholder": "Untagged"},
                {"key": "query", "label": "Query", "placeholder": "is:untagged"}]
 module_host.add_settings_field(
-    key="search_quick_filters", label="Search quick-filters (default for users who haven't set their own)",
+    key="search_quick_filters", label="Search quick-filters (default)",
     kind="rows", columns=_QF_COLUMNS, section="defaults",
-    help="Chips shown when the search box is focused. Query is any search expression "
-         "(line:failure, is:untagged, date:2026).")
+    help="Query is any search, e.g. is:untagged.")
 module_host.add_user_setting(
     "search_quick_filters", label="Search quick-filters", kind="rows", columns=_QF_COLUMNS,
     default=lambda _u: state.get("search_quick_filters") or [], validate=_clean_quick_filters,
-    help="Chips shown when the search box is focused. Reset to go back to the default list.",
     order=50)
+def _clean_language(v):
+    v = str(v or "").strip()
+    if v not in {c["code"] for c in catalog.languages()}:
+        raise ValueError(f"no translation for {v!r}")
+    return v
+module_host.add_user_setting(
+    "language", label="Language", kind="select", order=10, validate=_clean_language,
+    options=lambda: [{"value": c["code"], "label": c["name"]} for c in catalog.languages()],
+    default=lambda _u: catalog.best_match(request.accept_languages.values()) if has_request_context()
+    else i18n.DEFAULT)
 module_registry.register_all(module_host)
+# Libraries in the gallery: which library sections (music, books, movies, ...) the gallery
+# shows. The admin sets the default (Settings -> General, defaults), each user their own.
+modules.config.declare("gallery_libraries", default={}, validate=_clean_gallery_libraries, owner="core")
+module_host.add_settings_field(
+    key="gallery_libraries", label="Libraries in the gallery (default)", kind="checks",
+    options=_gallery_library_options, section="defaults",
+    help="Unchecked libraries stay in their own tab and out of the gallery.")
+module_host.add_user_setting(
+    "gallery_libraries", label="Libraries in the gallery", kind="checks",
+    options=_gallery_library_options, validate=_clean_gallery_libraries, order=60,
+    default=lambda _u: {s: s in _gallery_sections_shown_default() for s in mt.library_sections()},
+    help="Unchecked libraries stay in their own tab and out of the gallery.")
+module_host.gallery_sections_shown = _gallery_sections_shown
 
 @app.after_request
 def _asset_cache_headers(resp):
@@ -8325,11 +9169,6 @@ state["media_storage"] = media_encoding.media_prefs()
 state["filename_cleanup"] = dict(mt._FILENAME_PREFS)
 
 state["model_selection"] = modules.broker.init_selection(state.get("model_selection"))
-# legacy iqa_model -> broker selection
-_legacy_iqa = state.get("iqa_model")
-if _legacy_iqa and "iqa" not in state["model_selection"]:
-    if modules.broker.select("iqa", _legacy_iqa)[0]:
-        state["model_selection"] = modules.broker.current_selection()
 
 # module tables and their checks, after the core schema
 try:
@@ -8402,10 +9241,64 @@ def static_build(filename):
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return resp
 
+def _kid(x) -> str:
+    """! @brief An id as one catalog key segment ("embed.audio" -> "embed_audio")."""
+    return str(x).replace(".", "_")
+
+def _tr_ui(kind, e) -> dict:
+    """! @brief One declared-UI entry with its texts in the request's language, under
+    "<module>.<kind>.<id>." (left_tabs, controls_tabs, buttons, sections, import_tabs,
+    tile_badges); the declared English is the default, so nothing changes until a
+    catalog has the key."""
+    e = dict(e)
+    if not has_request_context():
+        return e
+    ns = _module_ns(e.get("module_id"))
+    def tr(key, val):
+        return _tr(ns + key, val) if isinstance(val, str) and val else val
+    if kind in ("left_tabs", "controls_tabs"):
+        e["label"] = tr(f"{kind}.{_kid(e['id'])}", e.get("label"))
+    elif kind == "buttons":
+        b = f"buttons.{_kid(e['id'])}."
+        for k in ("label", "title", "confirm", "busy"):
+            e[k] = tr(b + k, e.get(k))
+        e["options"] = [dict(o, label=tr(f"{b}options.{_kid(o.get('value'))}", o.get("label")))
+                        if isinstance(o, dict) else o for o in e.get("options") or []]
+    elif kind == "sections":
+        s = f"sections.{_kid(e['id'])}."
+        for k in ("title", "text"):
+            e[k] = tr(s + k, e.get(k))
+        e["actions"] = [dict(a, **{k: tr(f"{s}actions.{_kid(a.get('id'))}.{k}", a.get(k))
+                                   for k in ("label", "title", "confirm", "lead") if a.get(k)})
+                        for a in e.get("actions") or []]
+    elif kind == "import_tabs":
+        t = f"import_tabs.{_kid(e['tab'])}."
+        e["title"] = tr(t + "title", e.get("title"))
+        e["intro"] = tr(t + "intro", e.get("intro"))
+        e["sourcesLabel"] = tr(t + "sources", e.get("sourcesLabel"))
+        e["addLabel"] = tr(t + "add", e.get("addLabel"))
+        fields = []
+        for f in e.get("fields") or []:
+            f = dict(f)
+            fk = f"{t}fields.{_kid(f.get('key'))}."
+            for k in ("label", "help", "placeholder"):
+                f[k] = tr(fk + k, f.get(k))
+            if isinstance(f.get("options"), list):
+                f["options"] = [[o[0], tr(f"{fk}options.{_kid(o[0])}", o[1])]
+                                if isinstance(o, (list, tuple)) and len(o) > 1 else o for o in f["options"]]
+            fields.append(f)
+        e["fields"] = fields
+    elif kind == "tile_badges":
+        bt = f"tile_badges.{_kid(e.get('field'))}."
+        e["text"] = tr(bt + "text", e.get("text"))
+        e["title"] = tr(bt + "title", e.get("title"))
+    return e
+
 def _module_ui() -> dict:
     """! @brief The declared UI of the enabled modules (host.add_button, add_settings_section,
-    register_left_pane / register_controls_pane tabs, add_tile_badge) for the page's module_ui.js."""
-    return {k: [dict(e) for e in v if not e["module_id"] or module_registry.is_enabled(e["module_id"])]
+    register_left_pane / register_controls_pane tabs, add_tile_badge) for the page's
+    module_ui.js, its texts in the request's language (_tr_ui)."""
+    return {k: [_tr_ui(k, e) for e in v if not e["module_id"] or module_registry.is_enabled(e["module_id"])]
             for k, v in module_host.ui.items()}
 
 @app.route("/api/module_ui")
@@ -8418,6 +9311,23 @@ def _inject_page_assets():
     module_assets: what modules.js injects (saves the /api/module_assets round trip)."""
     core = [_bundles["core_js"]] if _bundles.get("core_js") else [f"/static/{f}" for f in _assets.CORE_JS]
     return {"core_js_urls": core, "module_assets": _page_module_assets(), "module_ui": _module_ui()}
+
+
+def _listen_address(argv, env):
+    """! @brief (host, port) to serve on: --host / --port, else CIM_HOST / CIM_PORT,
+    else 0.0.0.0:8000. Both `--port 8001` and `--port=8001` are accepted."""
+    opts = {"host": env.get("CIM_HOST") or "0.0.0.0", "port": env.get("CIM_PORT") or "8000"}
+    for i, a in enumerate(argv):
+        for k in ("host", "port"):
+            if a == f"--{k}" and i + 1 < len(argv):
+                opts[k] = argv[i + 1]
+            elif a.startswith(f"--{k}="):
+                opts[k] = a.split("=", 1)[1]
+    try:
+        port = int(opts["port"])
+    except ValueError:
+        port = 8000
+    return opts["host"], port
 
 
 if __name__=='__main__':
@@ -8446,8 +9356,9 @@ if __name__=='__main__':
                   load_stored_cfg=_load_tiers_cfg, store_cfg=_store_tiers_cfg,
                   read_document_id=_document_id, ensure_document_id=_ensure_document_id)
 
-    ## @brief Tiering runs first at boot: an unthrottled rebalance finishes before the
-    # indexer and upload workers start (uploads queue meanwhile).
+    access_logger.info("Running module startup hooks...")
+    module_host.run_startup_hooks()
+
     def _boot_tiering_then_workers():
         access_logger.info("Boot rebalance: placing library on the right tiers...")
         try:
@@ -8456,17 +9367,27 @@ if __name__=='__main__':
             access_logger.error(f"boot rebalance failed: {e}")
         access_logger.info(f"Boot rebalance done: {tiering._state['run']['phase']}")
         if _run_scheduled_sync():
-            access_logger.info("Starting a full sync (the library DB predates the last launch)...")
+            access_logger.info("Running a full sync (the library DB predates the last launch); "
+                               "background work waits for it...")
+            _sync_done.wait()
+            access_logger.info("Sync finished; starting background work")
         else:
             access_logger.info("Starting background indexer...")
             threading.Thread(target=_build_index_background, daemon=True).start()
         access_logger.info("Registering background sources (autotag, face, upload)...")
         _start_upload_workers()
-    threading.Thread(target=_boot_tiering_then_workers, daemon=True).start()
-    access_logger.info("Starting background book indexer...")
-    access_logger.info("Running module startup hooks...")
-    module_host.run_startup_hooks()
-    thread_manager.wake()
-    access_logger.info("Serving on :8000")
-    serve(app, host='0.0.0.0', port=8000, threads=state["wsgi_threads"], connection_limit=1000,
+        thread_manager.wake()
+    threading.Thread(target=_boot_tiering_then_workers, daemon=True, name="cim-boot").start()
+    # --host / --port (or CIM_HOST / CIM_PORT): the desktop app runs a private server on
+    # 127.0.0.1; the default stays every interface on 8000
+    _host, _port = _listen_address(sys.argv[1:], os.environ)
+    access_logger.info(f"Serving on {_host}:{_port}")
+    # the restart button stops the server through KeyboardInterrupt (waitress then returns):
+    # make sure SIGINT has Python's handler even when the launcher ignored it
+    if signal.getsignal(signal.SIGINT) in (signal.SIG_IGN, signal.SIG_DFL, None):
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+    serve(app, host=_host, port=_port, threads=state["wsgi_threads"], connection_limit=1000,
     channel_timeout=300, channel_request_lookahead=1)
+    if _restart_requested.is_set():
+        access_logger.info(f"Stopped for a restart (exit {RESTART_EXIT}: the launcher starts it again)")
+        sys.exit(RESTART_EXIT)

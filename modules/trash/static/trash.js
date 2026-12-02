@@ -14,6 +14,7 @@
 
   const esc = s => (typeof _esc === "function") ? _esc(String(s)) :
     String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const T = (k, p) => _t("trash.ui." + k, p);
   const toast = m => (typeof showToast === "function") ? showToast(m) : alert(m);
 
   /** @brief Bytes as a short human string. */
@@ -46,12 +47,12 @@
         '<span class="trash-totals" id="trash_totals"></span>' +
         '<span class="trash-sel" id="trash_sel"></span>' +
         '<span class="flex-1"></span>' +
-        cimButton({ label: "Select all", onclick: "trashSelectAll()", variant: "neutral", size: "xs" }) +
-        cimButton({ label: "Restore selected", onclick: "trashRestoreSelected()", variant: "ok", size: "xs",
+        cimButton({ label: T("select_all"), onclick: "trashSelectAll()", variant: "neutral", size: "xs" }) +
+        cimButton({ label: T("restore_selected"), onclick: "trashRestoreSelected()", variant: "ok", size: "xs",
                     feature: "trash", cls: "trash-needs-sel" }) +
-        cimButton({ label: "Delete selected forever", onclick: "trashPurgeSelected()", variant: "danger", size: "xs",
+        cimButton({ label: T("purge_selected"), onclick: "trashPurgeSelected()", variant: "danger", size: "xs",
                     feature: "trash", cls: "trash-needs-sel" }) +
-        cimButton({ label: "Empty trash", onclick: "trashEmpty()", variant: "danger", size: "xs", feature: "trash" }) +
+        cimButton({ label: T("empty_trash"), onclick: "trashEmpty()", variant: "danger", size: "xs", feature: "trash" }) +
       '</div>' +
       '<div class="trash-grid" id="trash_grid"></div>';
     S.grid = host.querySelector("#trash_grid");
@@ -63,10 +64,10 @@
     if (!S.host) return;
     const t = S.host.querySelector("#trash_totals");
     const s = S.host.querySelector("#trash_sel");
-    if (t) t.textContent = S.total + " item" + (S.total === 1 ? "" : "s") + ", " + fmtBytes(S.bytes) +
-      (S.backend === "os" ? " (OS recycle bin)" : "") +
-      (S.retention ? " - kept " + S.retention + " days" : "");
-    if (s) s.textContent = S.sel.size ? S.sel.size + " selected" : "";
+    if (t) t.textContent = _tn("trash.ui.items", S.total) + ", " + fmtBytes(S.bytes) +
+      (S.backend === "os" ? T("os_bin_suffix") : "") +
+      (S.retention ? T("kept_days", { n: S.retention }) : "");
+    if (s) s.textContent = S.sel.size ? T("n_selected", { n: S.sel.size }) : "";
     S.host.querySelectorAll(".trash-needs-sel").forEach(b => { b.disabled = !S.sel.size; });
     S.grid?.querySelectorAll(".trash-tile").forEach(el => el.classList.toggle("on", S.sel.has(el.dataset.id)));
   }
@@ -76,16 +77,17 @@
     const d = document.createElement("div");
     d.className = "trash-tile" + (S.sel.has(it.id) ? " on" : "");
     d.dataset.id = it.id;
-    d.title = it.rel_path + "\nDeleted " + fmtDate(it.deleted_at) + (it.deleted_by ? " by " + it.deleted_by : "");
+    d.title = it.rel_path + "\n" + (it.deleted_by ? T("deleted_by", { when: fmtDate(it.deleted_at), who: it.deleted_by })
+                                                    : T("deleted_at", { when: fmtDate(it.deleted_at) }));
     d.innerHTML =
       '<div class="trash-thumb"><img loading="lazy" src="/api/trash/thumb/' + encodeURIComponent(it.id) + '" ' +
-        'alt="" onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'trash-nothumb\',textContent:\'no preview\'}))"></div>' +
+        'alt="" onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'trash-nothumb\',textContent:' + esc(JSON.stringify(T("no_preview"))) + '}))"></div>' +
       '<div class="trash-name">' + esc(it.name) + '</div>' +
       '<div class="trash-meta">' + esc(fmtDate(it.deleted_at)) + ' - ' + esc(fmtBytes(it.size)) +
-        (it.restorable ? "" : ' - <i>OS bin</i>') + '</div>' +
+        (it.restorable ? "" : ' - <i>' + esc(T("os_bin")) + '</i>') + '</div>' +
       '<div class="trash-actions">' +
-        (it.restorable ? cimButton({ label: "Restore", onclick: "trashRestore('" + esc(it.id) + "')", variant: "ok", size: "xs", feature: "trash" }) : "") +
-        cimButton({ label: "Delete forever", onclick: "trashPurge('" + esc(it.id) + "')", variant: "danger", size: "xs", feature: "trash" }) +
+        (it.restorable ? cimButton({ label: T("restore"), onclick: "trashRestore('" + esc(it.id) + "')", variant: "ok", size: "xs", feature: "trash" }) : "") +
+        cimButton({ label: T("delete_forever"), onclick: "trashPurge('" + esc(it.id) + "')", variant: "danger", size: "xs", feature: "trash" }) +
       '</div>';
     d.addEventListener("click", e => {
       if (e.target.closest("button")) return;
@@ -106,21 +108,21 @@
   async function render() {
     if (!S.host) return;
     const gen = ++S.gen;
-    S.grid.innerHTML = '<div class="trash-empty">Loading...</div>';
+    S.grid.innerHTML = '<div class="trash-empty">' + esc(_t("common.loading")) + '</div>';
     try {
       const [list, st] = await Promise.all([
         fetch("/api/trash/list?limit=500").then(r => r.json()),
         fetch("/api/trash/status").then(r => r.json()),
       ]);
       if (gen !== S.gen) return;
-      if (!list.success) throw new Error(list.error || "list failed");
+      if (!list.success) throw new Error(list.error || T("list_failed"));
       S.items = list.items || [];
       S.total = list.total || 0; S.bytes = list.bytes || 0;
       S.backend = st.backend; S.retention = st.retention_days;
       const keep = new Set(S.items.map(x => x.id));
       for (const id of [...S.sel]) if (!keep.has(id)) S.sel.delete(id);
       S.grid.innerHTML = "";
-      if (!S.items.length) S.grid.innerHTML = '<div class="trash-empty">The trash is empty.</div>';
+      if (!S.items.length) S.grid.innerHTML = '<div class="trash-empty">' + esc(T("empty")) + '</div>';
       S.items.forEach((it, i) => S.grid.appendChild(tile(it, i)));
       if (window.CIMFeatures && CIMFeatures.apply) CIMFeatures.apply(S.grid);
       syncBar();
@@ -135,21 +137,21 @@
     try {
       const d = await postJSON("/api/trash/restore", { ids });
       const n = d.restored.length;
-      toast(n + " restored" + (d.errors.length ? ", " + d.errors.length + " failed: " + d.errors[0].error : "."));
+      toast(d.errors.length ? T("restored_errors", { n, failed: d.errors.length, error: d.errors[0].error }) : T("restored", { n }));
       ids.forEach(id => S.sel.delete(id));
       render();
-    } catch (e) { toast("Restore failed: " + e.message); }
+    } catch (e) { toast(T("restore_failed", { error: e.message })); }
   }
 
   async function purge(ids) {
     if (!ids.length) return;
-    if (!confirm("Delete " + ids.length + " item" + (ids.length === 1 ? "" : "s") + " forever? This cannot be undone.")) return;
+    if (!confirm(_tn("trash.ui.purge_confirm", ids.length))) return;
     try {
       const d = await postJSON("/api/trash/purge", { ids });
-      toast(d.purged + " deleted forever.");
+      toast(T("purged", { n: d.purged }));
       ids.forEach(id => S.sel.delete(id));
       render();
-    } catch (e) { toast("Delete failed: " + e.message); }
+    } catch (e) { toast(T("delete_failed", { error: e.message })); }
   }
 
   window.trashRestore = id => restore([id]);
@@ -162,33 +164,33 @@
   };
   window.trashEmpty = async () => {
     if (!S.total) return;
-    if (!confirm("Empty the trash? All " + S.total + " item(s) are deleted forever.")) return;
+    if (!confirm(T("empty_confirm", { n: S.total }))) return;
     try {
       const d = await postJSON("/api/trash/empty", {});
-      toast(d.purged + " deleted forever.");
+      toast(T("purged", { n: d.purged }));
       S.sel.clear();
       render();
-    } catch (e) { toast("Empty failed: " + e.message); }
+    } catch (e) { toast(T("empty_failed", { error: e.message })); }
   };
 
   /** @brief Gallery bulk bar: delete the selected files without passing through the bin. */
   window.trashDeleteForever = async () => {
     const files = [...(window.selectedFiles || [])];
-    if (!files.length) return toast("Nothing selected.");
-    if (!confirm("Delete " + files.length + " file" + (files.length === 1 ? "" : "s") + " forever, skipping the trash bin?")) return;
+    if (!files.length) return toast(_t("errors.nothing_selected"));
+    if (!confirm(_tn("trash.ui.forever_confirm", files.length))) return;
     try {
       const d = await postJSON("/api/bulk_delete", { filenames: files, permanent: true });
-      toast(d.deleted + " deleted forever" + (d.errors.length ? ", " + d.errors.length + " failed." : "."));
+      toast(d.errors.length ? T("deleted_errors", { n: d.deleted, failed: d.errors.length }) : T("purged", { n: d.deleted }));
       if (window.selectedFiles) selectedFiles.clear();
       if (typeof loadGallery === "function") loadGallery();
-    } catch (e) { toast("Delete failed: " + e.message); }
+    } catch (e) { toast(T("delete_failed", { error: e.message })); }
   };
 
   // -- view contract ---------------------------------------------------------
   const view = {
     id: "trash",
-    label: "Trash",
-    title: "Trash bin: deleted files you can restore",
+    label: T("trash"),
+    title: T("trash_tip"),
     feature: "trash",
     mount(host) {
       S.host = host;
@@ -207,8 +209,8 @@
   function register() {
     if (window.registerGalleryView) registerGalleryView(view);
     if (window.registerControlButton)
-      registerControlButton("gallery_bulk", { label: "Delete forever", onclick: "trashDeleteForever()",
-        variant: "danger", feature: "data.delete", title: "Delete the selected files without passing through the trash bin" });
+      registerControlButton("gallery_bulk", { label: T("delete_forever"), onclick: "trashDeleteForever()",
+        variant: "danger", feature: "data.delete", title: T("delete_forever_tip") });
   }
   if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", register);
   else register();

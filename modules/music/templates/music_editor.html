@@ -5,17 +5,17 @@
      lookup (metasrc) reads and fills them inside #music_detail, so keep that id. -->
 <div id="music_detail" class="flex flex-col gap-2">
   <div class="flex justify-between items-center gap-2">
-    <span class="text-sm font-bold text-gray-300">Track</span>
+    <span class="text-sm font-bold text-gray-300">{{ t('music.ui.field.track') }}</span>
     <div id="music_detail_actions" class="hidden flex items-center gap-1">
       <span data-ext-area="music_tools" class="flex items-center gap-1"></span>
-      <button onclick="musicSimilarTo(musicEditRel())" title="Tracks that sound like this"
-        class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">Similar</button>
+      <button onclick="musicSimilarTo(musicEditRel())" title="{{ t('music.ui.similar_tracks') }}"
+        class="text-[10px] bg-indigo-700 hover:bg-indigo-600 px-2 py-1 rounded text-white uppercase font-bold">{{ t('music.ui.btn.similar') }}</button>
       <a id="music_download" href="#" download
-        class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">Download</a>
+        class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded uppercase font-bold">{{ t('music.ui.btn.download') }}</a>
     </div>
   </div>
 
-  <div id="music_detail_empty" class="text-xs text-gray-500">Play or pick a track to see its tags.</div>
+  <div id="music_detail_empty" class="text-xs text-gray-500">{{ t('music.ui.editor_empty') }}</div>
 
   <div id="music_detail_body" class="hidden flex flex-col gap-2">
     <!-- format strip -->
@@ -25,45 +25,60 @@
       <span id="mt_emb" class="ml-auto"></span>
     </div>
     <div id="mt_path" class="text-[10px] text-gray-500 break-all"></div>
+    <div id="mt_video" class="hidden text-[10px] text-indigo-400 break-all" title="{{ t('music.ui.tip.track_video') }}"></div>
     <input type="hidden" data-mk="rel_path">
 
     <div class="border-t border-gray-800 pt-2 grid grid-cols-6 gap-x-2 gap-y-1.5 text-xs">
-      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Title</span>
+      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.sort.title') }}</span>
         <input data-mk="title" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Artist</span>
+      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.sort.artist') }}</span>
         <input data-mk="artist" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Album artist</span>
+      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.albumartist') }}</span>
         <input data-mk="albumartist" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Album</span>
+      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.sort.album') }}</span>
         <input data-mk="album" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Track</span>
+      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.track') }}</span>
         <input data-mk="track" type="number" min="0" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Disc</span>
+      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.disc') }}</span>
         <input data-mk="disc" type="number" min="0" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Year</span>
+      <label class="col-span-2 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.sort.year') }}</span>
         <input data-mk="year" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Genre</span>
+      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.sort.genre') }}</span>
         <input data-mk="genre" type="text" list="music_genre_list" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Composer</span>
+      <label class="col-span-3 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.composer') }}</span>
         <input data-mk="composer" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
-      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Comment</span>
+      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.comment') }}</span>
         <textarea data-mk="comment" rows="2" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></textarea></label>
-      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Tags (comma-separated)</span>
+      <label class="col-span-6 flex flex-col gap-0.5"><span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.field.tags') }}</span>
         <input data-mk="tags" type="text" class="bg-gray-700 rounded border border-gray-600 px-2 py-1"></label>
     </div>
     <datalist id="music_genre_list"></datalist>
 
     <div class="flex items-center gap-2 mt-1">
       <button onclick="saveMusicMeta()"
-        class="flex-1 bg-blue-600 hover:bg-blue-500 font-bold rounded py-1.5 text-sm">Save</button>
+        class="flex-1 bg-blue-600 hover:bg-blue-500 font-bold rounded py-1.5 text-sm">{{ t('common.save') }}</button>
       <span id="mt_saved" class="text-[10px] text-gray-500"></span>
+    </div>
+
+    <!-- lyrics (music_lyrics.js): the .lrc beside the song or the file's own -->
+    <div class="border-t border-gray-800 pt-2 flex flex-col gap-1">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{{ t('music.ui.lyrics.title') }}</span>
+        <span id="mt_lyrics_src" class="text-[10px] text-gray-500"></span>
+        <button onclick="musicLyricsFind(false)" title="{{ t('music.ui.lyrics.find_title') }}"
+          class="ml-auto text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('music.ui.lyrics.find') }}</button>
+        <button onclick="musicLyricsFind(true)" title="{{ t('music.ui.lyrics.refind_title') }}"
+          class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-0.5 rounded">{{ t('music.ui.lyrics.refind') }}</button>
+      </div>
+      <span id="mt_lyrics_state" class="text-[10px] text-gray-500"></span>
+      <pre id="mt_lyrics" class="text-xs text-gray-300 whitespace-pre-wrap font-sans max-h-64 overflow-y-auto"></pre>
     </div>
 
     <div class="border-t border-gray-800 pt-2 text-[10px] text-gray-500 flex flex-col gap-1">
       <button onclick="musicFilterBy('artist', musicEditField('albumartist') || musicEditField('artist'))"
-        class="text-left text-blue-400 hover:underline">All by this artist</button>
+        class="text-left text-blue-400 hover:underline">{{ t('music.ui.all_by_artist') }}</button>
       <button onclick="musicFilterBy('album', musicEditField('album'), musicEditField('albumartist') || musicEditField('artist'))"
-        class="text-left text-blue-400 hover:underline">The whole album</button>
+        class="text-left text-blue-400 hover:underline">{{ t('music.ui.whole_album') }}</button>
     </div>
   </div>
 </div>

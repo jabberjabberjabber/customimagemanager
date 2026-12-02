@@ -5,26 +5,46 @@ Runs on an old machine with nothing but Python: urllib.request, a small
 streaming multipart encoder and, for big files, the server's chunked upload
 sessions (/api/upload/session) with resume after a dropped connection.
 
+Away from home: paired once with the server (--pair, like the phone app), it
+reaches a server that has no public address over Remote access's direct link
+(--link). That part needs the `cryptography` package and Python 3.7+, or the
+self-contained `cim-upload` executable (packaging/build_upload.py), which has
+everything inside. Without a pairing nothing changes.
+
+Google Takeout (--takeout): point it at the downloaded takeout-*.zip files or
+the extracted folder; each photo goes up with its date, place, description,
+people, favourite flag and albums from the Takeout sidecars.
+
 Exit codes: 0 all uploaded (or expected duplicates), 1 some failed after
 retries, 2 all failed (connection or configuration).
 """
 
 import argparse
+import asyncio
+import base64
 import getpass
 import hashlib
 import http.client
 import http.cookiejar
+import importlib.util
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import Enum
+import zipfile
+import zlib
+import tempfile
+import shutil
 
 # same as auth.COOKIE_NAME on the server
 COOKIE_NAME = "cim_session"
@@ -391,11 +411,12 @@ def chunked_upload(http, filepath, fname, folder, metadata, mode, validate=False
     return status, body
 
 
-IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.jxl', '.gif', '.apng'}
+IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.jxl', '.gif', '.apng',
+                    '.heic', '.heif', '.hif', '.avif'}
 VIDEO_EXTENSIONS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mpg',
                     '.mpeg', '.wmv', '.flv', '.ts', '.ogv'}
 AUDIO_EXTENSIONS = {'.mp3', '.flac', '.aac', '.ogg', '.oga', '.opus',
-                    '.wav', '.wma', '.aiff', '.aif'}
+                    '.wav', '.wma', '.aiff', '.aif', '.m4a', '.m4p'}
 RAW_EXTENSIONS = {
     '.dng', '.cr2', '.cr3', '.crw', '.nef', '.nrw', '.arw', '.srf', '.sr2',
     '.raf', '.rw2', '.orf', '.pef', '.ptx', '.raw', '.rwl', '.iiq', '.3fr',
@@ -433,7 +454,8 @@ del _ext
 SECTION_SIDECARS = {
     "movies": {".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup"},
     "tv":     {".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup"},
-    "music":  {".cue", ".log", ".m3u", ".m3u8", ".nfo"},
+    "music":  {".cue", ".log", ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".nfo",
+               ".accurip", ".ffp", ".toc", ".md5", ".sfv", ".st5", ".crc", ".sha1", ".sha256"},
 }
 SIDECAR_EXTENSIONS = {".txt", ".xmp"} | set().union(*SECTION_SIDECARS.values())
 ## @brief The three sections every server has, for a server without GET /api/sections.
@@ -753,22 +775,35 @@ def _use_chunked(session, size, chunked):
         size > int(session.config.get("chunked_over") or CHUNKED_OVER)
 
 
+## @brief Server-side hints sent with every file in the upload's metadata (keys starting
+## with "_": how to store, not what to write), e.g. {"_organize_music": True} from
+## --organize-music. Set once by main(); the workers only read it.
+UPLOAD_HINTS = {}
+
+
 def upload_file(filepath, source_dir, classes_map, endpoint, max_attempts,
                 initial_backoff, session, dest="", mode="auto", chunked="auto",
-                validate=False, resume=None):
-    """! @brief Upload one file with retries. @return an UploadResult."""
-    rel_dir = os.path.relpath(os.path.dirname(filepath), source_dir)
-    parts   = [p for p in (dest, rel_dir if rel_dir != "." else "") if p]
-    folder  = "/".join(parts).replace('\\', '/')
-    fname   = os.path.basename(filepath)
+                validate=False, resume=None, plan=None):
+    """! @brief Upload one file with retries. @return an UploadResult.
+    @param plan  {"folder", "name", "metadata"} to send instead of what the file's
+                 place under source_dir and its .txt sidecar say (a Takeout item).
+    """
     size    = os.path.getsize(filepath)
     use_chunks = _use_chunked(session, size, chunked)
     resume = resume if resume is not None else {}
-
-    regions, description, tags = parse_sidecar(filepath, classes_map)
-    metadata = {}
-    if regions or description or tags:
-        metadata = {"tags": tags, "description": description, "regions": regions}
+    if plan is not None:
+        folder, fname, metadata = plan["folder"], plan["name"], plan["metadata"]
+    else:
+        rel_dir = os.path.relpath(os.path.dirname(filepath), source_dir)
+        parts   = [p for p in (dest, rel_dir if rel_dir != "." else "") if p]
+        folder  = "/".join(parts).replace('\\', '/')
+        fname   = os.path.basename(filepath)
+        regions, description, tags = parse_sidecar(filepath, classes_map)
+        metadata = {}
+        if regions or description or tags:
+            metadata = {"tags": tags, "description": description, "regions": regions}
+    if UPLOAD_HINTS:
+        metadata = {**(metadata or {}), **UPLOAD_HINTS}
 
     last_error  = ""
     last_code   = ""
@@ -914,7 +949,7 @@ def print_summary(results, verbose_duplicates, elapsed=None, not_allowed=None,
     print("  Duplicates: {}  (skipped - already on server)".format(dupes))
     print("  Skipped:    {}  (permanent rejection)".format(skipped))
     if not_allowed:
-        print("  Not sent:   {}  (kind the section does not take)".format(len(not_allowed)))
+        print("  Not sent:   {}  (listed below)".format(len(not_allowed)))
     print("  Failed:     {}  (gave up after retries)".format(failed))
     if chunked:
         print("  Chunked:    {}  (resumable sessions)".format(chunked))
@@ -929,9 +964,10 @@ def print_summary(results, verbose_duplicates, elapsed=None, not_allowed=None,
     print("-" * 60)
 
     if not_allowed:
-        print("\nNot sent (the section does not take them):")
+        print("\nNot sent:")
         for path, why in not_allowed:
-            print("  {}: {}".format(os.path.basename(path), why))
+            print("  {}: {}".format(path if "/" in path and not os.path.isabs(path)
+                                    else os.path.basename(path), why))
 
     if deleted is not None and deleted.get("kept"):
         print("\nSource files kept:")
@@ -966,6 +1002,17 @@ def _should_upload(fname, aggressive):
             return False
         return ext not in NON_MEDIA_EXTENSIONS
     return ext in MEDIA_EXTENSIONS
+
+
+def _long_path(path):
+    """! @brief On Windows, path in its extended-length form (\\\\?\\ or \\\\?\\UNC\\), so
+    files deeper than MAX_PATH (260 chars) can still be opened. Elsewhere, unchanged."""
+    if os.name != "nt" or path.startswith("\\\\?\\"):
+        return path
+    path = os.path.abspath(path)
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
 
 
 def _walk(source_dir):
@@ -1160,15 +1207,19 @@ def _print_dry_run(source_dir, to_send, not_allowed, dest, delete_source):
 def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
                 verbose_dupes, aggressive=False, username="", password="",
                 verify_tls=True, dest="", mode="auto", chunked="auto", validate=False,
-                delete_source=False, dry_run=False):
-    """! @brief Upload a folder tree. @return the exit code."""
-    source_dir = os.path.abspath(source_dir)
+                delete_source=False, dry_run=False, takeout=False, takeout_edited="both"):
+    """! @brief Upload a folder tree (or, with takeout, a Google Takeout). @return the exit code."""
+    source_dir = _long_path(os.path.abspath(source_dir))
     if not os.path.isdir(source_dir):
         print("Error: '{}' is not a directory.".format(source_dir))
         return 2
     if delete_source and mode != "sync":
         print("Error: --delete-source needs --mode sync (only an inline receipt proves "
               "the server stored the file).")
+        return 2
+    if takeout and delete_source:
+        print("Error: --delete-source can't be used with --takeout (album copies and zips "
+              "hold the same photo more than once).")
         return 2
     if delete_source and not validate:
         validate = True
@@ -1191,7 +1242,21 @@ def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
     section, _ = dest_section(dest, sections)
     classes_map = load_classes(source_dir)
     all_files = _walk(source_dir)
-    files, not_allowed, warnings = plan_files(source_dir, all_files, dest, sections, aggressive)
+    planned = {}
+    if takeout:
+        section, warnings = None, []
+        items, not_allowed = takeout_plan(takeout_entries(source_dir), dest or "google-photos",
+                                          takeout_edited)
+        files = [e for e, _ in items]
+        planned = dict((id(e), p) for e, p in items)
+        print("[*] Google Takeout: {} photo(s) / video(s) to send, {} left out; dates, places, "
+              "descriptions, people, favourites and albums come from the sidecars.".format(
+                  len(files), len(not_allowed)))
+    else:
+        files, not_allowed, warnings = plan_files(source_dir, all_files, dest, sections, aggressive)
+        if looks_like_takeout(source_dir):
+            print("[*] This looks like a Google Takeout: add --takeout to send each photo with its "
+                  "date, place, people and albums from the Takeout's .json files.")
     if section:
         spec = sections[section]
         print("[*] Destination is the {} section: every file is sent as it is ({} are its items).".format(
@@ -1199,9 +1264,14 @@ def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
         for w in warnings:
             log_error("layout: " + w)
     if not files:
-        print("No media files found." if not not_allowed else
-              "Nothing to send: {} file(s) are of a kind the section does not take.".format(
-                  len(not_allowed)))
+        if takeout:
+            print("No photos or videos found in the Takeout." if not not_allowed else
+                  "Nothing to send: all {} item(s) were left out ({}).".format(
+                      len(not_allowed), not_allowed[0][1]))
+        else:
+            print("No media files found." if not not_allowed else
+                  "Nothing to send: {} file(s) are of a kind the section does not take.".format(
+                      len(not_allowed)))
         if session:
             session.logout()
         return 0
@@ -1210,6 +1280,17 @@ def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
         print("[*] Aggressive mode: uploading all non-sidecar files, including "
               "misnamed / extension-less ones (server will attempt conversion).")
 
+    if dry_run and takeout:
+        for e in files:
+            p = planned[id(e)]
+            extra = [t for t in p["metadata"]["tags"]] + ["album:" + a for a in p["metadata"].get("albums", [])]
+            print("  {} -> {}/{}{}".format(e.vpath, p["folder"], p["name"],
+                                           "  [{}]".format(", ".join(extra)) if extra else ""))
+        for vpath, why in not_allowed:
+            print("  left out: {} ({})".format(vpath, why))
+        if session:
+            session.logout()
+        return 0
     if dry_run:
         _print_dry_run(source_dir, files, not_allowed, dest, delete_source)
         if session:
@@ -1242,10 +1323,16 @@ def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
     started = time.time()
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futures = dict(
-            (ex.submit(upload_file, fp, source_dir, classes_map, endpoint, max_attempts,
-                       initial_backoff, session, dest, mode, chunked, validate, resume), fp)
-            for fp in files)
+        if takeout:
+            futures = dict(
+                (ex.submit(upload_planned, e, planned[id(e)], classes_map, endpoint, max_attempts,
+                           initial_backoff, session, mode, chunked, validate, resume), e)
+                for e in files)
+        else:
+            futures = dict(
+                (ex.submit(upload_file, fp, source_dir, classes_map, endpoint, max_attempts,
+                           initial_backoff, session, dest, mode, chunked, validate, resume), fp)
+                for fp in files)
         for future in as_completed(futures):
             completed += 1
             r = future.result()
@@ -1271,6 +1358,626 @@ def bulk_upload(source_dir, server_url, workers, max_attempts, initial_backoff,
     return 0
 
 
+# -- Google Takeout (--takeout) ----------------------------------------------
+# The same reading as the server's Google Takeout importer, done here so a
+# Takeout goes up from the machine it was downloaded to. Input: the extracted
+# Takeout folder, the takeout-*.zip files as downloaded, or a mix (one export
+# is split over many zips and a sidecar can sit in another zip than its photo).
+#   * sidecars: <name>.json, <name>.supplemental-metadata.json, truncated
+#     (".supplemental-met.json", ".sup.json"), with the duplicate counter moved
+#     (IMG(1).jpg <-> IMG.jpg(1).json); long names truncated, so the sidecar's
+#     "title" is the original name;
+#   * an album folder (with its metadata.json title) holds COPIES: identical
+#     files go up once, in every album they appear in;
+#   * "-edited" copies (localised) share the original's sidecar;
+#   * live photos: the video beside a still with the same stem gets the still's
+#     date and albums;
+#   * trashed items (sidecar "trashed", a Trash / Bin folder) are left out.
+TAKEOUT_MEDIA = MEDIA_EXTENSIONS - AUDIO_EXTENSIONS - BOOK_EXTENSIONS
+TAKEOUT_YEAR_RE = re.compile(r"(?:^|\D)((?:19|20)\d\d)\s*$")
+TAKEOUT_SUPP = "supplemental-metadata"
+TAKEOUT_EDITED = ("-edited", "-bearbeitet", "-modifié", "-modifie", "-modificato", "-editado", "-editada",
+                  "-bewerkt", "-edytowane", "-redigerad", "-redigeret", "-redigert", "-muokattu", "-upraveno",
+                  "-szerkesztett", "-编辑", "-編集済み", "-편집됨", "-изменено")
+TAKEOUT_TRASH = {"trash", "bin", "papierkorb", "corbeille", "papelera", "cestino", "prullenbak", "kosz",
+                 "lixeira", "papperskorg", "roskakori", "koš", "корзина", "ゴミ箱", "휴지통", "回收站"}
+
+
+class TakeoutEntry(object):
+    """! @brief One file of the export: loose on disk or a zip member."""
+
+    def __init__(self, vpath, size, path, member=None, crc=None):
+        self.vpath, self.size, self.path, self.member = vpath, size, path, member
+        self.name = vpath.rsplit("/", 1)[-1]
+        self.folder = vpath.rsplit("/", 1)[0] if "/" in vpath else ""
+        self._crc = crc
+
+    def read(self):
+        if self.member is None:
+            with open(self.path, "rb") as fh:
+                return fh.read()
+        with zipfile.ZipFile(self.path) as z:
+            return z.read(self.member)
+
+    def key(self):
+        """! @brief (size, CRC32): equal for an album's copy of a photo."""
+        if self._crc is None:
+            crc = 0
+            with open(self.path, "rb") as fh:
+                for block in iter(lambda: fh.read(1 << 20), b""):
+                    crc = zlib.crc32(block, crc)
+            self._crc = crc
+        return (self.size, self._crc)
+
+    def materialize(self, tmpdir):
+        """! @brief A path to upload from: the file itself, or the member unpacked."""
+        if self.member is None:
+            return self.path
+        out = os.path.join(tmpdir, self.name)
+        with zipfile.ZipFile(self.path) as z, z.open(self.member) as src, open(out, "wb") as dst:
+            for block in iter(lambda: src.read(1 << 20), b""):
+                dst.write(block)
+        return out
+
+
+def takeout_entries(source_dir):
+    """! @brief Every file of the export: loose files by their path under source_dir,
+    zip members by their path inside the zip (so all the zips merge into one tree)."""
+    out = []
+    for path in _walk(source_dir):
+        if path.lower().endswith(".zip"):
+            try:
+                with zipfile.ZipFile(path) as z:
+                    for info in z.infolist():
+                        if not info.is_dir():
+                            out.append(TakeoutEntry(info.filename.replace("\\", "/"), info.file_size,
+                                                    path, info.filename, info.CRC))
+            except (zipfile.BadZipFile, OSError) as e:
+                log_error("takeout: can't read {}: {}".format(path, e))
+            continue
+        rel = os.path.relpath(path, source_dir).replace("\\", "/")
+        out.append(TakeoutEntry(_tk_anchor(rel), os.path.getsize(path), path))
+    return out
+
+
+def _tk_anchor(rel):
+    """! @brief A loose file's path from its 'Takeout' folder on, as inside the zips.
+    The zips may be unpacked all into one folder or each into its own
+    takeout-...-001/ folder (Windows' Extract All), with or without the
+    Takeout/ folder inside: every layout gives the same path."""
+    parts = rel.split("/")
+    for i in range(len(parts) - 2, -1, -1):
+        if parts[i].lower() == "takeout":
+            return "/".join(parts[i:])
+    for i in range(len(parts) - 2, -1, -1):
+        if parts[i].lower().startswith("takeout-"):
+            return "Takeout/" + "/".join(parts[i + 1:])
+    return rel
+
+
+def _tk_counter(b):
+    m = re.match(r"^(.*)\((\d+)\)$", b)
+    return (m.group(1), int(m.group(2))) if m else (b, None)
+
+
+def takeout_json_target(json_name):
+    """! @brief 'IMG.jpg.supplemental-metadata(1).json' -> ('IMG.jpg', 1),
+    'IMG.jpg(1).json' -> ('IMG.jpg', 1), 'IMG.jpg.sup.json' -> ('IMG.jpg', None)."""
+    base, n = _tk_counter(json_name[:-5])
+    if "." in base:
+        head, last = base.rsplit(".", 1)
+        if "." in head and last and TAKEOUT_SUPP.startswith(last.lower()):
+            base = head
+            if n is None:
+                base, n = _tk_counter(base)
+    return base, n
+
+
+def _tk_with_counter(name, n):
+    st, ext = os.path.splitext(name)
+    return "{}({}){}".format(st, n, ext)
+
+
+def _tk_edited_original(name):
+    st, ext = os.path.splitext(name)
+    low = st.lower()
+    for suf in TAKEOUT_EDITED:
+        if low.endswith(suf):
+            return st[:len(st) - len(suf)] + ext
+    return None
+
+
+def _tk_is_video(name):
+    return os.path.splitext(name)[1].lower() in VIDEO_EXTENSIONS
+
+
+def _tk_taken(data):
+    """! @brief The sidecar's capture time as an XMP date (UTC), or None."""
+    ts = ((data or {}).get("photoTakenTime") or {}).get("timestamp")
+    try:
+        if ts in (None, "", "0"):
+            return None
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ts)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _tk_gps_coord(value, pos, neg):
+    v = abs(float(value))
+    d = int(v)
+    return "{},{:.6f}{}".format(d, (v - d) * 60, pos if float(value) >= 0 else neg)
+
+
+def _tk_gps(data):
+    """! @brief The sidecar's position as XMP tokens ({} when it has none)."""
+    for k in ("geoData", "geoDataExif"):
+        g = (data or {}).get(k) or {}
+        try:
+            lat, lon = float(g.get("latitude")), float(g.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        if (abs(lat) < 1e-9 and abs(lon) < 1e-9) or abs(lat) > 90 or abs(lon) > 180:
+            continue
+        out = {"exif:GPSLatitude": _tk_gps_coord(lat, "N", "S"),
+               "exif:GPSLongitude": _tk_gps_coord(lon, "E", "W")}
+        try:
+            if g.get("altitude") not in (None, "") and float(g["altitude"]) != 0:
+                out["exif:GPSAltitude"] = float(g["altitude"])
+        except (TypeError, ValueError):
+            pass
+        return out
+    return {}
+
+
+def _tk_json(entry):
+    try:
+        d = json.loads(entry.read().decode("utf-8", "replace"))
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def _tk_is_sidecar(d):
+    return "title" in d and ("photoTakenTime" in d or "creationTime" in d)
+
+
+def takeout_scan(entries):
+    """! @brief -> [(entry, data, albums, edited, trashed, has_edited_twin, companions)],
+    one per distinct photo / video (album copies folded in)."""
+    folders = {}
+    for e in entries:
+        folders.setdefault(e.folder, []).append(e)
+    records = []
+    companions_of, companion_ids = {}, set()
+    for folder, es in folders.items():
+        fname = folder.rsplit("/", 1)[-1]
+        media = dict((e.name, e) for e in es if os.path.splitext(e.name)[1].lower() in TAKEOUT_MEDIA)
+        if not media:
+            continue
+        album_title, sidecars = None, []
+        for e in es:
+            if not e.name.lower().endswith(".json"):
+                continue
+            d = _tk_json(e)
+            if d is None:
+                continue
+            if _tk_is_sidecar(d):
+                sidecars.append((e, d))
+            elif d.get("title") and not album_title:
+                album_title = str(d["title"]).strip()
+        is_year = bool(TAKEOUT_YEAR_RE.search(fname)) and not album_title
+        trash = fname.strip().lower() in TAKEOUT_TRASH
+
+        match, leftovers, stems = {}, [], {}
+        for n in media:
+            stems.setdefault(os.path.splitext(n)[0], []).append(n)
+        for je, d in sidecars:
+            target, cnt = takeout_json_target(je.name)
+            title = str(d.get("title") or "")
+            cands = [_tk_with_counter(target, cnt), _tk_with_counter(title, cnt)] if cnt else [target, title]
+            if cnt is None and "." not in target and len(stems.get(target, [])) == 1:
+                cands.append(stems[target][0])          # old style: IMG_1234.json
+            hit = next((c for c in cands if c in media and c not in match), None)
+            if hit:
+                match[hit] = d
+            else:
+                leftovers.append((cnt, title or target, d))
+        for cnt, title, d in leftovers:                  # truncated long names
+            tst, text = os.path.splitext(title)
+            for mn in media:
+                if mn in match:
+                    continue
+                mst, mext = os.path.splitext(mn)
+                core = re.sub(r"\(\d+\)$", "", mst)
+                if mext.lower() != text.lower() or len(core) < 10 or not tst.startswith(core):
+                    continue
+                if cnt is not None and not mst.endswith("({})".format(cnt)):
+                    continue
+                match[mn] = d
+                break
+
+        by_stem = {}
+        for n, e in media.items():
+            by_stem.setdefault(os.path.splitext(n)[0].lower(), []).append(e)
+        for es2 in by_stem.values():
+            imgs = [e for e in es2 if not _tk_is_video(e.name)]
+            vids = [e for e in es2 if _tk_is_video(e.name)]
+            if len(imgs) == 1 and vids:
+                companions_of[id(imgs[0])] = vids
+                companion_ids.update(id(v) for v in vids)
+
+        with_edit = set(o for o in (_tk_edited_original(n) for n in media) if o and o in media)
+        for n, e in media.items():
+            d = match.get(n)
+            orig = _tk_edited_original(n)
+            edited = bool(orig and orig in media)
+            if edited:
+                d = d or match.get(orig)
+            if d is None and id(e) in companion_ids:
+                parent = next((p for p in media.values()
+                               if id(e) in set(id(v) for v in companions_of.get(id(p), []))), None)
+                d = match.get(parent.name) if parent else None
+            records.append((e, d, album_title, is_year, edited, trash, n in with_edit))
+
+    # one item per distinct content; only same-size files need their CRC
+    sizes = {}
+    for r in records:
+        sizes[r[0].size] = sizes.get(r[0].size, 0) + 1
+    groups = {}
+    for r in records:
+        groups.setdefault(r[0].key() if sizes[r[0].size] > 1 else (r[0].size, id(r[0])), []).append(r)
+    out = []
+    for recs in groups.values():
+        if all(id(r[0]) in companion_ids for r in recs):
+            continue                                     # goes up with its still
+        recs.sort(key=lambda r: (r[1] is None, not r[3], r[0].vpath))
+        entry, data, _a, _y, edited = recs[0][:5]
+        data = data or next((r[1] for r in recs if r[1]), None) or {}
+        albums = list(dict.fromkeys(r[2] for r in recs if r[2]))
+        comps, seen = [], set()
+        for r in recs:
+            for v in companions_of.get(id(r[0]), []):
+                if (v.size, v.vpath) not in seen:
+                    seen.add((v.size, v.vpath))
+                    comps.append(v)
+        out.append((entry, data, albums, edited, any(r[5] for r in recs) or bool(data.get("trashed")),
+                    any(r[6] for r in recs), comps))
+    return out
+
+
+def takeout_plan(entries, dest="google-photos", edited_mode="both", people_prefix="people:"):
+    """! @brief What goes up: [(entry, {"folder", "name", "metadata"})] and
+    [(vpath, why)] for what is left out. Each item lands in <dest>/<year taken>."""
+    plan, left_out = [], []
+    for entry, data, albums, edited, trashed, has_edit, comps in takeout_scan(entries):
+        if trashed:
+            left_out.append((entry.vpath, "in Google Photos' trash"))
+            continue
+        if edited_mode == "original" and edited:
+            left_out.append((entry.vpath, "edited copy (--takeout-edited original)"))
+            continue
+        if edited_mode == "edited" and has_edit and not edited:
+            left_out.append((entry.vpath, "original of an edited photo (--takeout-edited edited)"))
+            continue
+        taken = _tk_taken(data)
+        year = taken[:4] if taken else None
+        if not year:
+            m = TAKEOUT_YEAR_RE.search(entry.folder.rsplit("/", 1)[-1])
+            year = m.group(1) if m else "unknown-date"
+        name = entry.name
+        title = str(data.get("title") or "")
+        st, ext = os.path.splitext(name)
+        tst, text = os.path.splitext(title)
+        core = re.sub(r"\(\d+\)$", "", st)
+        if title and text.lower() == ext.lower() and len(tst) > len(core) and tst.startswith(core) \
+                and not edited and "/" not in title and "\\" not in title:
+            name = title                                 # Takeout truncated the file name
+        tags = []
+        if data.get("favorited"):
+            tags.append("favorite")
+        if data.get("archived"):
+            tags.append("archived")
+        if edited:
+            tags.append("edited")
+        tags += ["{}{}".format(people_prefix, str(p.get("name")).strip())
+                 for p in data.get("people") or [] if isinstance(p, dict) and p.get("name")]
+        meta = {"tags": list(dict.fromkeys(tags)), "description": str(data.get("description") or ""),
+                "regions": []}
+        if albums:
+            meta["albums"] = albums
+        xmp = {}
+        if taken:
+            xmp["exif:DateTimeOriginal"] = taken
+        xmp.update(_tk_gps(data))
+        if xmp:
+            meta["xmp_fallback"] = xmp                    # the file's own EXIF wins
+        folder = "/".join(p for p in (dest, year) if p)
+        plan.append((entry, {"folder": folder, "name": name, "metadata": meta}))
+        for v in comps:
+            cm = dict(meta, tags=list(dict.fromkeys(meta["tags"] + ["live-photo"])))
+            plan.append((v, {"folder": folder, "name": v.name, "metadata": cm}))
+    return plan, left_out
+
+
+def looks_like_takeout(source_dir):
+    """! @brief A Google Takeout in source_dir (for a hint when --takeout is missing)."""
+    for root, dirs, files in os.walk(source_dir):
+        if any(f.lower().startswith("takeout-") and f.lower().endswith(".zip") for f in files):
+            return True
+        if any(f.endswith(".supplemental-metadata.json") for f in files):
+            return True
+        if os.path.relpath(root, source_dir).count(os.sep) > 3:
+            dirs[:] = []
+    return False
+
+
+def upload_planned(entry, plan, classes_map, endpoint, max_attempts, initial_backoff, session,
+                   mode, chunked, validate, resume):
+    """! @brief upload_file for a Takeout item: a zip member is unpacked to a
+    temporary file first and removed after."""
+    tmp = tempfile.mkdtemp(prefix="cim-takeout-") if entry.member is not None else None
+    try:
+        path = entry.materialize(tmp)
+        r = upload_file(path, "", classes_map, endpoint, max_attempts, initial_backoff, session,
+                        "", mode, chunked, validate, resume, plan=plan)
+        r.filepath = entry.vpath
+        return r
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+# -- remote link (Remote access on the server) ------------------------------
+## @brief Where the pairing (this tool's key, the server's key) is kept.
+LINK_CONFIG = os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
+                           "cim-upload", "link.json")
+DEFAULT_STUN = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"]
+
+
+def _b64e(b):
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def _b64d(s):
+    s = str(s or "")
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def load_link():
+    """! @brief The link client (modules/remote_access/link.py and dht.py): bundled
+    inside the cim-upload executable, else read from the repo next to this script.
+    @return (link, dht) modules; raises RuntimeError with what is missing."""
+    if sys.version_info < (3, 7):
+        raise RuntimeError("the direct link needs Python 3.7+ (or the cim-upload executable)")
+    base = getattr(sys, "_MEIPASS", None)
+    here = os.path.join(base, "cimlink") if base else \
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules", "remote_access")
+    mods = []
+    for name, fname in (("cimlink", "link.py"), ("cimlink_dht", "dht.py")):
+        path = os.path.join(here, fname)
+        if name in sys.modules:
+            mods.append(sys.modules[name])
+            continue
+        if not os.path.exists(path):
+            raise RuntimeError("the direct link code is not here ({}); use the cim-upload executable".format(path))
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(mod)
+        except ImportError as e:
+            raise RuntimeError("the direct link needs the 'cryptography' package ({}): pip install "
+                               "cryptography, or use the cim-upload executable".format(e))
+        sys.modules[name] = mod
+        mods.append(mod)
+    return mods[0], mods[1]
+
+
+def read_link_config(path=LINK_CONFIG):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_link_config(cfg, path=LINK_CONFIG):
+    """! @brief Save the pairing, readable by this user only (it holds a private key)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2)
+    os.replace(tmp, path)
+
+
+def pairing_code(cfg):
+    """! @brief This tool's pairing code (same fs1 format as the phone app's)."""
+    body = json.dumps({"v": 1, "name": cfg["name"], "url": "", "pub": cfg["pub"], "key": cfg["key_in"],
+                       "id": cfg["id"], "peer_name": ""}, separators=(",", ":")).encode()
+    return "fs1." + _b64e(body)
+
+
+def parse_pairing_code(code):
+    code = str(code or "").strip()
+    if not code.startswith("fs1."):
+        raise ValueError("not a pairing code (it starts with fs1.)")
+    try:
+        d = json.loads(_b64d(code[4:]).decode())
+    except Exception:
+        raise ValueError("the pairing code is damaged")
+    if not isinstance(d, dict) or not d.get("pub") or len(_b64d(d["pub"])) != 32:
+        raise ValueError("the pairing code has no key")
+    return d
+
+
+def link_pair(code="", name="", path=LINK_CONFIG):
+    """! @brief --pair: make this tool's key (once), take the server's code when given,
+    print this tool's code. @return the exit code."""
+    cfg = read_link_config(path)
+    try:
+        link, _ = load_link()
+    except RuntimeError as e:
+        print("Error: {}".format(e))
+        return 2
+    if not cfg.get("priv"):
+        priv = link.raw_priv(link.X25519PrivateKey.generate())
+        cfg.update(priv=_b64e(priv), pub=_b64e(link.pub_of(priv)), key_in=_b64e(os.urandom(32)),
+                   id=uuid.uuid4().hex, name=name or "upload-" + re.sub(r"[^a-z0-9-]+", "-",
+                                                                         socket.gethostname().lower())[:40])
+    elif name:
+        cfg["name"] = name
+    if code:
+        try:
+            d = parse_pairing_code(code)
+        except ValueError as e:
+            print("Error: {}".format(e))
+            return 2
+        if d["pub"] == cfg["pub"]:
+            print("Error: that is this tool's own pairing code; paste the server's.")
+            return 2
+        cfg.update(server_pub=d["pub"], server_name=str(d.get("name") or ""),
+                   server_url=str(d.get("url") or ""))
+        if d.get("peer_name"):
+            cfg["name"] = str(d["peer_name"])
+    write_link_config(cfg, path)
+    print("This uploader's pairing code (name {}):\n\n{}\n".format(cfg["name"], pairing_code(cfg)))
+    if cfg.get("server_pub"):
+        print("[*] Paired with {} (key {}). Settings saved in {}.".format(
+            cfg.get("server_name") or "the server", fingerprint(cfg["server_pub"]), path))
+        print("    If the server doesn't have the code above yet: Settings -> My devices -> add a device, "
+              "paste it.")
+    else:
+        print("Next: on the server, Settings -> My devices -> add a device and paste the code above,\n"
+              "then click \"Code for the app\" and run:  cim-upload --pair <that code>")
+    return 0
+
+
+def fingerprint(pub_b64):
+    h = hashlib.sha256(_b64d(pub_b64)).hexdigest()[:16]
+    return " ".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+def reachable(url, timeout=3.0):
+    """! @brief Does anything answer TCP at the URL's host and port?"""
+    u = urllib.parse.urlsplit(url)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    try:
+        socket.create_connection((u.hostname, port), timeout).close()
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def refresh_link_config(url, cfg, verify=True, path=LINK_CONFIG):
+    """! @brief While the server answers directly, keep its gateway list (public endpoint)."""
+    ctx = None
+    if url.startswith("https") and not verify:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/remote_access/pub/client", timeout=5,
+                                    context=ctx) as r:
+            j = _json(r.read())
+    except Exception:
+        return
+    if j.get("ok"):
+        cfg.update(gateways=list(j.get("gateways") or []), stun=list(j.get("stun") or []) or DEFAULT_STUN,
+                   dht=bool(j.get("dht")))
+        try:
+            write_link_config(cfg, path)
+        except OSError:
+            pass
+
+
+class LinkTunnel(object):
+    """! @brief The direct link on its own thread: a 127.0.0.1 port that reaches the
+    server's app. Everything else in this script talks to that port unchanged."""
+
+    def __init__(self, cfg, gateways=(), dht=False):
+        self.cfg = cfg
+        self.gateways = list(cfg.get("gateways") or []) + [g for g in gateways if g not in (cfg.get("gateways") or [])]
+        self.dht = dht or bool(cfg.get("dht"))
+        self.loop = None
+        self.client = None
+        self.via = ""
+
+    def start(self, timeout=45.0):
+        """! @brief Find the server and connect. @return the local base URL."""
+        link, dht = load_link()
+        if not self.gateways and not self.dht:
+            raise RuntimeError("no gateway known and the DHT is off: run once where the server answers, "
+                               "or pass --gateway host:port / --dht")
+        self.loop = asyncio.new_event_loop()
+        threading.Thread(target=self.loop.run_forever, name="cimlink", daemon=True).start()
+
+        async def boot():
+            c = link.Client(_b64d(self.cfg["priv"]), _b64d(self.cfg["server_pub"]), use_dht=self.dht,
+                            gateways=self.gateways, stun=self.cfg.get("stun") or DEFAULT_STUN)
+            await c.open()
+            if self.dht:
+                c.dht = dht.Dht(c.sendto, c.resolve)
+            try:
+                await c.connect(timeout=timeout)
+            except Exception:
+                c.close()
+                raise
+            port = await c.serve_local()
+            return c, port
+        try:
+            self.client, port = asyncio.run_coroutine_threadsafe(boot(), self.loop).result(timeout + 15)
+        except Exception as e:
+            self.close()
+            raise RuntimeError(str(e) or type(e).__name__)
+        self.via = self.client.path_note
+        return "http://127.0.0.1:{}".format(port)
+
+    def close(self):
+        """! @brief Close the link and stop its thread, letting its tasks finish cancelling."""
+        if self.loop is None:
+            return
+
+        async def down():
+            if self.client is not None:
+                self.client.close()
+            tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            asyncio.run_coroutine_threadsafe(down(), self.loop).result(5)
+        except Exception:
+            pass
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.loop = None
+
+
+def open_route(url, link_mode, gateways=(), dht=False, verify=True, path=LINK_CONFIG):
+    """! @brief Pick how to reach the server. @return (base_url, tunnel or None, error)."""
+    if link_mode == "off":
+        return url, None, ""
+    cfg = read_link_config(path)
+    paired = bool(cfg.get("priv") and cfg.get("server_pub"))
+    if not paired:
+        if link_mode == "on":
+            return url, None, "Error: --link on, but this uploader is not paired yet (run --pair)."
+        return url, None, ""
+    if link_mode == "auto" and reachable(url):
+        refresh_link_config(url, cfg, verify, path)
+        return url, None, ""
+    print("[*] {} - connecting over the direct link...".format(
+        "--link on" if link_mode == "on" else "{} does not answer from here".format(url)))
+    tunnel = LinkTunnel(cfg, gateways, dht)
+    try:
+        base = tunnel.start()
+    except RuntimeError as e:
+        tunnel.close()
+        return url, None, "Error: no direct link to the server: {}".format(e)
+    print("[*] Linked to {} via {}.".format(cfg.get("server_name") or "the server", tunnel.via))
+    return base, tunnel, ""
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Bulk-upload media to the AI Media & Asset Manager.",
@@ -1284,7 +1991,7 @@ def main():
                "never a refusal.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("source_dir",
+    parser.add_argument("source_dir", nargs="?",
         help="Local folder to upload (recursively).")
     parser.add_argument("--url", default="http://localhost:8000",
         help="Base URL of the Media Manager server.")
@@ -1327,6 +2034,14 @@ def main():
              "request on a server without them).")
     chunk_group.add_argument("--no-chunked", dest="chunked", action="store_const", const="off",
         help="Never use chunked sessions.")
+    org_group = parser.add_mutually_exclusive_group()
+    org_group.add_argument("--organize-music", dest="organize_music", action="store_const", const=True,
+                           default=None,
+                           help="Move each uploaded song into music/<artist>/<album>/ from its tags "
+                                "(the server's music library template), after filling missing tags. "
+                                "Default: the server's setting.")
+    org_group.add_argument("--no-organize-music", dest="organize_music", action="store_const", const=False,
+                           help="Keep songs where they are uploaded, whatever the server's setting.")
     parser.add_argument("--validate", action="store_true",
         help="Send each file's sha256; the server refuses damaged bytes and the file "
              "is sent again (on automatically when the server asks for it).")
@@ -1343,7 +2058,39 @@ def main():
              "--password for scripts and cron jobs.")
     auth_group.add_argument("--no-verify-tls", action="store_true",
         help="Skip TLS certificate verification (self-signed https servers).")
+
+    tk_group = parser.add_argument_group("Google Takeout")
+    tk_group.add_argument("--takeout", action="store_true",
+        help="source_dir is a Google Takeout of Google Photos (the extracted folder, the "
+             "takeout-*.zip files as downloaded, or both): each photo goes up once with its "
+             "date, place, description, people, favourite flag and albums from the .json "
+             "sidecars, into <--dest, default google-photos>/<year>. A date or place the photo's "
+             "own EXIF already has is kept.")
+    tk_group.add_argument("--takeout-edited", choices=("both", "original", "edited"), default="both",
+        help="Edited copies (IMG-edited.jpg): send both, only the originals, or only the "
+             "edited copy where there is one.")
+    link_group = parser.add_argument_group("away from home (Remote access on the server)")
+    link_group.add_argument("--pair", nargs="?", const="", default=None, metavar="CODE",
+        help="Pair this uploader like the phone app: without CODE, print this uploader's pairing "
+             "code (paste it in Settings -> My devices); with the server's code (\"Code for the app\"), "
+             "store it. Then exit.")
+    link_group.add_argument("--name", default="",
+        help="This uploader's name for --pair (default upload-<hostname>).")
+    link_group.add_argument("--link", choices=("auto", "on", "off"), default="auto",
+        help="auto: use the direct link when paired and --url does not answer; on: always; off: never.")
+    link_group.add_argument("--gateway", action="append", default=[], metavar="HOST:PORT",
+        help="A Remote access gateway to try (repeatable); the server's own list is learnt "
+             "whenever it answers directly.")
+    link_group.add_argument("--dht", action="store_true",
+        help="Also look the server up on the BitTorrent DHT (slower; when it has no gateway).")
+    link_group.add_argument("--link-config", default=LINK_CONFIG,
+        help="Where the pairing is kept.")
     args = parser.parse_args()
+
+    if args.pair is not None:
+        sys.exit(link_pair(args.pair, args.name, args.link_config))
+    if not args.source_dir:
+        parser.error("source_dir is required (or --pair)")
 
     # Password: --password-file, then $CIM_PASSWORD, then --password, then a prompt
     # (only with a tty, so cron never hangs).
@@ -1366,24 +2113,38 @@ def main():
             print("\nAborted.")
             sys.exit(2)
 
-    sys.exit(bulk_upload(
-        source_dir      = args.source_dir,
-        server_url      = args.url,
-        workers         = args.workers,
-        max_attempts    = args.retries,
-        initial_backoff = args.backoff,
-        verbose_dupes   = args.verbose_duplicates,
-        aggressive      = args.aggressive,
-        username        = args.username,
-        password        = password,
-        verify_tls      = not args.no_verify_tls,
-        dest            = args.dest,
-        mode            = args.mode,
-        chunked         = args.chunked,
-        validate        = args.validate,
-        delete_source   = args.delete_source,
-        dry_run         = args.dry_run,
-    ))
+    if args.organize_music is not None:
+        UPLOAD_HINTS["_organize_music"] = args.organize_music
+    server_url, tunnel, err = open_route(args.url, args.link, args.gateway, args.dht,
+                                         not args.no_verify_tls, args.link_config)
+    if err:
+        print(err)
+        sys.exit(2)
+    try:
+        code = bulk_upload(
+            source_dir      = args.source_dir,
+            server_url      = server_url,
+            workers         = args.workers,
+            max_attempts    = args.retries,
+            initial_backoff = args.backoff,
+            verbose_dupes   = args.verbose_duplicates,
+            aggressive      = args.aggressive,
+            username        = args.username,
+            password        = password,
+            verify_tls      = not args.no_verify_tls,
+            dest            = args.dest,
+            mode            = args.mode,
+            chunked         = args.chunked,
+            validate        = args.validate,
+            delete_source   = args.delete_source,
+            dry_run         = args.dry_run,
+            takeout         = args.takeout,
+            takeout_edited  = args.takeout_edited,
+        )
+    finally:
+        if tunnel is not None:
+            tunnel.close()
+    sys.exit(code)
 
 
 if __name__ == "__main__":

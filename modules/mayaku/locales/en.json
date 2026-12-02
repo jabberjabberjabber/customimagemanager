@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "Mayaku (UniQuery / ConvNeXt)",
+    "description": "Mayaku detection, segmentation and keypoint models (Objects365 zoo or your own .pth)."
+  }
+}

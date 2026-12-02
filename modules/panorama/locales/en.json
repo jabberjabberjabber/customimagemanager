@@ -1,0 +1,47 @@
+{
+  "module": {
+    "name": "Panorama (360 viewer)",
+    "description": "360 viewer for photo spheres and 360 video; detects GPano and Spherical Video metadata."
+  },
+  "fields": {
+    "pano_auto_detect": {
+      "label": "Also treat exact 2:1 pictures without GPano as spheres"
+    },
+    "pano_auto_open": {
+      "label": "Open panoramas in the 360 viewer automatically"
+    }
+  },
+  "ui": {
+    "prev": "Previous (Left)",
+    "next": "Next (Right)",
+    "rotate_title": "Auto-rotate (R)",
+    "rotate": "Rotate",
+    "gyro_title": "Look around by moving the device (G)",
+    "gyro": "Gyro",
+    "reset_title": "Reset the view (0)",
+    "reset": "Reset",
+    "fullscreen_title": "Fullscreen (F)",
+    "fullscreen": "Fullscreen",
+    "flat_title": "Back to the flat view (Esc)",
+    "flat": "Flat",
+    "pause": "Pause",
+    "play": "Play",
+    "unmute": "Unmute",
+    "mute": "Mute",
+    "hint": "drag to look, wheel to zoom",
+    "partial": "partial sphere {w}x{h} of {fw}x{fh}",
+    "info_aspect": "2:1 picture shown as a sphere",
+    "info_video": "360 video",
+    "info_sphere": "photo sphere",
+    "no_three": "three.js is not loaded: run ./install.sh to fetch the vendored libraries.",
+    "press_play": "Press play to start the video",
+    "load_failed": "Could not load the picture",
+    "motion_refused": "Motion access was refused",
+    "is_pano": "This is a panorama: open it in the 360 viewer",
+    "show_anyway": "Show this picture on a sphere anyway",
+    "tile_aspect": "2:1 picture: opens on a sphere",
+    "tile_video": "360 video (Spherical Video metadata)",
+    "tile_sphere": "Photo sphere (GPano)",
+    "btn_title": "Show this picture on a sphere"
+  }
+}

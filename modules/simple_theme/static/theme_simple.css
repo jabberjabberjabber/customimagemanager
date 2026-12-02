@@ -6,7 +6,10 @@ body[data-layout="simple"] #left_splitter { display: none !important; }
 body[data-layout="simple"] #left_pane {
   width: 100% !important; max-width: 100vw !important; border-right: 0; padding-bottom: 0 !important;
 }
-body[data-layout="simple"] #left_tabs_bar,
+/* tabs: the timeline and, with the books module, Books - nothing else */
+body[data-layout="simple"] #tab_albums, body[data-layout="simple"] #tab_review,
+body[data-layout="simple"] [data-ltab]:not([data-ltab="books"]) { display: none !important; }
+body[data-layout="simple"] #left_tabs_bar button { flex: 0 0 auto; padding: 10px 20px; font-size: 15px; }
 body[data-layout="simple"] #gallery_pane > div:first-child,     /* folder / search / view switch */
 body[data-layout="simple"] #gallery_pane #dropzone,
 body[data-layout="simple"] #gallery_pane #bulk_bar,
@@ -20,8 +23,7 @@ body[data-layout="simple"] .tl-daysel { display: none !important; }
 body[data-layout="simple"] #popout_modal label[data-feature="annot.boxes"],
 body[data-layout="simple"] #popout_modal label[title^="Show fine segmentation"] { display: none !important; }
 body[data-layout="simple"] .sv-btn { padding: 10px 20px; font-size: 18px; }
-/* the header now runs under the floating user badge: leave room for it */
-body[data-layout="simple"] #left_pane > :first-child { padding: 10px calc(var(--cim-user-badge-w, 0px) + 24px) 10px 16px; }
+body[data-layout="simple"] #left_pane > :first-child { padding: 10px 16px; }
 body[data-layout="simple"] #brand_name_h1 { font-size: 1.5rem; }
 body[data-layout="simple"] .tl-bar { font-size: 15px; padding: 10px 16px; }
 body[data-layout="simple"] .tl-h { font-size: 20px; }

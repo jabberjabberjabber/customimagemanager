@@ -33,6 +33,12 @@ read_metadata = update_file = _merge_regions = access_logger = save_classes = No
 _iou_center = None
 
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("segmentation.<key>" in locales/) in the request's
+    language."""
+    return HOST.core.t("segmentation." + key, None, **params)
+
+
 def _bind(host):
     c = host.core
     globals().update({
@@ -182,7 +188,7 @@ def bulk_segment():
     try:
         HOST.broker.request("segment")
     except NoProviderError as e:
-        return jsonify({"success": False, "error": f"Segmentation unavailable: {e}"})
+        return jsonify({"success": False, "error": tr("msg.unavailable", error=e)})
     items, errors = HOST.core.resolve_bulk(request.json.get("filenames", []))
 
     def work(item, job):
@@ -208,8 +214,8 @@ def bulk_segment():
         return jsonify(res)
     seg = res["counts"].get("segmented", 0)
     return jsonify({"success": True, "done": res["done"], "segmented": seg, "errors": res["errors"],
-                    "message": f"Segmented {seg}/{res['done']} image(s)"
-                               + (f", {len(res['errors'])} errors" if res["errors"] else "") + "."})
+                    "message": tr("msg.segmented", n=seg, done=res['done'],
+                                  errors=tr("msg.errors", n=len(res['errors'])) if res["errors"] else "")})
 
 def api_segment():
     """! @brief Run the selected YOLO-seg (background) model on one image on demand and
@@ -224,19 +230,19 @@ def api_segment():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)})
     img = read_jxl(fp)
     if img is None:
-        return jsonify({"success": False, "error": "Decode failed."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.decode_failed", None)})
     HOST.set_status("Segmenting...")
     try:
         regions = _segment_image(_to_bgr(img), request.json.get("classes"))
     except NoProviderError as e:
         HOST.set_status("Ready.")
-        return jsonify({"success": False, "error": f"Segmentation unavailable: {e}"})
+        return jsonify({"success": False, "error": tr("msg.unavailable", error=e)})
     except Exception as e:
         HOST.set_status("Ready.")
-        return jsonify({"success": False, "error": f"Segment failed: {e}"})
+        return jsonify({"success": False, "error": tr("msg.failed", error=e)})
     HOST.set_status("Ready.")
     return jsonify({"success": True, "regions": [{**r, "confirmed": False} for r in regions],
                     "model": HOST.broker.selected_id("segment"), "count": len(regions),

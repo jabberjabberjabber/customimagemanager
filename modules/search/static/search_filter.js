@@ -7,15 +7,18 @@
  * kept exactly as typed. Fields whose token no enabled module registers (read
  * from /api/info) stay hidden. */
 (function () {
+  const T = (k, p) => _t("search.ui.f." + k, p);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const DATE_KEYS = ["date", "datetime", "dateoriginal", "capture_date", "capturedate", "datedigitized", "modified"];
-  const DATE_FIELDS = [["date", "Any date"], ["datetime", "Actual"], ["dateoriginal", "Original"],
-    ["capture_date", "Capture"], ["datedigitized", "Digitized"], ["modified", "Modified"]];
-  const KINDS = [["", "Any"], ["photo", "Photos"], ["video", "Videos"], ["raw", "From camera raw"]];
-  const ORIENTS = [["", "Any"], ["portrait", "Portrait"], ["landscape", "Landscape"], ["square", "Square"],
-    ["wide", "Wide"], ["ultrawide", "Ultra-wide"], ["tall", "Tall"]];
+  const DATE_FIELDS = ["date", "datetime", "dateoriginal", "capture_date", "datedigitized", "modified"]
+    .map(k => [k, T("date_field." + k)]);
+  const KINDS = [["", T("any")], ["photo", T("kind.photo")], ["video", T("kind.video")], ["raw", T("kind.raw")]];
+  const ORIENTS = [["", T("any")], ...["portrait", "landscape", "square", "wide", "ultrawide", "tall"]
+    .map(k => [k, T("orient." + k)])];
   const DAY = "\\d{4}-\\d{2}-\\d{2}";
   const DATE_RE = new RegExp(`^(${DATE_KEYS.join("|")}):(>=|<=)?(${DAY})(?:\\.\\.(${DAY}))?$`, "i");
-  const DIM_RE = /^(width|height|min|max):?(<=|>=|<|>|=)\d+$/i;
+  const DIM_RE = /^(width|height|min|max)(:(<=|>=|<|>|=)?\d+(\.\.\d+)?|(<=|>=|<|>|=)\d+)$/i;
 
   let prefixes = null;          // Set of search-token prefixes this install answers ("fav:")
   let infoPromise = null;
@@ -196,7 +199,7 @@
     if (!btn || !si) return;
     const on = tokensFor(parse(si.value).st).length > 0;
     btn.classList.toggle("sf-on", on);
-    btn.title = on ? "Filters (active)" : "Filters";
+    btn.title = on ? T("filters_active") : T("filters");
   }
 
   /** @brief Show or hide the form; opening refills it from the box. */
@@ -242,45 +245,45 @@
     sync();
   }
 
-  const opts = arr => arr.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  const opts = arr => arr.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
   const inp = "w-full bg-gray-700 rounded border border-gray-600 px-1.5 py-0.5 text-xs text-gray-100";
   const row = (label, body, need) =>
-    `<div class="sf-row"${need ? ` data-sf-need="${need}"` : ""}><label class="sf-label">${label}</label>${body}</div>`;
+    `<div class="sf-row"${need ? ` data-sf-need="${need}"` : ""}><label class="sf-label">${esc(label)}</label>${body}</div>`;
   const funnel = `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
       <path d="M1.5 2h13l-5 6v5l-3 1.5V8z"/></svg>`;
 
   registerControlButton("search_tools",
     `<span class="relative flex items-center" id="sf_wrap">
-       <button type="button" id="sf_btn" title="Filters" aria-label="Filters"
+       <button type="button" id="sf_btn" title="${esc(T("filters"))}" aria-label="${esc(T("filters"))}"
          class="cim-btn cim-btn-neutral cim-btn-xs text-gray-300">${funnel}</button>
        <div id="sf_pop" class="hidden absolute right-0 top-full mt-2 z-30 bg-gray-800 border border-gray-600 rounded shadow-lg p-2 w-72 flex flex-col gap-1.5 text-xs text-gray-200">
-         <div id="sf_sem_note" class="hidden text-amber-300">The box holds a semantic search (sem: / ~), which ignores filters; applying filters replaces it.</div>
-         ${row("Text", `<input id="sf_text" type="text" class="${inp}" placeholder="words in name, tags, description">`)}
-         ${row("Date", `<div class="flex flex-col gap-1">
+         <div id="sf_sem_note" class="hidden text-amber-300">${esc(T("sem_note"))}</div>
+         ${row(T("text"), `<input id="sf_text" type="text" class="${inp}" placeholder="${esc(T("text_ph"))}">`)}
+         ${row(T("date"), `<div class="flex flex-col gap-1">
              <select id="sf_date_field" class="${inp}">${opts(DATE_FIELDS)}</select>
-             <div class="flex gap-1 items-center"><input id="sf_from" type="date" class="${inp}" title="From">
-               <span class="text-gray-500">-</span><input id="sf_to" type="date" class="${inp}" title="To"></div></div>`)}
-         ${row("People", `<input id="sf_people" type="text" list="sf_people_list" class="${inp}" placeholder="alice, bob (all of)">
+             <div class="flex gap-1 items-center"><input id="sf_from" type="date" class="${inp}" title="${esc(T("from"))}">
+               <span class="text-gray-500">-</span><input id="sf_to" type="date" class="${inp}" title="${esc(T("to"))}"></div></div>`)}
+         ${row(T("people"), `<input id="sf_people" type="text" list="sf_people_list" class="${inp}" placeholder="${esc(T("people_ph"))}">
              <datalist id="sf_people_list"></datalist>`, "name:")}
-         ${row("Tags", `<div class="flex flex-col gap-1">
-             <input id="sf_tags_in" type="text" class="${inp}" placeholder="with: cat, outdoor">
-             <input id="sf_tags_out" type="text" class="${inp}" placeholder="without: dog"></div>`, "tags:")}
-         ${row("Rating", `<select id="sf_rating" class="${inp}">${opts([["", "Any"], ["1", "1+ stars"], ["2", "2+ stars"],
-             ["3", "3+ stars"], ["4", "4+ stars"], ["5", "5 stars"]])}</select>`, "rating: js:rating")}
-         ${row("Media", `<select id="sf_kind" class="${inp}">${opts(KINDS)}</select>`, "kind:")}
-         ${row("Camera", `<input id="sf_camera" type="text" list="sf_camera_list" class="${inp}" placeholder="model contains">
+         ${row(T("tags"), `<div class="flex flex-col gap-1">
+             <input id="sf_tags_in" type="text" class="${inp}" placeholder="${esc(T("tags_in_ph"))}">
+             <input id="sf_tags_out" type="text" class="${inp}" placeholder="${esc(T("tags_out_ph"))}"></div>`, "tags:")}
+         ${row(T("rating"), `<select id="sf_rating" class="${inp}">${opts([["", T("any")], ["1", T("stars_min", { n: 1 })], ["2", T("stars_min", { n: 2 })],
+             ["3", T("stars_min", { n: 3 })], ["4", T("stars_min", { n: 4 })], ["5", T("stars_5")]])}</select>`, "rating: js:rating")}
+         ${row(T("media"), `<select id="sf_kind" class="${inp}">${opts(KINDS)}</select>`, "kind:")}
+         ${row(T("camera"), `<input id="sf_camera" type="text" list="sf_camera_list" class="${inp}" placeholder="${esc(T("camera_ph"))}">
              <datalist id="sf_camera_list"></datalist>`, "exif:")}
-         ${row("Place", `<input id="sf_location" type="text" class="${inp}" placeholder="place name">`, "location:")}
-         ${row("Near", `<input id="sf_near" type="text" class="${inp}" placeholder="lat,lon,km">`, "near:")}
-         ${row("Orientation", `<select id="sf_orient" class="${inp}">${opts(ORIENTS)}</select>`, "ratio:")}
-         ${row("Short side", `<input id="sf_min" type="number" min="0" step="1" class="${inp}" placeholder="at least (px)">`)}
+         ${row(T("place"), `<input id="sf_location" type="text" class="${inp}" placeholder="${esc(T("place_ph"))}">`, "location:")}
+         ${row(T("near"), `<input id="sf_near" type="text" class="${inp}" placeholder="${esc(T("near_ph"))}">`, "near:")}
+         ${row(T("orientation"), `<select id="sf_orient" class="${inp}">${opts(ORIENTS)}</select>`, "ratio:")}
+         ${row(T("short_side"), `<input id="sf_min" type="number" min="0" step="1" class="${inp}" placeholder="${esc(T("short_side_ph"))}">`)}
          <div class="flex gap-3 flex-wrap">
-           <label class="flex items-center gap-1 hidden" data-sf-need="fav:"><input id="sf_fav" type="checkbox"> Favorites</label>
-           <label class="flex items-center gap-1 hidden" data-sf-need="view:archive" title="Show the Archive view"><input id="sf_archived" type="checkbox"> Archived</label>
+           <label class="flex items-center gap-1 hidden" data-sf-need="fav:"><input id="sf_fav" type="checkbox"> ${esc(T("favorites"))}</label>
+           <label class="flex items-center gap-1 hidden" data-sf-need="view:archive" title="${esc(T("archived_tip"))}"><input id="sf_archived" type="checkbox"> ${esc(T("archived"))}</label>
          </div>
          <div class="flex justify-end gap-1 pt-1 border-t border-gray-700">
-           ${cimButton({ label: "Clear", id: "sf_clear", variant: "neutral", size: "xs" })}
-           ${cimButton({ label: "Apply", id: "sf_apply", variant: "primary", size: "xs" })}
+           ${cimButton({ label: T("clear"), id: "sf_clear", variant: "neutral", size: "xs" })}
+           ${cimButton({ label: _t("common.apply"), id: "sf_apply", variant: "primary", size: "xs" })}
          </div>
        </div>
      </span>`);

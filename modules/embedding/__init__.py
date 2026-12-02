@@ -25,20 +25,35 @@ import threading
 import time
 from collections import Counter, OrderedDict
 
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from flask import request, jsonify
 
-import media_types
 
 import object_grouping as og
 from modules.model_broker import NoProviderError
 from optional_deps import optional_import
+
+_torch, _HAVE_TORCH = optional_import("torch", quiet=True)    # the local CNN embedder needs it
+
+
+class _PartialFailure(RuntimeError):
+    """! @brief Some files of a background batch failed: the host skips only
+    `.failed` for the session and counts the rest as done."""
+
+    def __init__(self, failed, msg):
+        super().__init__(msg)
+        self.failed = list(failed)
 
 cv2, _HAVE_CV2 = optional_import("cv2")
 
 
 def register(host):
     # -- auth features ------------------------------------------------------
+    def tr(key, **params):
+        """! @brief This module's text `key` ("embedding.<key>" in locales/) in the request's language."""
+        return host.core.t("embedding." + key, None, **params)
+
     host.register_feature("tab.review", "Review tab (embeddings, clustering, search)",
                           section="gallery_tabs", section_label="Gallery tabs",
                           default="read", role_defaults={"viewer": "read"})
@@ -58,8 +73,7 @@ def register(host):
     host.add_config_key("semantic_negative_weight", default=0.7, validate=_clamp(0.0, 2.0, 0.7))
     host.add_settings_field(key="semantic_relative_cutoff", label="Semantic search: keep hits within this fraction of the best",
                             kind="number", pane="module",
-                            help="0.75 keeps everything scoring at least 75% of the top hit. Lower = more, "
-                                 "looser results; 0 = no cutoff (ranked list of everything).")
+                            help="0 = no cutoff.")
     host.add_settings_field(key="semantic_min_score", label="Semantic search: absolute minimum score",
                             kind="number", pane="module",
                             help="Extra floor on the raw cosine score. Model-specific; 0 = off.")
@@ -71,9 +85,7 @@ def register(host):
                         validate=lambda v: max(0, int(float(v if v not in (None, "") else 0))))
     host.add_settings_field(key="semantic_filter_threshold", label="about: filter: minimum similarity",
                             kind="number", pane="module",
-                            help="The about:<text> token keeps files scoring at least this (raw cosine). "
-                                 "0 = auto per query: within the relative cutoff of the best hit and at "
-                                 "least one standard deviation above the library's mean score.")
+                            help="0 = automatic.")
     host.add_settings_field(key="semantic_filter_top", label="about: filter: keep at most N files",
                             kind="number", pane="module",
                             help="Cap on how many files about: keeps (the best scoring ones); 0 = no cap.")
@@ -94,12 +106,14 @@ def register(host):
                 INSERT OR IGNORE INTO image_embeddings(rel_path, dim, vec, model, mtime, updated)
                     SELECT rel_path, dim, vec, COALESCE(model, ''), mtime, updated FROM image_embeddings_v1;
                 DROP TABLE image_embeddings_v1;
-                CREATE INDEX IF NOT EXISTS idx_emb_model ON image_embeddings(model, dim);
             """)
-            db.commit()
-        else:
-            db.execute("CREATE INDEX IF NOT EXISTS idx_emb_model ON image_embeddings(model, dim)")
-            db.commit()
+        # (model, dim, rel_path): the library scans (_iter_embeddings_ordered) walk one
+        # space in rel_path order straight off this index. The old (model, dim) index
+        # made every page sort the whole space - vector blobs included - in a temp
+        # b-tree (temp_store=MEMORY), and it is a prefix of this one.
+        db.execute("CREATE INDEX IF NOT EXISTS idx_emb_model_path ON image_embeddings(model, dim, rel_path)")
+        db.execute("DROP INDEX IF EXISTS idx_emb_model")
+        db.commit()
     host.add_table("""
         CREATE TABLE IF NOT EXISTS image_embeddings(
             rel_path TEXT NOT NULL,
@@ -110,6 +124,16 @@ def register(host):
             updated  REAL,
             PRIMARY KEY (rel_path, model))
     """, kind="cache", check=_migrate_embeddings)
+    # What each picked model said about itself the last time it was loaded: its
+    # vector space and whether it also embeds text. Status checks read this instead
+    # of loading the model just to ask (which downloaded models nobody asked for).
+    host.add_table("""
+        CREATE TABLE IF NOT EXISTS embed_spaces(
+            pick     TEXT PRIMARY KEY,           -- cap|provider|size|type
+            space    TEXT NOT NULL DEFAULT '',
+            text     INTEGER NOT NULL DEFAULT 0,
+            updated  REAL)
+    """, kind="cache")
     host.add_table("""
         CREATE TABLE IF NOT EXISTS image_clusters(
             rel_path TEXT PRIMARY KEY,
@@ -154,17 +178,89 @@ def register(host):
         except NoProviderError as e:
             raise RuntimeError(str(e))
 
-    def _try_handle():
+    def _try_handle(role="fg"):
         try:
-            return _handle()
-        except RuntimeError:
+            h = _handle() if role == "fg" else host.request_model("embed", role)
+        except (RuntimeError, NoProviderError):
             return None
+        _remember("embed", h, role)
+        return h
 
-    def _embed_tag(handle=None, role="fg"):
-        handle = handle or _try_handle()
+    _last_tag = {}          # role -> the space last embedded into (progress reads it)
+
+    # -- answers that must not load a model ---------------------------------
+    # Status probes, the Books shelf and the library pipeline ask "which space?",
+    # "can it search by text?", "is a text model set up?". Loading the model to
+    # answer meant opening the app (or a background library pass) downloaded and
+    # started models nobody asked for. These read the loaded model when there is
+    # one (broker.peek), else what it said last time (embed_spaces), else the
+    # pick's name; only real work (embedding, searching) loads.
+    _noted = {}             # pick key -> (space, text) already written to embed_spaces
+
+    def _pick_key(cap, role="fg"):
+        pid = host.broker.selected_id(cap, role)
+        if not pid:
+            return ""
+        v = host.model_variant(cap, role)
+        return f"{cap}|{pid}|{v.get('size') or ''}|{v.get('type') or ''}"
+
+    def _remember(cap, handle, role="fg"):
+        """! @brief Note what a loaded handle says about itself (space, text search)."""
+        model = getattr(handle, "model", None)
+        space = getattr(model, "space", None)
+        key = _pick_key(cap, role)
+        if not key or handle is None:
+            return
+        text = 1 if callable(getattr(model, "embed_text", None)) else 0
+        if _noted.get(key) == (str(space or ""), text):
+            return                                 # nothing new: no write per embed call
+        _noted[key] = (str(space or ""), text)
+        try:
+            db = host.db()
+            db.execute("INSERT OR REPLACE INTO embed_spaces(pick, space, text, updated) VALUES (?,?,?,?)",
+                       (key, str(space or ""), text, time.time()))
+            db.commit()
+        except Exception:
+            pass
+
+    def _recalled(cap, role="fg"):
+        """! @brief (space, text) noted for the current pick, or None."""
+        key = _pick_key(cap, role)
+        if not key:
+            return None
+        try:
+            r = host.db().execute("SELECT space, text FROM embed_spaces WHERE pick=?", (key,)).fetchone()
+        except Exception:
+            return None
+        return (r["space"], bool(r["text"])) if r else None
+
+    def _would_serve(cap, role="fg"):
+        """! @brief A model is picked (or defaulted) and installed: it would load on use."""
+        p = host.broker.provider_for(cap, role)
+        try:
+            return p is not None and bool(p.available())
+        except Exception:
+            return False
+
+    def _peek(cap, role="fg"):
+        """! @brief The picked model's handle only when it is already loaded."""
+        h = host.broker.peek(cap, role)
+        if h is not None:
+            _remember(cap, h, role)
+        return h
+
+    def _embed_tag(handle=None, role="fg", quick=False):
+        """! @brief The image vector space of the pick. quick=True never loads a model."""
+        if handle is None:
+            handle = _peek("embed", role) if quick else _try_handle(role)
         space = getattr(getattr(handle, "model", None), "space", None)
         if space:
+            _last_tag[role] = str(space)          # what the progress readout counts
             return str(space)
+        if quick:
+            got = _recalled("embed", role)
+            if got and got[0]:
+                return got[0]
         pid = host.broker.selected_id("embed", role)
         return f"{pid}:{host.model_variant('embed', role).get('size') or ''}"
 
@@ -177,6 +273,22 @@ def register(host):
 
     def _text_search_enabled():
         return _text_embedder() is not None
+
+    def _can_text(cap):
+        """! @brief Can the pick of `cap` embed text? Answered without loading it: exact
+        when it is loaded, else what it said when last loaded, else (never loaded yet)
+        yes when it is set up - a search loads it on demand and reports a model that
+        turns out to have no text side."""
+        h = _peek(cap)
+        if h is not None:
+            return callable(getattr(getattr(h, "model", None), "embed_text", None))
+        if not _would_serve(cap):
+            return False
+        got = _recalled(cap)
+        return got[1] if got else True
+
+    def _text_search_quick():
+        return _can_text("embed")
 
     ## @brief -- the text and audio picks (Models -> Text embedding / Audio embedding) -
     # Same pattern as the image pick: this module never names a model. The
@@ -191,15 +303,23 @@ def register(host):
 
     def _try_cap(cap):
         try:
-            return _cap_handle(cap)
+            h = _cap_handle(cap)
         except RuntimeError:
             return None
+        _remember(cap, h)
+        return h
 
-    def _cap_space(cap, handle=None):
-        handle = handle or _try_cap(cap)
+    def _cap_space(cap, handle=None, quick=False):
+        """! @brief The vector space of a pick. quick=True never loads a model."""
+        if handle is None:
+            handle = _peek(cap) if quick else _try_cap(cap)
         space = getattr(getattr(handle, "model", None), "space", None)
         if space:
             return str(space)
+        if quick:
+            got = _recalled(cap)
+            if got and got[0]:
+                return got[0]
         pid = host.broker.selected_id(cap)
         return f"{pid}:{host.model_variant(cap).get('size') or ''}" if pid else ""
 
@@ -224,9 +344,12 @@ def register(host):
         fn = getattr(getattr(h, "model", None), "embed_text", None)
         return fn if callable(fn) else None
 
+    def _audio_text_quick():
+        return _can_text("embed.audio")
+
     def _why_no_text():
-        return "" if _text_search_enabled() else \
-            "The picked embedding model can't embed text, so text search is off."
+        return "" if _text_search_quick() else \
+            "Text search unavailable."
 
     # -- core embedding functions -------------------------------------------
     def _normalise(v):
@@ -260,16 +383,20 @@ def register(host):
         """! @brief Rows of one model (the picked one by default) and of the requested
         dimension only: the library keeps every model's vectors side by side,
         and unpacking a 512-float blob as 768 floats raises."""
-        offset = 0
+        # Keyset paging (rel_path > last) on idx_emb_model_path, not LIMIT/OFFSET: with
+        # OFFSET every page re-sorted the space and held OFFSET+LIMIT rows (blobs and
+        # all) in an in-memory sorter, so one scan of a 300k library was quadratic in
+        # time and peaked near the size of every vector in it - per thread scanning.
+        after = ""
         need = int(dim) * 4
         model = _embed_tag() if model is None else model
         while True:
             rows = db.execute(
-                "SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? "
-                "ORDER BY rel_path LIMIT ? OFFSET ?", (model, dim, batch, offset)).fetchall()
+                "SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? AND rel_path>? "
+                "ORDER BY rel_path LIMIT ?", (model, dim, after, batch)).fetchall()
             if not rows:
                 break
-            offset += len(rows)
+            after = rows[-1]["rel_path"]
             good = [r for r in rows if r["vec"] is not None and len(r["vec"]) == need]
             if len(good) != len(rows):
                 host.logger.warning(f"embedding: skipping {len(rows) - len(good)} malformed vector blob(s)")
@@ -301,7 +428,7 @@ def register(host):
         "embed", "cnn", label="Local CNN", family="torchvision", sizes=_CNN_ARCHS,
         loader=lambda: _cnn_handle(_cnn_choice()),
         transform=None,
-        available=lambda: __import__("optional_deps").optional_import("torch")[1],
+        available=lambda: _HAVE_TORCH,
         reason="pip install torch torchvision", cost_mb=300)
     def _stage_embeddings_with(db, file_list, loader, embed_fn, model_tag,
                                mtime_of=None, force=False, progress=None,
@@ -338,11 +465,17 @@ def register(host):
             _flush_embeddings(db, pending)
         return embedded
 
-    def _img_loader(rel):
+    def _img_loader(rel, cache=True):
+        """! @param cache  False for library sweeps: each image is decoded once, so its
+        full-res array must not be parked in the core decode cache."""
         fp, err = host.core.resolve_media(rel)
         if err:
             return None
-        img = host.core.read_image(fp)        # core decoder: JXL too, unlike cv2.imread
+        try:
+            # core decoder: JXL too, unlike cv2.imread
+            img = host.core.read_image(fp, cache=cache)
+        except TypeError:                       # a core without the cache switch
+            img = host.core.read_image(fp)
         return og.downscale_to_cap(host.core.to_bgr(img)) if img is not None else None
 
     def _img_mtime(rel):
@@ -377,7 +510,7 @@ def register(host):
                 failed["embed"] += 1
             return v
         def _load(rel):
-            img = _img_loader(rel)
+            img = _img_loader(rel, cache=False)
             if img is None:
                 failed["load"] += 1
             return img
@@ -396,26 +529,139 @@ def register(host):
 
     ## @brief Background sweep (Models -> Embeddings -> "Run in background"): every image
     # without a vector in the background model's space, one at a time.
-    def _bg_pending(db, n):
-        tag = _embed_tag(host.request_model("embed", role="bg"), role="bg")
-        return [r["rel_path"] for r in db.execute(
-            "SELECT f.rel_path FROM files f LEFT JOIN image_embeddings e "
-            "ON e.rel_path=f.rel_path AND e.model=? "
-            "WHERE f.media_kind='image' AND e.rel_path IS NULL ORDER BY f.rel_path LIMIT ?",
-            (tag, n)).fetchall()]
+    # The sweep walks the library once per pass with a cursor (rel_path order):
+    # each claim reads on from where the last one stopped instead of rescanning
+    # every already-embedded file from the top (quadratic over 300k images).
+    _cursor = {"tag": None, "after": ""}
 
-    def _bg_run(rel, fp, handle):
+    def _bg_pending(db, n, skip=()):
+        tag = _embed_tag(host.request_model("embed", role="bg"), role="bg")
+        _last_tag["bg"] = tag
+        if _cursor["tag"] != tag:                 # another model: a new pass
+            _cursor.update(tag=tag, after="")
+        sql = ("SELECT f.rel_path FROM files f LEFT JOIN image_embeddings e "
+               "ON e.rel_path=f.rel_path AND e.model=? "
+               "WHERE f.media_kind='image' AND e.rel_path IS NULL AND f.rel_path > ? ORDER BY f.rel_path")
+        out = []
+        for start in (_cursor["after"], ""):      # read on, then wrap once for what was passed over
+            for r in db.execute(sql, (tag, start)):
+                if r["rel_path"] not in skip and r["rel_path"] not in out:
+                    out.append(r["rel_path"])
+                    if len(out) >= n:
+                        break
+            if len(out) >= n or start == "":
+                break
+        _cursor["after"] = out[-1] if out else ""
+        return out
+
+    def _bg_run(rels, fps, handle):
+        """! @brief One batch: decode in parallel (JXL decode is the slow part on CPU),
+        embed in one forward pass when the model offers .batch, store once.
+        Worker threads have no Flask app context, and core helpers answer errors with
+        jsonify(): run under one so a bad file fails alone instead of the batch."""
+        with host.app.app_context():
+            return _bg_run_batch(rels, handle)
+
+    ## @brief One decode pool for the life of the process. A fresh 8-thread pool per
+    # 32-image batch gave every batch new threads (and new malloc arenas) to decode
+    # full-res images in, so freed decode buffers were scattered over arenas the
+    # allocator never returned to the OS: RSS climbed for as long as the sweep ran.
+    _decode_pool = {"ex": None}
+    _decode_pool_lock = threading.Lock()
+
+    def _decoder():
+        with _decode_pool_lock:
+            if _decode_pool["ex"] is None:
+                _decode_pool["ex"] = ThreadPoolExecutor(max_workers=8, thread_name_prefix="embed-decode")
+            return _decode_pool["ex"]
+
+    def _bg_run_batch(rels, handle):
         db = host.db()
         tag = _embed_tag(handle, role="bg")
-        if _have_embedding(db, rel, tag, _img_mtime(rel)):
-            return                        # another worker got there first: nothing to do
-        img = _img_loader(rel)
-        if img is None:
-            raise RuntimeError("decode failed")
-        n = _stage_embeddings_with(db, [rel], lambda _r: img, handle, tag, mtime_of=_img_mtime)
-        if not n:
-            raise RuntimeError("embedder returned nothing for a decoded image (endpoint rejected it)")
-    host.add_background_sweep("embed", _bg_pending, _bg_run)
+        todo = [r for r in rels if not _have_embedding(db, r, tag, _img_mtime(r))]
+        if not todo:
+            return
+        imgs = list(_decoder().map(_safe_load, todo))
+        pairs = [(r, im) for r, im in zip(todo, imgs) if im is not None]
+        failed = [r for r, im in zip(todo, imgs) if im is None]
+        vecs = []
+        if pairs:
+            fn = getattr(handle, "batch", None)
+            if callable(fn):
+                try:
+                    vecs = list(fn([im for _, im in pairs]))
+                except Exception as e:
+                    host.logger.warning(f"background embed: batch failed, one at a time ({e})")
+                    vecs = []
+            if len(vecs) != len(pairs):
+                vecs = []
+                for _, im in pairs:
+                    try:
+                        vecs.append(handle(im))
+                    except Exception as e:
+                        host.logger.warning(f"background embed: {e}")
+                        vecs.append(None)
+        rows = []
+        for (r, _), v in zip(pairs, vecs):
+            if v is None:
+                failed.append(r)
+                continue
+            v = _normalise(np.asarray(v, np.float32))
+            rows.append((r, len(v), _pack(v), tag, _img_mtime(r), time.time()))
+        del pairs, imgs, vecs                     # the decoded images, before the DB write
+        if rows:
+            _flush_embeddings(db, rows)
+        if failed:
+            # only the failures are skipped for the session, not the whole batch
+            raise _PartialFailure(failed, f"{len(failed)} of {len(todo)} images could not be "
+                                          f"decoded or embedded (first: {failed[0]})")
+
+    def _safe_load(rel):
+        # decode threads are fresh threads: give them the app context the worker has
+        try:
+            with host.app.app_context():
+                return _img_loader(rel, cache=False)
+        except Exception:
+            return None
+
+    # progress: the Embeddings card in Settings > Models, like every background sweep
+    host.add_background_sweep("embed", _bg_pending, _bg_run, batch=32,
+                              progress=lambda db: {k: _embed_progress()[k] for k in ("done", "total")})
+
+    ## @brief -- progress: how much of the library has a vector -----------------
+    # Counted in the space the sweep fills (the background model when "Run in
+    # background" is on, else the foreground pick). Cached briefly: it counts the
+    # whole library and is polled by the side panel and the Models settings pane.
+    _prog_cache = {"at": 0.0, "data": None}
+
+    def _embed_progress():
+        now = time.time()
+        if _prog_cache["data"] is not None and now - _prog_cache["at"] < 8:
+            return _prog_cache["data"]
+        db = host.db()
+        bg_on = "embed" in host.broker.background_capabilities()
+        role = "bg" if bg_on else "fg"
+        # never load a model to answer a progress poll (it could push the sweep's
+        # model out of memory): use the space last embedded into, else the pick's name
+        tag = _last_tag.get(role)
+        if not tag:
+            pid = host.broker.selected_id("embed", role)
+            tag = f"{pid}:{host.model_variant('embed', role).get('size') or ''}"
+        total = db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image'").fetchone()[0]
+        done = db.execute(
+            "SELECT COUNT(*) FROM files f JOIN image_embeddings e "
+            "ON e.rel_path=f.rel_path AND e.model=? WHERE f.media_kind='image'", (tag,)).fetchone()[0]
+        d = {"done": done, "total": total, "left": max(0, total - done),
+             "pct": (100.0 * done / total) if total else 100.0,
+             "space": tag, "background": bg_on, "failed": host.sweep_failed("embed")}
+        _prog_cache.update(at=now, data=d)
+        return d
+
+    @host.route("/api/embedding/progress", feature="tab.review")
+    def embedding_progress():
+        """! @brief {done, total, left, pct, space, background, failed} (side panel bar)."""
+        return jsonify({"success": True, **_embed_progress()})
+
 
     def _stored_models(db):
         """! @brief [{model, count, dim}] for every embedding space the library holds."""
@@ -423,11 +669,11 @@ def register(host):
             "SELECT model, COUNT(*) c, MAX(dim) dim FROM image_embeddings GROUP BY model ORDER BY c DESC").fetchall()]
 
     def _embedding_count(db, model=None):
-        model = _embed_tag() if model is None else model
+        model = _embed_tag(quick=True) if model is None else model
         return db.execute("SELECT COUNT(*) FROM image_embeddings WHERE model=?", (model,)).fetchone()[0]
 
     def _current_dim(db, model=None):
-        model = _embed_tag() if model is None else model
+        model = _embed_tag(quick=True) if model is None else model
         r = db.execute("SELECT dim, COUNT(*) c FROM image_embeddings WHERE model=? GROUP BY dim "
                        "ORDER BY c DESC LIMIT 1", (model,)).fetchone()
         return (r["dim"], r["c"]) if r else (None, 0)
@@ -701,7 +947,7 @@ def register(host):
             if r is None:
                 continue                          # vector for a file no longer indexed
             entries.append({"kind": "image", "filename": n,
-                            "tags": __import__("json").loads(r["tags"] or "[]"),
+                            "tags": json.loads(r["tags"] or "[]"),
                             "description": r["description"] or "",
                             "width": r["width"] or 0, "height": r["height"] or 0,
                             "score": round(sc, 4)})
@@ -756,7 +1002,10 @@ def register(host):
     # to the text clears a threshold and leaves the order to the normal sort.
     # The kept set is computed once per (text, model, settings, library state)
     # and cached in memory (LRU), so paging, counts and the timeline's many
-    # bucket queries reuse it.
+    # bucket queries reuse it. The library state is stored WITH the entry, not in
+    # its key: while the background sweep runs every batch changes it, and as part
+    # of the key each change added a new entry (each holding up to the whole
+    # library's rel_paths) beside the stale ones instead of replacing them.
     _ABOUT_CACHE_SIZE = 32
     _about_cache = OrderedDict()
     _about_lock = threading.Lock()
@@ -796,15 +1045,18 @@ def register(host):
                              (model,)).fetchone()
         if not n:
             return [], f"No embeddings for the current model '{model}'."
-        key = (pos_text, tuple(neg_texts), model, n, last,
+        key = (pos_text, tuple(neg_texts), model,
                *(host.config.get(k) for k in ("semantic_filter_threshold", "semantic_filter_top",
                                               "semantic_relative_cutoff", "semantic_min_score",
                                               "semantic_negative_weight")))
+        version = (n, last)
         with _about_lock:
             hit = _about_cache.get(key)
-            if hit is not None:
+            if hit is not None and hit[0] == version:
                 _about_cache.move_to_end(key)
-                return hit, None
+                return hit[1], None
+            if hit is not None:
+                del _about_cache[key]            # stale: drop it now, not after 32 more
         embed_text = _text_embedder()
         if embed_text is None:
             return [], "The picked embedding model can't embed text."
@@ -821,7 +1073,7 @@ def register(host):
                 idx = idx[np.argsort(-sc[idx])[:cap]]
             kept = sorted(names[i] for i in idx)
         with _about_lock:
-            _about_cache[key] = kept
+            _about_cache[key] = (version, kept)
             _about_cache.move_to_end(key)
             while len(_about_cache) > _ABOUT_CACHE_SIZE:
                 _about_cache.popitem(last=False)
@@ -854,22 +1106,22 @@ def register(host):
         cur = _embedding_count(db)
         return jsonify({
             "provider": _embed_provider(),
-            "space": _embed_tag(),
-            "text_search": _text_search_enabled(),
+            "space": _embed_tag(quick=True),
+            "text_search": _text_search_quick(),
             "note": _why_no_text(),
-            "stored_model": _embed_tag() if cur else (models[0]["model"] if models else None),
+            "stored_model": _embed_tag(quick=True) if cur else (models[0]["model"] if models else None),
             "stored_models": models,               # every space kept; switch back any time
             "stored_matches": cur > 0,
             "total": cur,
             "images": db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image'").fetchone()[0],
             "background": "embed" in host.broker.background_capabilities(),
             "text_provider": host.broker.selected_id("embed.text"),
-            "text_space": _cap_space("embed.text"),
-            "text_ready": _text_doc_embedder() is not None,
+            "text_space": _cap_space("embed.text", quick=True),
+            "text_ready": _would_serve("embed.text"),
             "audio_provider": host.broker.selected_id("embed.audio"),
-            "audio_space": _cap_space("embed.audio"),
-            "audio_ready": _audio_embedder() is not None,
-            "audio_text_search": _audio_text_embedder() is not None,
+            "audio_space": _cap_space("embed.audio", quick=True),
+            "audio_ready": _would_serve("embed.audio"),
+            "audio_text_search": _audio_text_quick(),
         })
 
     # Backward-compatible endpoints (matching original manager.py API)
@@ -881,22 +1133,22 @@ def register(host):
         cur = _embedding_count(db)
         return jsonify({
             "provider": _embed_provider(),
-            "space": _embed_tag(),
-            "text_search": _text_search_enabled(),
+            "space": _embed_tag(quick=True),
+            "text_search": _text_search_quick(),
             "note": _why_no_text(),
-            "stored_model": _embed_tag() if cur else (models[0]["model"] if models else None),
+            "stored_model": _embed_tag(quick=True) if cur else (models[0]["model"] if models else None),
             "stored_models": models,               # every space kept; switch back any time
             "stored_matches": cur > 0,
             "total": cur,
             "images": db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image'").fetchone()[0],
             "background": "embed" in host.broker.background_capabilities(),
             "text_provider": host.broker.selected_id("embed.text"),
-            "text_space": _cap_space("embed.text"),
-            "text_ready": _text_doc_embedder() is not None,
+            "text_space": _cap_space("embed.text", quick=True),
+            "text_ready": _would_serve("embed.text"),
             "audio_provider": host.broker.selected_id("embed.audio"),
-            "audio_space": _cap_space("embed.audio"),
-            "audio_ready": _audio_embedder() is not None,
-            "audio_text_search": _audio_text_embedder() is not None,
+            "audio_space": _cap_space("embed.audio", quick=True),
+            "audio_ready": _would_serve("embed.audio"),
+            "audio_text_search": _audio_text_quick(),
         })
 
     @host.route("/api/library_embed", methods=["POST"], feature="tab.review", level="write")
@@ -916,7 +1168,7 @@ def register(host):
             file_list = [r[0] for r in db.execute(
                 "SELECT rel_path FROM files WHERE media_kind='image' ORDER BY rel_path").fetchall()]
         if not file_list:
-            return jsonify({"success": False, "error": "No eligible images found."})
+            return jsonify({"success": False, "error": tr("msg.no_eligible_images_found")})
 
         try:
             n, backend = _run_embed(db, file_list, force=force)
@@ -928,7 +1180,7 @@ def register(host):
         return jsonify({"success": True, "embedded_now": n,
                         "total_embeddings": total, "backend": backend,
                         "scope": "selected" if sel else "library",
-                        "text_search": _text_search_enabled(), "note": _why_no_text()})
+                        "text_search": _text_search_quick(), "note": _why_no_text()})
 
     @host.route("/api/embedding/generate", methods=["POST"], feature="tab.review", level="write")
     def embedding_generate():
@@ -950,7 +1202,7 @@ def register(host):
         return jsonify({"success": True, "embedded_now": n,
                         "total_embeddings": total, "backend": backend,
                         "scope": "selected" if sel else "library",
-                        "text_search": _text_search_enabled(), "note": _why_no_text()})
+                        "text_search": _text_search_quick(), "note": _why_no_text()})
 
     @host.route("/api/embedding/bulk", methods=["POST"], feature="tab.review", level="write")
     def embedding_bulk():
@@ -958,7 +1210,7 @@ def register(host):
         body = request.json or {}
         filenames = body.get("filenames") or []
         if not filenames:
-            return jsonify({"success": False, "error": "No filenames provided"})
+            return jsonify({"success": False, "error": tr("msg.no_filenames_provided")})
         db = host.db()
 
         try:
@@ -968,9 +1220,14 @@ def register(host):
             return jsonify({"success": False, "error": str(e)})
 
         total = _embedding_count(db)
+        text_search = _text_search_quick()
+        msg = tr("msg.embedded", backend=backend, n=n, total=total,
+                 ts=tr("msg.ts_enabled") if text_search else "")
+        note = _why_no_text()
         return jsonify({"success": True, "embedded_now": n,
                         "total_embeddings": total, "backend": backend,
-                        "text_search": _text_search_enabled(), "note": _why_no_text()})
+                        "text_search": text_search, "note": note,
+                        "message": msg + (" " + note if note else "")})
 
     @host.route("/api/embedding/cluster", methods=["POST"], feature="tab.review", level="write")
     def embedding_cluster():
@@ -980,7 +1237,7 @@ def register(host):
         db = host.db()
         if _embedding_count(db) == 0:
             return jsonify({"success": False,
-                            "error": "No image embeddings yet - run generate first."})
+                            "error": tr("msg.no_image_embeddings_yet_run_generate_fir")})
         n = _stage_cluster_images(db, eps=eps, min_cluster=min_cluster)
         return jsonify({"success": True, "clusters": n,
                         "embeddings": _embedding_count(db)})
@@ -1006,17 +1263,17 @@ def register(host):
         query = (body.get("q") or "").strip()
         top_k = min(200, int(body.get("top_k", 60)))
         if not query:
-            return jsonify({"success": False, "error": "empty query"})
+            return jsonify({"success": False, "error": tr("msg.empty_query")})
         db = host.db()
         if _embedding_count(db) == 0:
-            return jsonify({"success": False, "error": "No embeddings - generate first."})
+            return jsonify({"success": False, "error": tr("msg.no_embeddings_generate_first")})
         embed_text = _text_embedder()
         if embed_text is None:
             return jsonify({"success": False,
-                            "error": "The picked embedding model can't embed text."})
+                            "error": tr("msg.the_picked_embedding_model_can_t_embed_t")})
         qv = embed_text(query)
         if qv is None:
-            return jsonify({"success": False, "error": "failed to embed query"})
+            return jsonify({"success": False, "error": tr("msg.failed_to_embed_query")})
         hits = _search_by_vector(db, qv, top_k=top_k)
         return jsonify({"success": True, "results": [
             {"filename": n, "score": round(s, 4)} for n, s in hits
@@ -1072,13 +1329,13 @@ def register(host):
         else:
             filename = src.get("filename", "")
             if not filename:
-                return jsonify({"success": False, "error": "filename or file required"})
+                return jsonify({"success": False, "error": tr("msg.filename_or_file_required")})
             fp, err = host.core.resolve_media(filename)
             if err:
                 return err
             img = _img_loader(filename)
         if img is None:
-            return jsonify({"success": False, "error": "could not read image"}), 400
+            return jsonify({"success": False, "error": tr("msg.could_not_read_image")}), 400
         db = host.db()
         try:
             hits = _visible_hits(db, _search_by_image(db, img, top_k=top_k))
@@ -1116,11 +1373,11 @@ def register(host):
         filename = body.get("filename", "")
         top_k = min(200, int(body.get("top_k", 60)))
         if not filename:
-            return jsonify({"success": False, "error": "filename required"})
+            return jsonify({"success": False, "error": tr("msg.filename_required")})
         fp, err = host.core.resolve_media(filename)
         if err:
             return err
-        kind = media_types.kind(filename)
+        kind = host.media.kind(filename)
         finder = _similar_finders.get(kind) if kind not in ("image", "video") else None
         if finder is not None:
             hits, entries, err = finder(filename, top_k)
@@ -1130,7 +1387,20 @@ def register(host):
             return jsonify({"success": False, "error": err, "kind": kind})
         return jsonify({"success": True, "kind": kind,
                         "results": [{"filename": n, "score": round(s, 4)} for n, s in hits],
-                        "files": entries})
+                        "files": entries,
+                        "message": tr("msg.similar_n", n=len(entries)) if entries
+                        else tr("msg.similar_none")})
+
+    # the buttons, declared so every front end draws them (texts: buttons.<id> in locales/)
+    host.add_button("gallery_bulk", "embed", "Embed selected", url="/api/embedding/bulk",
+                    needs="selection", feature="ai.embedding", on_done="reload",
+                    busy="Embedding...",
+                    title="Generate/regenerate embeddings for every selected image "
+                          "(OAI endpoint if configured, else local)")
+    # images rank the image space, other kinds go to the module that owns them
+    host.add_button("editor_actions", "similar", "Similar", url="/api/embedding/similar",
+                    needs="file", on_done="show_files",
+                    title="Find similar images (needs embeddings)")
 
     def _file_deleted(rel_path):
         for tbl in ("image_embeddings", "image_clusters"):
@@ -1142,7 +1412,7 @@ def register(host):
     # Provide embedding functions for other modules
     _iter_embeddings_ordered.current_tag = _embed_tag       # trainer: which space to sample from
     host.provide_service("embedding", {
-        "embed_image": lambda img: _handle()(img),      # whatever Models → Embeddings picked
+        "embed_image": lambda img: _handle()(img),      # whatever Models -> Embeddings picked
         "search_by_vector": _search_by_vector,
         "search_by_image": _search_by_image,
         "stage_embeddings_with": _stage_embeddings_with,
@@ -1154,7 +1424,7 @@ def register(host):
         "embedding_count": _embedding_count,
         "cluster_count": _cluster_count,
         "stored_models": _stored_models,
-        "embedding_model_tag": lambda db: _embed_tag() if _embedding_count(db) else None,
+        "embedding_model_tag": lambda db: _embed_tag(quick=True) if _embedding_count(db) else None,
         "embed_tag": _embed_tag,
         "text_embed_enabled": _text_search_enabled,
         "embed_text": lambda text: (lambda f: f(text) if f else None)(_text_embedder()),
@@ -1164,6 +1434,8 @@ def register(host):
         "register_similar_finder": register_similar_finder,
         # text pick (embed.text capability): passages / queries, own space
         "text_doc_enabled": lambda: _text_doc_embedder() is not None,
+        # set up and would load on use - for status, never loads
+        "text_doc_available": lambda: _would_serve("embed.text"),
         "text_space": lambda: _cap_space("embed.text"),
         "embed_doc": lambda text: (lambda f: f(text) if f else None)(_text_doc_embedder()),
         "embed_query": lambda text: (lambda f: f(text) if f else None)(_text_query_embedder()),
@@ -1171,6 +1443,11 @@ def register(host):
         "audio_enabled": lambda: _audio_embedder() is not None,
         "audio_space": lambda: _cap_space("embed.audio"),
         "audio_text_enabled": lambda: _audio_text_embedder() is not None,
+        # never load a model (status): what a loaded / last loaded pick said about itself
+        "peek_space": lambda cap: (lambda h: str(getattr(getattr(h, "model", None), "space", "") or "")
+                                   if h is not None else ((_recalled(cap) or ("", False))[0]))(_peek(cap)),
+        "peek_text": _can_text,
+        "note_loaded": lambda cap, handle: _remember(cap, handle),
         "embed_audio": lambda abs_path: (lambda f: f(abs_path) if f else None)(_audio_embedder()),
         "embed_audio_text": lambda text: (lambda f: f(text) if f else None)(_audio_text_embedder()),
         "audio_handle": _audio_embedder,

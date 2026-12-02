@@ -49,7 +49,10 @@ from flask import request, jsonify, send_file, Response
 
 from . import book_index as bi
 from . import book_meta_write as bmw
+from . import book_cover
 import hashlib
+import mimetypes
+from urllib.parse import quote
 
 # Filled in by register().
 CTX: dict = {}
@@ -127,6 +130,173 @@ def _user():
 # Indexing
 # ==============================================================================
 
+def make_cover(rel_path, abs_path, fmt, meta=None):
+    """! @brief A generated cover for a book without one (book_cover), written into the
+    file's cover slot when the format has one (EPUB, OPF folder, FB2, DOCX).
+    Off with the books_generate_covers setting.
+    @return (written into the file, jpeg bytes or None)."""
+    if not CTX.get("generate_covers", lambda: True)():
+        return False, None
+    meta = meta or {}
+    row = _db().execute("SELECT title, authors, series, series_index FROM books WHERE rel_path=?",
+                        (rel_path,)).fetchone()
+    title = (row["title"] if row and row["title"] else meta.get("title")) or \
+        os.path.splitext(os.path.basename(rel_path))[0]
+    try:
+        authors = json.loads(row["authors"]) if row and row["authors"] not in (None, "", "[]") \
+            else (meta.get("authors") or [])
+    except ValueError:
+        authors = meta.get("authors") or []
+    series = (row["series"] if row and row["series"] else meta.get("series")) or ""
+    sidx = (row["series_index"] if row and row["series_index"] else meta.get("series_index"))
+    try:
+        jpg = book_cover.generate(title, authors, series, sidx)
+    except Exception as e:
+        _log().warning(f"books: cover for {rel_path}: {e}")
+        return False, None
+    _note_cover_style(rel_path)
+    written = False
+    if fmt in bmw.COVER_FMTS and abs_path and os.path.exists(abs_path):
+        res = bmw.write_cover(abs_path, fmt, jpg)
+        if res["error"]:
+            _log().warning(f"books: writing a cover into {rel_path}: {res['error']}")
+        written = bool(res["written"])
+        if written:
+            _log().info(f"books: {rel_path} had no cover; generated one into the file")
+    return written, jpg
+
+
+def _note_cover_style(rel_path, ours=True):
+    _db().execute("INSERT OR REPLACE INTO book_cover_style (rel_path, style, ours) VALUES (?, ?, ?)",
+                  (rel_path, book_cover.STYLE, 1 if ours else 0))
+    _db().commit()
+
+
+def _store_cover(rp, ap, jpg, file_changed):
+    """! @brief A cover's shelf thumbnail into the cache and the book's row."""
+    jpg = bi.make_cover_jpeg(jpg) if jpg else None
+    if not jpg:
+        return False
+    name = bi.cover_cache_name(rp)
+    try:
+        with open(os.path.join(_cache_dir(), name), "wb") as f:
+            f.write(jpg)
+    except OSError as e:
+        _log().warning(f"books: cover cache for {rp}: {e}")
+        return False
+    upd = {"cover": name}
+    if file_changed:
+        try:
+            st = os.stat(ap)
+            upd.update(mtime=st.st_mtime, size=st.st_size)
+        except OSError:
+            pass
+    sets = ", ".join(f"{k}=?" for k in upd)
+    _db().execute(f"UPDATE books SET {sets} WHERE rel_path=?", (*upd.values(), rp))
+    _db().commit()
+    return True
+
+
+def redraw_generated_covers(limit=50) -> int:
+    """! @brief Covers drawn by an older book_cover.STYLE, drawn again: the ones recorded
+    in book_cover_style, and older EPUB / OPF / FB2 covers recognised by their
+    cim-cover name (made before covers were recorded). A book's own cover is never
+    replaced. @return how many books were looked at (0 = done)."""
+    if not CTX.get("generate_covers", lambda: True)():
+        return 0
+    db = _db()
+    rows = db.execute(
+        "SELECT b.rel_path, b.fmt, s.ours FROM books b "
+        "LEFT JOIN book_cover_style s ON s.rel_path = b.rel_path "
+        "WHERE b.kind='book' AND b.reader!='paged' AND COALESCE(b.cover, '')<>'' "
+        "AND ((s.rel_path IS NULL AND b.fmt IN ('epub', 'opf-folder', 'fb2')) "
+        "     OR (s.ours = 1 AND s.style < ?)) "
+        "ORDER BY b.rel_path LIMIT ?", (book_cover.STYLE, limit)).fetchall()
+    for r in rows:
+        rp, fmt = r["rel_path"], r["fmt"]
+        ap = _abs(rp)
+        if not ap or not os.path.exists(ap):
+            _note_cover_style(rp, ours=bool(r["ours"]))
+            continue
+        _redraw_one(rp, ap, fmt, known=bool(r["ours"]))
+    return len(rows)
+
+
+def _redraw_one(rp, ap, fmt, known):
+    """! @brief Redraw one book's generated cover (in its file when it holds one)."""
+    row = _db().execute("SELECT title, authors, series, series_index FROM books WHERE rel_path=?",
+                        (rp,)).fetchone()
+    title = (row["title"] if row and row["title"] else "") or os.path.splitext(os.path.basename(rp))[0]
+    try:
+        authors = json.loads(row["authors"] or "[]") if row else []
+    except ValueError:
+        authors = []
+    jpg = book_cover.generate(title, authors, (row["series"] if row else "") or "",
+                              row["series_index"] if row else None)
+    replaced = False
+    if fmt in ("epub", "opf-folder", "fb2"):
+        try:
+            replaced = bmw.replace_generated_cover(ap, fmt, jpg)
+        except Exception as e:
+            _log().warning(f"books: redrawing the cover of {rp}: {e}")
+    if replaced or known:
+        _store_cover(rp, ap, jpg, file_changed=replaced)
+    _note_cover_style(rp, ours=replaced or known)
+
+
+def backfill_covers(limit=50) -> int:
+    """! @brief Books indexed before covers were generated (or while it was off): give the
+    first `limit` of them a cover. @return how many got one."""
+    return _backfill_page("", limit)[0]
+
+
+def _backfill_page(after, limit):
+    """! @brief One page of coverless books after `after` (by rel_path) given a cover.
+    @return (how many got one, the last rel_path looked at, how many were looked at)."""
+    if not CTX.get("generate_covers", lambda: True)():
+        return 0, after, 0
+    db = _db()
+    rows = db.execute("SELECT rel_path, fmt FROM books WHERE COALESCE(cover, '')='' AND kind='book' "
+                      "AND reader!='paged' AND rel_path > ? ORDER BY rel_path LIMIT ?",
+                      (after, limit)).fetchall()
+    n = 0
+    for r in rows:
+        rp, fmt = r["rel_path"], r["fmt"]
+        after = rp
+        ap = _abs(rp)
+        if not ap or not os.path.exists(ap):
+            continue
+        written, jpg = make_cover(rp, ap, fmt)
+        if not _store_cover(rp, ap, jpg, file_changed=written):
+            continue
+        n += 1
+    return n, after, len(rows)
+
+
+_backfill_lock = threading.Lock()
+
+
+def backfill_all() -> int:
+    """! @brief Every coverless book given a cover, and covers in an older style redrawn:
+    after a scan, and when "Make covers for books without one" is turned on. Pages
+    through by name, so books that can't get a cover never stop the rest.
+    @return how many got a new cover (0 too when another backfill is running)."""
+    if not _backfill_lock.acquire(blocking=False):
+        return 0
+    try:
+        total, after = 0, ""
+        while True:
+            n, after, seen = _backfill_page(after, 50)
+            total += n
+            if not seen:
+                break
+        while redraw_generated_covers(50):
+            pass
+        return total
+    finally:
+        _backfill_lock.release()
+
+
 def _upsert_book(rel_path, abs_path, verdict, force=False) -> bool:
     """! @brief Index one book if new or changed. Returns True if (re)indexed."""
     try:
@@ -137,23 +307,38 @@ def _upsert_book(rel_path, abs_path, verdict, force=False) -> bool:
 
     db = _db()
     if not force:
-        row = db.execute("SELECT mtime FROM books WHERE rel_path=?",
+        row = db.execute("SELECT mtime, reader FROM books WHERE rel_path=?",
                          (rel_path,)).fetchone()
-        if row and abs(row["mtime"] - mtime) < 1e-6:
+        # unchanged, and still read the same way (an image-only epub shelved as text
+        # before comics were recognised is shelved again, as a comic)
+        if row and abs(row["mtime"] - mtime) < 1e-6 \
+                and row["reader"] == bi.reader_for(verdict.fmt or "", verdict.kind):
             return False
 
     fmt = verdict.fmt or "unknown"
     kind = verdict.kind or "book"
     meta = bi.read_metadata(abs_path, fmt)
 
-    # A text-free PDF is a scan: treat it as a comic so the reader picks
-    # fit-width spreads instead of a font-size slider.
-    if fmt == "pdf" and kind == "book":
-        try:
-            if bi.pdf_is_probably_comic(abs_path):
-                kind = "comic"
-        except Exception:
-            pass
+    reader = bi.reader_for(fmt, kind)
+    if reader == "paged" and fmt == "epub":
+        # a comic packed as an epub: its pages are its pictures
+        pages = bi.comic_page_names(abs_path, fmt)
+        meta["page_count"] = len(pages) or None
+        if pages and not meta.get("cover_bytes"):
+            meta["cover_bytes"] = bi.comic_page_bytes(abs_path, fmt, pages[0])
+
+    if not meta.get("cover_bytes") and kind == "book" and reader != "paged":
+        # no cover in the file: make one from the title / author, and put it in the
+        # file's own cover slot where the format has one (the file stays the source)
+        written, jpg = make_cover(rel_path, abs_path, fmt, meta)
+        if jpg:
+            meta["cover_bytes"] = jpg
+        if written:
+            try:
+                st = os.stat(abs_path)
+                mtime, size = st.st_mtime, st.st_size  # we changed it: no re-index for that
+            except OSError:
+                pass
 
     cover_name = ""
     if meta.get("cover_bytes"):
@@ -198,7 +383,7 @@ def _upsert_book(rel_path, abs_path, verdict, force=False) -> bool:
             cover=CASE WHEN excluded.cover!='' THEN excluded.cover ELSE books.cover END,
             source=excluded.source, indexed=excluded.indexed,
             text_status='pending'
-    """, (rel_path, mtime, size, fmt, kind, bi.reader_for(fmt),
+    """, (rel_path, mtime, size, fmt, kind, reader,
           title, bi.sort_title(title), json.dumps(meta["authors"]),
           meta["series"], meta["series_index"], meta["publisher"],
           meta["published"], meta["language"], meta["isbn"],
@@ -302,6 +487,13 @@ def _index_background(force=False):
             except Exception as e:
                 _log().error(f"book triage {rel}: {e}")
 
+        # books shelved before covers were generated (or while it was off), and
+        # covers drawn in an older style
+        try:
+            backfill_all()
+        except Exception as e:
+            _log().warning(f"books: cover backfill: {e}")
+
         book_state["status"] = "idle"
     except Exception as e:
         book_state["status"] = "error"
@@ -352,7 +544,7 @@ def index_one(rel_path: str) -> dict:
         # "readable", and doing it lazily means the first person to open the
         # book pays a multi-second stall with no explanation.
         try:
-            if bi.reader_for(v.fmt or "") == "flow":
+            if bi.reader_for(v.fmt or "", v.kind) == "flow":
                 _extract_one(rel_path)
         except Exception as e:
             _log().warning(f"book extract after upload {rel_path}: {e}")
@@ -409,6 +601,7 @@ def rename_book(old_rel: str, new_rel: str) -> bool:
               "book_progress", "book_bookmarks", "book_triage"):
         _uf(table=t, where=("rel_path=?", (old_rel,)), set={"rel_path": new_rel}, commit=False)
     _uf(new_rel, table="books", set={"cover": new_cover}, commit=False)
+    db.execute("UPDATE OR REPLACE book_cover_style SET rel_path=? WHERE rel_path=?", (new_rel, old_rel))
     db.commit()
     return True
 
@@ -485,6 +678,7 @@ def _purge_book(rel_path):
     for t in ("books", "book_authors", "book_sections", "book_chunks",
               "book_progress", "book_bookmarks"):
         _uf(rel_path, table=t, remove=True, commit=False)
+    db.execute("DELETE FROM book_cover_style WHERE rel_path=?", (rel_path,))
     db.commit()
 
 # ==============================================================================
@@ -501,6 +695,7 @@ def _extract_one(rel_path) -> str:
     if not ap or not os.path.exists(ap):
         return "missing"
     if row["reader"] == "paged":
+        _uf(rel_path, table="book_sections", remove=True, commit=False)  # read as text before
         _uf(rel_path, table="books", set={"text_status": "unsupported",
                                           "text_error": "paged format - pages render on demand"})
         return "unsupported"
@@ -705,6 +900,29 @@ def _embed_background(force=False):
     finally:
         book_state["embedding"] = False
 
+# -- the background sweep (Settings -> Models -> Text embedding -> "Run in background") --
+def sweep_pending(db, n, after=""):
+    """! @brief Up to n shelved books whose passages have no embedding yet, after `after`."""
+    return [r["rel_path"] for r in _db().execute(
+        "SELECT rel_path FROM books WHERE text_status='ok' AND "
+        "(emb_status!='ok' OR emb_status IS NULL) AND rel_path > ? ORDER BY rel_path LIMIT ?",
+        (after or "", n)).fetchall()]
+
+
+def sweep_run(rel_path, abs_path, handle):
+    """! @brief Embed one book's passages (the picked text model, as the Embed button does)."""
+    if not CTX["embed_enabled"]():
+        raise RuntimeError("no text embedding model picked")
+    _embed_one(rel_path, bi.emb_sig(CTX["embed_tag"]()))
+
+
+def sweep_progress(db):
+    """! @brief Books with embedded passages of the books that have text."""
+    r = _db().execute("SELECT COUNT(*) AS total, SUM(CASE WHEN emb_status='ok' THEN 1 ELSE 0 END) AS done "
+                      "FROM books WHERE text_status='ok'").fetchone()
+    return {"done": int(r["done"] or 0), "total": int(r["total"] or 0)}
+
+
 def _embed_one(rel_path, sig):
     db = _db()
     secs = db.execute(
@@ -827,6 +1045,14 @@ def _published_clause(op: str | None, literal: str):
         return "", []
     return f"({guard} AND substr({col},1,10) {cmp} ?)", [bound]
 
+def _gallery_sort(path: str, **values) -> dict:
+    """! @brief An entry's values for the gallery's sort keys (path and filename from its
+    path); keys left out sort like a file without the value."""
+    out = {"path": path, "filename": path.rsplit("/", 1)[-1].lower()}
+    out.update({k: v for k, v in values.items() if v is not None})
+    return out
+
+
 def query_comics(text: str, folder: str, structured: list | None = None) -> list:
     """!
     @brief Comic cover entries matching the folder scope and free-text search.
@@ -860,6 +1086,7 @@ def query_comics(text: str, folder: str, structured: list | None = None) -> list
             "title": r["title"] or r["folder"].split('/')[-1],
             "page_count": len(json.loads(r["page_order"] or "[]")),
             "tags": json.loads(r["tags"] or "[]"),
+            "sort": _gallery_sort(r["folder"], tags=len(json.loads(r["tags"] or "[]"))),
             "width": cw, "height": ch,
         })
     return out
@@ -868,8 +1095,9 @@ def query_books(text: str, folder: str, structured: list | None = None) -> list:
     """!
     @brief Book entries matching the folder scope and free-text search.
     @return List of book dicts (kind='book'); [] if the books table is absent.
-    @note Mirrors _query_comics; books live in their own table (not `files`) and
-          are stitched into the same flat list so mixed folders show both.
+    @note Books live in their own table (not `files`); the gallery interleaves
+          them with the files by path, or by the `sort` values given here for the
+          gallery's sort keys.
     """
     if not table_exists(db(), "books"):
         return []
@@ -890,10 +1118,11 @@ def query_books(text: str, folder: str, structured: list | None = None) -> list:
         p += [like] * 5
     where_sql, p = _where(clauses, p)
     rows = db().execute(
-        f"SELECT rel_path,title,authors,kind,fmt,page_count,cover,tags,rating "
+        f"SELECT rel_path,title,authors,kind,fmt,page_count,cover,tags,rating,mtime,published "
         f"FROM books{where_sql} ORDER BY sort_title COLLATE NOCASE", p).fetchall()
     out = []
     for r in rows:
+        tags = json.loads(r["tags"] or "[]")
         out.append({
             "kind": "book",
             "filename": r["rel_path"],
@@ -904,7 +1133,11 @@ def query_books(text: str, folder: str, structured: list | None = None) -> list:
             "fmt": r["fmt"],
             "page_count": r["page_count"] or 0,
             "has_cover": bool(r["cover"]),
-            "tags": json.loads(r["tags"] or "[]"),
+            # the gallery's tile image (the grid knows nothing of this module's routes)
+            "cover_url": ("/api/books/cover/" + quote(r["rel_path"])) if r["cover"] else "",
+            "tags": tags,
+            "sort": _gallery_sort(r["rel_path"], mtime=r["mtime"], date=r["published"] or None,
+                                  tags=len(tags)),
             "iqa_score": None,
             # Book covers are 2:3-ish; comics vary. The grid needs *an* aspect
             # ratio up front or every tile reflows once its image loads.
@@ -1008,11 +1241,116 @@ def update_meta(rp: str, d: dict) -> bool:
     return CTX["update_file"](rp, set={k: v for k, v in d.items() if k in _META_KEYS}).get("success", False)
 
 
+# ==============================================================================
+# Book content for other modules (the `books` service)
+# ==============================================================================
+# The books module reads books; it does not know what reads them. A module that
+# offers tools for the open book (the vlm module's AI tag / describe buttons in
+# the book_tag_tools / book_description_tools areas) asks for a book's content
+# here and answers the button with tags / a description for the book editor.
+
+def book_content(rp: str, max_chars: int = 14000) -> dict | None:
+    """! @brief What a tool is shown of a book, or None when it is unknown or hidden.
+    @return {"rel_path", "title", "authors", "series", "fmt", "reader", "tags",
+             "subjects", "description", "text", "image"} - text: the opening plus a
+             spread of passages (at most max_chars); image: the first page as a BGR
+             array for a paged book (comic, scan; None otherwise); text of a paged
+             book is its stored OCR transcript, if any.
+    """
+    check = CTX.get("check_path")
+    if check and not check(rp, write=False):
+        return None
+    db = _db()
+    r = db.execute("SELECT * FROM books WHERE rel_path=?", (rp,)).fetchone()
+    if not r:
+        return None
+    f = _row_fields(r)
+    out = {"rel_path": rp, "title": f["title"], "authors": f["authors"], "series": f["series"],
+           "fmt": r["fmt"], "reader": r["reader"], "tags": f["tags"], "subjects": f["subjects"],
+           "description": f["description"], "text": "", "image": None}
+    secs = db.execute("SELECT html FROM book_sections WHERE rel_path=? ORDER BY idx",
+                      (rp,)).fetchall()
+    if secs:
+        texts = [bi._strip_tags(x["html"]) for x in secs]
+        head = max(1, max_chars * 3 // 7)
+        text = texts[0][:head]
+        step = max(1, len(texts) // 4)
+        for t in texts[step::step][:3]:
+            text += "\n\n[...]\n\n" + t[:max(1, (max_chars - head) // 3)]
+        out["text"] = text[:max_chars]
+    elif r["reader"] == "paged":
+        lines = [x["text"] for x in db.execute(
+            "SELECT text FROM book_pages WHERE rel_path=? AND text<>'' ORDER BY page LIMIT 40",
+            (rp,)).fetchall()]
+        out["text"] = "\n".join(lines)[:max_chars]
+        out["image"] = _first_page_bgr(rp, r["fmt"])
+    return out
+
+
+def _first_page_bgr(rp: str, fmt: str):
+    """! @brief The first page of a paged book as a BGR image, or None."""
+    ap = _abs(rp)
+    if not ap or not os.path.exists(ap):
+        return None
+    if fmt == "pdf":
+        data = bi.render_pdf_page(ap, 0, dpi=110)
+    else:
+        names = bi.cached_page_names(ap, fmt)
+        data = bi.cached_comic_page(ap, fmt, names[0]) if names else None
+    return bi.decode_image(data)
+
+
+def tag_vocabulary(limit: int = 80) -> list[str]:
+    """! @brief The book tags already in use on the shelf, most used first."""
+    counts = {}
+    w, wp = _where(["tags IS NOT NULL", "tags<>''", "tags<>'[]'"], [])
+    for r in _db().execute(f"SELECT tags FROM books{w}", wp):
+        try:
+            for t in json.loads(r["tags"]) or []:
+                t = str(t).strip().lower()
+                if t:
+                    counts[t] = counts.get(t, 0) + 1
+        except (TypeError, ValueError):
+            continue
+    return [t for t, _n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+
+
+## @brief Columns a shelf search looks in (the file name too: a comic's title is often
+# its ComicInfo issue title, not the series on the file).
+_TEXT_COLS = ("title", "authors", "series", "description", "tags", "subjects", "rel_path")
+
+
+def _text_match(q: str):
+    """! @brief (clauses, params): every word of q appears in one of _TEXT_COLS."""
+    clauses, params = [], []
+    for word in (q or "").split()[:8]:
+        like = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        clauses.append("(" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in _TEXT_COLS) + ")")
+        params += [like] * len(_TEXT_COLS)
+    return clauses, params
+
+
+def _title_matches(q: str, limit: int = 24) -> list:
+    """! @brief Shelf rows matching q by title / author / series / tags / file name."""
+    tc, tp = _text_match(q)
+    if not tc:
+        return []
+    w, wp = _where(tc, tp)
+    rows = _db().execute(f"SELECT * FROM books{w} ORDER BY sort_title COLLATE NOCASE LIMIT ?",
+                         (*wp, limit)).fetchall()
+    return [_row_dict(r) for r in rows]
+
+
 def register(host, ctx: dict):
     # Every books endpoint sits behind tab.books: read = browse/read/annotate
     # your own progress, write = anything that changes the shelf or runs a job.
     CTX.clear()
     CTX.update(ctx)
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("books.<key>" in locales/) in the request's
+        language."""
+        return host.core.t("books." + key, None, **params)
 
     try:
         bi.ensure_tables(ctx["db"]())
@@ -1063,7 +1401,7 @@ def register(host, ctx: dict):
             "embedded": c["embedded"] or 0,
             "authors": authors, "series": series, "triage": pending_triage,
             "calibre": bi.have_calibre(),
-            "search_ready": bool(ctx["embed_enabled"]()),
+            "search_ready": bool((ctx.get("embed_available") or ctx["embed_enabled"])()),
         })
 
     @host.route("/api/books/reindex", methods=["POST"], feature="tab.books", level="write")
@@ -1086,8 +1424,7 @@ def register(host, ctx: dict):
         force = bool((request.json or {}).get("force"))
         if not ctx["embed_enabled"]():
             return jsonify({"success": False,
-                            "error": "Pick a text embedding model first "
-                                     "(Settings → Models → Text embedding)."})
+                            "error": tr("msg.pick_embed_model")})
         threading.Thread(target=_embed_background, args=(force,), daemon=True).start()
         return jsonify({"success": True})
 
@@ -1111,12 +1448,9 @@ def register(host, ctx: dict):
         if a.get("folder"):
             clauses.append("rel_path LIKE ?")
             params.append(a["folder"].rstrip("/") + "/%")
-        q = (a.get("q") or "").strip()
-        if q:
-            like = f"%{q}%"
-            clauses.append("(title LIKE ? OR authors LIKE ? OR series LIKE ? "
-                           "OR description LIKE ? OR tags LIKE ? OR subjects LIKE ?)")
-            params += [like] * 6
+        tc, tp = _text_match(a.get("q") or "")
+        clauses += tc
+        params += tp
         where, params = _where(clauses, params)
 
         sort = {"title": "sort_title COLLATE NOCASE",
@@ -1237,8 +1571,29 @@ def register(host, ctx: dict):
                 return jsonify({"success": False, "error": "no such section"}), 404
         total = _db().execute("SELECT COUNT(*) n FROM book_sections WHERE rel_path=?",
                               (rel_path,)).fetchone()["n"]
+        # an epub's pictures come from the book itself
+        html = (r["html"] or "").replace(
+            bi.EPUB_ASSET, f"/api/books/asset/{quote(rel_path, safe='/')}?name=")
         return jsonify({"success": True, "idx": r["idx"], "title": r["title"],
-                        "html": r["html"], "total": total})
+                        "html": html, "total": total})
+
+    @host.route("/api/books/asset/<path:rel_path>", feature="tab.books")
+    def books_asset(rel_path):
+        """! @brief A picture inside an epub (the images of its text pages)."""
+        name = request.args.get("name", "")
+        row = _db().execute("SELECT fmt FROM books WHERE rel_path=?", (rel_path,)).fetchone()
+        ap = _abs(rel_path)
+        if not row or row["fmt"] != "epub" or not ap or not os.path.exists(ap):
+            return jsonify({"success": False, "error": "not found"}), 404
+        if not bi._is_page_image(name):
+            return jsonify({"success": False, "error": "not an image"}), 400
+        data = bi.comic_page_bytes(ap, "epub", name)
+        if data is None:
+            return jsonify({"success": False, "error": "not found"}), 404
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        resp = Response(data, mimetype=mime)
+        resp.headers["Cache-Control"] = "private, max-age=86400"
+        return resp
 
     @host.route("/api/books/page/<path:rel_path>", feature="tab.books")
     def books_page(rel_path):
@@ -1252,28 +1607,42 @@ def register(host, ctx: dict):
         if not ap or not os.path.exists(ap):
             return jsonify({"success": False, "error": "file missing"}), 404
         fmt = row["fmt"]
+        try:
+            dpi = max(36, min(300, int(request.args.get("dpi", 150))))
+        except (TypeError, ValueError):
+            dpi = 150
+        thumb = dpi < 100       # the thumbnail strip asks for dpi=72
+
+        def _image(data, mime):
+            # Pages never change under the same file stamp (the cache key), so the
+            # browser may keep them: a page turned back to is not fetched again.
+            resp = Response(data, mimetype=mime)
+            resp.headers["Cache-Control"] = "private, max-age=3600"
+            return resp
+
         if fmt == "pdf":
-            dpi = max(72, min(300, int(request.args.get("dpi", 150))))
             data = bi.render_pdf_page(ap, n, dpi=dpi)
             if data is None:
                 return jsonify({"success": False,
                                 "error": "PDF rendering needs PyMuPDF "
                                          "(pip install pymupdf)"}), 501
-            return Response(data, mimetype="image/jpeg")
-        names = bi.comic_page_names(ap, fmt)
+            return _image(data, "image/jpeg")
+        names = bi.cached_page_names(ap, fmt)
         if not names:
             return jsonify({"success": False,
                             "error": f"cannot read {fmt} archive - "
                                      f"install rarfile/py7zr (or unrar/7z)"}), 501
         if n < 0 or n >= len(names):
             return jsonify({"success": False, "error": "page out of range"}), 404
-        data = bi.comic_page_bytes(ap, fmt, names[n])
+        data = bi.cached_comic_page(ap, fmt, names[n], thumb=thumb)
         if data is None:
             return jsonify({"success": False, "error": "page read failed"}), 500
+        if thumb and data[:3] == b"\xff\xd8\xff":
+            return _image(data, "image/jpeg")
         ext = os.path.splitext(names[n])[1].lower()
         mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
                 ".jxl": "image/jxl", ".avif": "image/avif"}.get(ext, "image/jpeg")
-        return Response(data, mimetype=mime)
+        return _image(data, mime)
 
     # -- comic pages: panels + OCR --------------------------------------------
     @host.route("/api/books/comic/analyze", methods=["POST"], feature="tab.books", level="write")
@@ -1288,21 +1657,21 @@ def register(host, ctx: dict):
         rp = d.get("rel_path", "")
         mode = d.get("mode", "both")
         if book_state["comic"]:
-            busy = book_state["comic_book"] or "another book"
+            busy = book_state["comic_book"] or tr("msg.another_book")
             return jsonify({"success": False,
-                            "error": f"Already analysing {busy}. Cancel it first."})
+                            "error": tr("msg.already_analysing", book=busy)})
         row = _db().execute("SELECT reader, kind FROM books WHERE rel_path=?",
                             (rp,)).fetchone()
         if not row:
             return jsonify({"success": False, "error": "not found"}), 404
         if row["reader"] != "paged":
             return jsonify({"success": False,
-                            "error": "Only paged books (pdf / cb*) have pages to analyse."})
+                            "error": tr("msg.only_paged")})
         do_panels = mode in ("panels", "both")
         do_ocr = mode in ("ocr", "both")
         if do_ocr and not CTX.get("ocr_fn"):
             return jsonify({"success": False,
-                            "error": "No OCR engine available on the server."})
+                            "error": tr("msg.no_ocr")})
         threading.Thread(
             target=_comic_background,
             args=(rp, do_panels, do_ocr, bool(d.get("force")),
@@ -1465,11 +1834,15 @@ def register(host, ctx: dict):
         q = (d.get("q") or "").strip()
         limit = min(100, int(d.get("limit", 30)))
         if not q:
-            return jsonify({"success": False, "error": "empty query"})
+            return jsonify({"success": False, "error": tr("msg.empty_query")})
+        # books whose title / author / file name match come back too, so a passage
+        # search never hides "Hulk" from someone who has comics called that
+        matches = _title_matches(q)
+
+        def _no_passages(why):
+            return jsonify({"success": True, "matches": matches, "results": [], "note": why})
         if not ctx["embed_enabled"]():
-            return jsonify({"success": False,
-                            "error": "Semantic search needs a text embedding model "
-                                     "(Settings → Models → Text embedding)."})
+            return _no_passages(tr("msg.passages_need_model"))
         sig = bi.emb_sig(ctx["embed_tag"]())
         db = _db()
         n = db.execute("SELECT COUNT(*) n FROM book_chunks WHERE emb_sig=? "
@@ -1478,15 +1851,11 @@ def register(host, ctx: dict):
             other = db.execute("SELECT DISTINCT emb_sig FROM book_chunks "
                                "LIMIT 1").fetchone()
             if other:
-                return jsonify({"success": False,
-                                "error": f"Stored passage vectors use "
-                                         f"'{other['emb_sig']}', not the current "
-                                         f"model. Re-embed to search."})
-            return jsonify({"success": False,
-                            "error": "No passage embeddings yet - run Embed."})
+                return _no_passages(tr("msg.passages_other_model", sig=other['emb_sig']))
+            return _no_passages(tr("msg.no_passages"))
         qv = (ctx.get("embed_query") or ctx["embed_text"])(q)
         if qv is None:
-            return jsonify({"success": False, "error": "failed to embed the query"})
+            return _no_passages(tr("msg.embed_query_failed"))
 
         w, wp = _where(["emb_sig=?", "emb IS NOT NULL"], [sig])
         rows = db.execute(
@@ -1511,7 +1880,7 @@ def register(host, ctx: dict):
             e["score"] = round(info["score"], 4)
             e["passages"] = info["passages"]
             out.append(e)
-        return jsonify({"success": True, "results": out})
+        return jsonify({"success": True, "matches": matches, "results": out})
 
     @host.route("/api/books/delete", methods=["POST"], feature="tab.books", level="write",
                 action="book_delete", fields=("rel_path", "keep_file"))
@@ -1524,57 +1893,6 @@ def register(host, ctx: dict):
             return jsonify({"success": False, "error": "not found"}), 404
         ok = delete_book(rp, remove_file=not d.get("keep_file"))
         return jsonify({"success": ok})
-
-    # -- LLM ------------------------------------------------------------------
-    @host.route("/api/books/summarize", methods=["POST"], feature="tab.books", level="write")
-    def books_summarize():
-        """! @brief Blurb a book with the configured LLM.
-
-        /api/run_llm can't serve this: it decodes the file as an image first,
-        which is exactly the wrong move for an epub. We send TEXT instead - the
-        opening and a few sampled passages rather than the whole book, because a
-        400k-word novel is not going in a context window and the first chapter
-        plus a spread of samples is enough to write a jacket blurb.
-        """
-        d = request.json or {}
-        rp = d.get("rel_path", "")
-        llm = ctx.get("llm_request")
-        if not llm:
-            return jsonify({"success": False, "error": "LLM not wired up"}), 501
-        db = _db()
-        row = db.execute("SELECT title, authors FROM books WHERE rel_path=?",
-                         (rp,)).fetchone()
-        if not row:
-            return jsonify({"success": False, "error": "not found"}), 404
-        secs = db.execute(
-            "SELECT html FROM book_sections WHERE rel_path=? ORDER BY idx",
-            (rp,)).fetchall()
-        if not secs:
-            return jsonify({"success": False,
-                            "error": "No extracted text - run Extract first."})
-        texts = [bi._strip_tags(s["html"]) for s in secs]
-        sample = texts[0][:6000]
-        step = max(1, len(texts) // 4)
-        for t in texts[step::step][:3]:
-            sample += "\n\n[...]\n\n" + t[:2000]
-
-        prompt = (
-            f"Below are excerpts from a book titled {row['title']!r} by "
-            f"{', '.join(json.loads(row['authors'] or '[]')) or 'an unknown author'}.\n"
-            "Write a 3-5 sentence jacket blurb: what it is about, its tone, and "
-            "who would enjoy it. No spoilers past the opening act. Reply with the "
-            "blurb only - no preamble, no headings.\n\n"
-            f"{sample[:14000]}"
-        )
-        try:
-            msg = llm([{"role": "user", "content": prompt}], timeout=300)
-            text = (msg.get("content") or "").strip()
-        except Exception as e:
-            return jsonify({"success": False, "error": str(e)})
-        if not text:
-            return jsonify({"success": False, "error": "empty response"})
-        CTX["update_file"](rp, set={"description": text})
-        return jsonify({"success": True, "description": text})
 
     # -- triage ---------------------------------------------------------------
     @host.route("/api/books/triage", feature="tab.books")

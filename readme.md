@@ -12,22 +12,20 @@ python deps and fetches the vendored front-end JS. Modes are the docker ones:
 
 ```
 ./install.sh                 # detect GPU (cuda/rocm/cpu), full deps
-./install.sh ultralight      # viewer + metadata only: no torch, no ML
 ./install.sh cuda            # force a backend: cpu | cuda | rocm
-./install.sh cpu --minimal   # backend wheels only, nothing optional
+./install.sh cpu --minimal   # backend wheels only, less of the optional modules
 ./update.sh                  # git pull + reinstall that mode's deps
+./run.sh                     # runs the program, including some extra startup tasks.
 ```
 
-Modules are enabled and disabled in Settings -> Modules, and enabling one
-installs its declared pip deps for you - that is the whole procedure, no
-requirements file to hunt down. torch / torchvision / onnxruntime are the
-exception: they come from `requirements-<backend>.txt` so they resolve against
-the right wheel index, so a module needing them says so and waits for
-`./install.sh cpu|cuda|rocm`. `CIM_NO_AUTO_INSTALL=1` turns the auto-install
-off. So `--minimal` plus toggles is the "light" install, and a module whose
-dep won't install just reports it and stays off.
+Modules are enabled and disabled in Settings -> Modules, and enabling one installs its declared pip deps for you.
 
-Windows: use docker, or WSL.
+
+Desktop app (recommended not to be used yet. Please use your browser at localhost:8000):
+
+```
+./run_desktop.sh
+```
 
 alternatively:
 
@@ -40,6 +38,19 @@ with future runs just needing (outside of major updates):
 ```
 docker compose up
 ```
+
+## For windows users:
+
+```
+.\install.bat               # Install the program, attempts to detect the gpu.
+.\update.bat                # updates the program and its modules.
+.\run.bat                   # runs the program.
+```
+
+## Install version:
+
+assuming github worked properly, releases should have an msi to install it as a service (always running).
+
 
 what it is:
 

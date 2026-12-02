@@ -11,11 +11,15 @@ import threading
 from flask import request, jsonify
 
 from . import (exif_fields, iptc_fields, xmp_fields,
-               exif_import, iptc_import, xmp_import)
+               exif_import, iptc_import, xmp_import, exif_export, xmp_export)
 from . import dates, tag_tree
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("metadata.<key>" in locales/) in the request's language."""
+        return host.core.t("metadata." + key, None, **params)
+
     host.register_feature("metadata_tabs", "Metadata editors",
                           section="metadata_tabs", section_label="Metadata editors",
                           default="read")
@@ -71,11 +75,11 @@ def register(host):
         if err:
             return err
         if not isinstance(patch, dict):
-            return jsonify({"success": False, "error": "patch must be an object"}), 400
+            return jsonify({"success": False, "error": tr("msg.patch_object")}), 400
         if kind not in ("exif", "xmp"):
             # IPTC is read-only
             return jsonify({"success": False,
-                            "error": f"{kind} write not supported"}), 400
+                            "error": tr("msg.write_unsupported", kind=kind)}), 400
         try:
             result = m.update_file(fp, **{kind: patch})
             res = result.get(kind) or {"success": False, "error": result.get("error")}
@@ -94,14 +98,25 @@ def register(host):
             return out.get(kind) or {"success": False, "error": out.get("error")}
         return write
     host.provide_service("exif", {"read": exif_import.read_exif,
-                                  "write": _patch_writer("exif")})
+                                  "write": _patch_writer("exif"),
+                                  # (raw tag dict, ...) as exiv2 reads it, for feature extractors
+                                  "read_raw": exif_import._read_raw_exif,
+                                  # a container JXL's Exif box as bare TIFF bytes (exiv2 refuses the JXL)
+                                  "jxl_blob": exif_import._jxl_exif_blob,
+                                  # where an EXIF edit of `path` can be written (a JXL: its sidecar)
+                                  "writable_target": exif_export._writable_target})
     host.provide_service("xmp", {"write": _patch_writer("xmp"),
+                                 # rewrite a damaged sidecar (a backup kept when it can't be read)
+                                 "repair_sidecar": xmp_export.repair_sidecar,
                                  # (lat, lon) from sidecar / EXIF / embedded XMP, or None
                                  "read_gps": xmp_import.read_gps,
                                  # value -> XMP tokens / text, for building write patches
                                  "gps": xmp_fields.gps_xmp, "date": xmp_fields.xmp_date,
                                  # a source file's capture date + GPS as XMP tokens
                                  "capture": exif_import.capture_xmp})
+    # every tag a file carries, per standard (EXIF groups / IPTC records / XMP namespaces)
+    host.provide_service("metadata_readers", {"exif": exif_import.read_exif, "iptc": iptc_import.read_iptc,
+                                              "xmp": xmp_import.read_xmp})
     # read a file through exiv2 surviving malformed XMP: `with open(p) as img:`
     # gives a pyexiv2.Image (read-only stand-in when its XMP had to be cleaned)
     host.provide_service("exiv2", {"open": xmp_import.open_image})

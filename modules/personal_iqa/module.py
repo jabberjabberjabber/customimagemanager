@@ -72,9 +72,7 @@ MANIFEST = {
     "id":          "personal_iqa",
     "name":        "Personal IQA (learned taste)",
     "version":     "1.0.0",
-    "description": "Transformer scorer trained on YOUR star ratings from image/tile/object/"
-                   "region embeddings, facial geometry, pose, depth, style, EXIF, base IQA "
-                   "and text-embedded tags. Needs torch.",
+    "description": "Quality scorer trained on your star ratings. Needs torch.",
     "core":        False,
     "requires":    ["rating"],
     "pip":         ["torch"],
@@ -134,6 +132,10 @@ def _is_val(rel_path):
 def register(host):
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("personal_iqa.<key>" in locales/) in the request's language."""
+        return core.t("personal_iqa." + key, None, **params)
+
     host.add_settings_tab("personal_iqa", "Personal IQA")
     host.add_table(_DDL, kind="cache")
     host.add_config_key("personal_iqa_base", default="nima")
@@ -143,8 +145,7 @@ def register(host):
     host.add_config_key("personal_iqa_required", default=REQUIRED_DEFAULT, validate=lambda v: str(v or ""))
     host.add_settings_field(key="personal_iqa_required", label="Required data per training image",
                             kind="text", pane="module",
-                            help="Comma list of embed, iqa, face, pose, tags, detect, segment, depth. Images missing any of these are "
-                                 "left out of training (personal Retrain and Trainer > IQA alike).")
+                            help="Comma list: embed, iqa, face, pose, tags, detect, segment, depth.")
     # personal_iqa_cache.extra: faces + pose for images OUTSIDE the library
     # (iqa_train datasets), which have no face_regions rows or sidecar.
     host.on_startup(lambda: _migrate())
@@ -162,9 +163,7 @@ def register(host):
     host.add_config_key("personal_iqa_sizes", default=net.sizes_text() if _HAVE_TORCH else "",
                         validate=lambda v: str(v or ""))
     host.add_settings_field(key="personal_iqa_sizes", label="Personal IQA size table", kind="textarea",
-                            pane="module", help="One size per line: name d depth (d = transformer width, "
-                                                "multiple of 8; depth = encoder blocks). Trainer > IQA "
-                                                "pretrains and benchmarks these from dataset folders.")
+                            pane="module", help="One per line: name width depth (width a multiple of 8).")
 
     ckpt_path = os.path.join(model_registry.model_dir("personal_iqa", "iqa"), "scorer.pt")
     state = {"busy": False, "text": "", "last": None, "metrics": None}
@@ -320,9 +319,9 @@ def register(host):
             host.logger.warning(f"personal_iqa style/comp: {e}")
         raw = {}
         if fp:
+            exif_svc = host.get_service("exif") or {}
             try:
-                from modules.metadata.exif_import import _read_raw_exif
-                raw = _read_raw_exif(fp)[0] or {}
+                raw = (exif_svc["read_raw"](fp)[0] or {}) if "read_raw" in exif_svc else {}
             except Exception:
                 pass
             try:
@@ -682,7 +681,7 @@ def register(host):
     host.provide_model(
         "iqa", "personal", label="Personal (learned from my ratings)", family="personal_iqa",
         speed="balanced",
-        note="Predicts YOUR taste. Rate >=50 images, Retrain in Settings > Personal IQA; enabled once it beats the base model on validation.",
+        note="Predicts your taste. Rate >=50 images, Retrain in Settings > Personal IQA; enabled once it beats the base model on validation.",
         loader=_scorer, available=_available,
         reason="not trained yet, or not better than the base IQA on validation - see Settings > Personal IQA",
         settings=[{"key": "personal_iqa_base", "label": "Base IQA model (feature)", "kind": "select", "options": _iqa_options},
@@ -697,12 +696,12 @@ def register(host):
     # -- endpoints --------------------------------------------------------
     def api_train():
         if not _HAVE_TORCH:
-            return jsonify({"success": False, "error": "torch not installed"})
+            return jsonify({"success": False, "error": tr("msg.no_torch")})
         if state["busy"]:
-            return jsonify({"success": False, "error": "training already running"})
+            return jsonify({"success": False, "error": tr("msg.running")})
         state["busy"] = True; state["text"] = "[Personal IQA] starting..."
         threading.Thread(target=_train, daemon=True).start()
-        return jsonify({"success": True, "message": "Training started."})
+        return jsonify({"success": True, "message": tr("msg.started")})
 
     def api_status():
         db = host.db()

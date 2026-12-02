@@ -18,6 +18,9 @@ aliased as `book_index` via modules/__init__.py for upload.py / media_types.py
 / comic_pages.py compatibility.
 """
 
+import logging
+import threading
+
 from . import book_routes
 from . import book_index as bi
 import common
@@ -34,10 +37,6 @@ MANIFEST = {
     "pip_optional": ["pymupdf:pymupdf|pymupdf:fitz", "python-docx:docx", "striprtf"],
     "assets":      ["books.js", "reader.js"],
 }
-
-
-def _no_llm(*a, **k):
-    raise RuntimeError("LLM not available (vlm module disabled)")
 
 
 def register(host):
@@ -66,6 +65,10 @@ def register(host):
     # as it is (never converted): it fills in what the book file doesn't say
     host.extend_media_type("book", exts=(".opf",), unambiguous_exts=(), uploadable_exts=(".opf",),
                            group="sidecar")
+    # what the reader opens itself, without calibre: Settings > Media's "convert
+    # only what the reader can't open" keeps these as uploaded
+    host.extend_media_type("book", exts=(".epub", ".docx", ".fb2", ".pdf", ".txt", ".htm", ".html"),
+                           unambiguous_exts=(), uploadable_exts=(), group="reader")
 
     # Auth feature: read = browse the shelf/read, write = delete/triage.
     host.register_feature("tab.books", "Books tab (read=view, write=delete)",
@@ -74,6 +77,8 @@ def register(host):
 
     # Front-end: assets + templates. The reader + triage are top-level modals;
     # the shelf pane and book controls are their own partials (server-rendered).
+    host.register_library_section("books", label="Books", kinds={"book", "image"},
+                                  sidecars={".opf", ".nfo"}, gallery="module", gallery_default=True)
     host.add_asset("books.js")
     host.add_asset("reader.js")
     host.register_centre_pane("book_reader.html")     # swaps in for the image viewer (media mode 'book')
@@ -89,7 +94,7 @@ def register(host):
     ## @brief Wire the actual routes via the existing register(app, ctx). ctx is built
     # from the host + a couple of core helpers reached lazily.
     # Embedding functions come from the embedding module's service, reached
-    # lazily like llm/comic_pages: it may register after books, or be disabled,
+    # lazily like comic_pages: it may register after books, or be disabled,
     # and either way the Books tab must still open (search just reads not-ready).
     def _emb(key, default):
         return (host.get_service("embedding") or {}).get(key) or default
@@ -107,17 +112,45 @@ def register(host):
         "embed_text":    lambda text: _emb("embed_doc", lambda t: None)(text),
         "embed_query":   lambda text: _emb("embed_query", lambda t: None)(text),
         "embed_enabled": lambda: bool(_emb("text_doc_enabled", lambda: False)()),
+        "embed_available": lambda: bool(_emb("text_doc_available", lambda: False)()),
         "embed_tag":     lambda: _emb("text_space", lambda: "")(),
-        "llm_request":   lambda *a, **k: (host.get_service("llm") or {}).get("request", _no_llm)(*a, **k),
         "comic_pages":   lambda: host.get_service("comic_pages"),   # comics module, or None
         "current_user":  host.current_user,
         "files_clause":  host.files_clause,     # access policies (ownership): listings
         "check_path":    host.check_path,       # and per-book routes see only what's allowed
+        "generate_covers": lambda: str(host.config.get("books_generate_covers", True)).strip().lower()
+                           not in ("0", "false", "no", "off", ""),
     })
+    def _covers_turned_on(new, old):
+        """! @brief Turned on: books already on the shelf without a cover get one now."""
+        if new and not old:
+            threading.Thread(target=_backfill_safe, name="book-covers", daemon=True).start()
+
+    def _backfill_safe():
+        try:
+            n = book_routes.backfill_all()
+            if n:
+                logging.getLogger("books").info(f"books: gave {n} existing book(s) a cover")
+        except Exception as e:
+            logging.getLogger("books").warning(f"books: cover backfill: {e}")
+    host.add_config_key("books_generate_covers", default=True, on_change=_covers_turned_on,
+                        validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
+    host.add_settings_field(key="books_generate_covers", label="Make covers for books without one",
+                            kind="toggle", pane="media", section="book",
+                            help="Title and author on a plain cover, written into the book's own "
+                                 "cover slot (EPUB, FB2, DOCX). PDFs and comics use their first page.")
 
     # Archive / PDF page access for the comics module (cbz/cbr/cb7 pages).
     # Metadata writes for other modules (metasrc applies lookups through it).
-    host.provide_service("books", {"update_meta": book_routes.update_meta})
+    # index_one: a module that writes or grows a book/comic archive in place
+    # (webcomic downloads) puts it on the shelf / refreshes its page count.
+    # content / tag_vocabulary: what a tool in the book areas (book_tools,
+    # book_tag_tools, book_description_tools) reads of the open book - the vlm
+    # module's AI tag / describe buttons do; books itself runs no models.
+    host.provide_service("books", {"update_meta": book_routes.update_meta,
+                                   "index_one": book_routes.index_one,
+                                   "content": book_routes.book_content,
+                                   "tag_vocabulary": book_routes.tag_vocabulary})
     host.register_metadata_writer(
         "book", book_routes.write_book_meta, fields=book_routes._META_KEYS,
         claims=lambda rel: host.db().execute("SELECT 1 FROM books WHERE rel_path=?",
@@ -126,9 +159,17 @@ def register(host):
                                           "comic_page_names": bi.comic_page_names,
                                           "render_pdf_page": bi.render_pdf_page})
 
-    # Search: contribute book + comic results to the gallery search.
-    host.register_search_provider(book_routes.query_books)
+    # Search: book and comic tiles in the gallery (the core puts them in its order).
+    host.register_search_provider(book_routes.query_books, feature="tab.books")
+    # Settings -> Models -> Text embedding -> "Run in background": book passages for
+    # passage search, as the image / audio embeddings fill their own spaces
+    host.add_background_sweep("embed.text", book_routes.sweep_pending, book_routes.sweep_run,
+                              progress=book_routes.sweep_progress)
     host.register_search_provider(book_routes.query_comics)
+    # A shelved book draws its own tile (query_books). Its files row (a library sync
+    # indexes every library kind, a book as a 0x0 stub) must not draw a second,
+    # broken image tile beside it.
+    host.register_gallery_filter("rel_path NOT IN (SELECT rel_path FROM books)")
 
     # Core events: the library scan, uploads and renames don't know about
     # books; they emit, and this module keeps the shelf in step.
@@ -137,11 +178,12 @@ def register(host):
     host.on("upload.duplicate_check",
             lambda sha, filename: book_routes.sha_exists(sha) if mt.is_book(filename) else None)
     host.on("upload.stored",
-            lambda rel_path, filename: book_routes.index_one(rel_path) if mt.is_book(filename)
-            else book_routes.reindex_folder(rel_path) if filename.lower().endswith(".opf") else None)
+            lambda rel_path, filename: book_routes.reindex_folder(rel_path) if filename.lower().endswith(".opf")
+            else book_routes.index_one(rel_path) if mt.is_uploadable_book(filename) else None)
     host.on("file.deleted", lambda rel_path: book_routes.remove_book(rel_path))
     host.on("file.renamed",
-            lambda old_rel, new_rel: book_routes.rename_book(old_rel, new_rel) if mt.is_book(old_rel) else None)
+            lambda old_rel, new_rel: book_routes.rename_book(old_rel, new_rel)
+            if mt.is_book_candidate(old_rel) else None)
 
     # Background indexer, once the server is up.
     host.on_startup(book_routes.start_background)

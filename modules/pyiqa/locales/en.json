@@ -1,0 +1,46 @@
+{
+  "module": {
+    "name": "pyiqa quality models",
+    "description": "Torch-based quality metrics (NIQE, NIMA, MUSIQ, TOPIQ, ...). Needs pyiqa and torch."
+  },
+  "models": {
+    "iqa": {
+      "niqe": {
+        "label": "NIQE",
+        "note": "Opinion-unaware NSS metric. Fast, no training bias, but like BRISQUE it only sees distortion."
+      },
+      "brisque_pyiqa": {
+        "label": "BRISQUE (pyiqa reimpl.)",
+        "note": "Same metric as legacy BRISQUE but via pyiqa; slightly different numbers. Useful for apples-to-apples comparison."
+      },
+      "nima": {
+        "label": "NIMA (aesthetic)",
+        "note": "Predicts the AVA mean-opinion score. Rates *aesthetics*, not just distortion - a sharp but boring photo scores low."
+      },
+      "hyperiqa": {
+        "label": "HyperIQA",
+        "note": "Content-adaptive CNN, trained on in-the-wild photos. Good quality/cost tradeoff for a full-library scan."
+      },
+      "dbcnn": {
+        "label": "DBCNN",
+        "note": "Two-stream CNN handling both synthetic and authentic distortion. Solid, well-tested all-rounder."
+      },
+      "clipiqa": {
+        "label": "CLIP-IQA+",
+        "note": "CLIP-based; understands image *content*, so it punishes junk and placeholders that pure distortion metrics call 'clean'."
+      },
+      "musiq": {
+        "label": "MUSIQ",
+        "note": "Multi-scale transformer, native resolution (no resize crop). Excellent human correlation. Wants a GPU for bulk work."
+      },
+      "maniqa": {
+        "label": "MANIQA",
+        "note": "ViT-based, NTIRE 2022 NR-IQA winner. Top-tier accuracy, slowest of the set."
+      },
+      "topiq": {
+        "label": "TOPIQ",
+        "note": "Top-down semantic-guided IQA. Among the strongest NR models; GPU recommended."
+      }
+    }
+  }
+}

@@ -6,7 +6,10 @@ metadata), but some state lives only in it: accounts, sessions, shares and the
 per-user data of non-admins. This module protects that state. A daemon thread
 checks every few minutes whether a copy is due (the newest verified one is
 older than `backup_interval_hours`) and the server has been idle for
-`backup_idle_seconds`; it then copies the live DB with sqlite3's online backup
+`backup_idle_seconds` - no requests, no commits to the DB (PRAGMA data_version
+sampled every few seconds) and no background jobs; it then copies the live DB
+with sqlite3's online backup, and gives the copy up (to retry once idle) when
+live writes keep restarting it
 API (consistent under WAL, in small steps so the app keeps working) into a
 temp file, verifies the copy read-only (`PRAGMA integrity_check` plus a query
 on `files`), fsyncs it and renames it `library-YYYYmmdd-HHMMSS.db` in the
@@ -16,6 +19,11 @@ copied. Admins list, verify, delete and restore copies in Settings -> Database
 backups; a restore verifies the copy and writes it to `<DB_PATH>.restore`,
 which the core swaps in at the next start (followed by a full sync).
 Every run is recorded in the `backup_runs` table.
+
+A server that always has background work (deep checks, embeddings, autotag) is
+never idle: a backup still due `backup_max_wait_hours` after it became due runs
+anyway, copying the DB in a single backup step (not restartable by live writes;
+under WAL the app keeps reading and writing meanwhile).
 """
 import os
 import re
@@ -47,8 +55,11 @@ NAME_RE = re.compile(r"^library-(\d{8})-(\d{6})\.db$")
 TMP_RE = re.compile(r"^\.library-\d{8}-\d{6}\.db\.tmp$")
 STEP_PAGES = 1024
 STEP_SLEEP = 0.005
+## @brief A copy restarted this many times by concurrent writes is given up (retried once idle).
+RESTART_LIMIT = 3
 FIRST_CHECK_DELAY = 600
-CHECK_EVERY = 300
+## @brief The scheduler samples the DB's data_version this often (seconds) to tell idleness.
+POLL_EVERY = 5
 KEEP_RUN_ROWS = 200
 
 DEFAULTS = {
@@ -57,6 +68,7 @@ DEFAULTS = {
     "backup_keep": 7,
     "backup_dir": "",
     "backup_idle_seconds": 120,
+    "backup_max_wait_hours": 6,
 }
 
 
@@ -147,7 +159,8 @@ def verify_copy(path):
 
 def _fsync_file(path):
     """! @brief Flush a file's bytes to disk."""
-    fd = os.open(path, os.O_RDONLY)
+    # Windows: fsync (FlushFileBuffers) on a read-only handle fails with EBADF
+    fd = os.open(path, os.O_RDWR if os.name == "nt" else os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:
@@ -168,14 +181,40 @@ def _fsync_dir(folder):
         os.close(fd)
 
 
+class BackupRestarted(RuntimeError):
+    """! @brief The online copy kept restarting because the live DB was being written."""
+
+
 def _step_pause(status, remaining, total):
     """! @brief sqlite3 backup progress callback: a short sleep between steps so the live app keeps working."""
     time.sleep(STEP_SLEEP)
 
 
-def make_backup(src_path, folder, name_stamp):
+class _Stepper:
+    """! @brief Progress callback that spots the copy restarting (another connection wrote
+    to the live DB, so sqlite starts the copy over) and gives up after RESTART_LIMIT:
+    fighting the writers only keeps a read snapshot open while the WAL grows."""
+
+    def __init__(self, limit=RESTART_LIMIT):
+        self.limit, self.restarts, self.last = limit, 0, None
+
+    def __call__(self, status, remaining, total):
+        if self.last is not None and remaining > self.last:
+            self.restarts += 1
+            if self.restarts >= self.limit:
+                raise BackupRestarted("the live database kept changing during the copy "
+                                      "(restarted %d times); retrying when it is idle" % self.restarts)
+        self.last = remaining
+        _step_pause(status, remaining, total)
+
+
+def make_backup(src_path, folder, name_stamp, restart_limit=RESTART_LIMIT, one_step=False):
     """! @brief Copy, verify and rename one backup.
-    @return {path, bytes, ok, error, verified}; on a failed copy / verify the temp is removed.
+    @param restart_limit  give up after this many copy restarts caused by live writes.
+    @param one_step       copy the whole DB in one backup step (an overdue backup on a server
+                          that is never idle): live writes cannot restart it, and under WAL
+                          the app keeps reading and writing meanwhile.
+    @return {path, bytes, ok, error, verified, restarted}; on a failed copy / verify the temp is removed.
     """
     os.makedirs(folder, exist_ok=True)
     # two runs within one second: step the stamp forward instead of overwriting a copy
@@ -184,7 +223,7 @@ def make_backup(src_path, folder, name_stamp):
             time.mktime(time.strptime(name_stamp, "%Y%m%d-%H%M%S")) + 1))
     tmp = os.path.join(folder, ".library-%s.db.tmp" % name_stamp)
     final = os.path.join(folder, "library-%s.db" % name_stamp)
-    res = {"path": final, "bytes": 0, "ok": False, "error": "", "verified": 0.0}
+    res = {"path": final, "bytes": 0, "ok": False, "error": "", "verified": 0.0, "restarted": False}
     try:
         if not os.path.isfile(src_path):
             raise RuntimeError("live database not found: %s" % src_path)
@@ -194,7 +233,10 @@ def make_backup(src_path, folder, name_stamp):
         try:
             dst = sqlite3.connect(tmp)
             try:
-                src.backup(dst, pages=STEP_PAGES, progress=_step_pause)
+                if one_step:
+                    src.backup(dst, pages=-1)
+                else:
+                    src.backup(dst, pages=STEP_PAGES, progress=_Stepper(restart_limit))
                 # a self-contained single file: no -wal / -shm needed to read it
                 dst.execute("PRAGMA journal_mode=DELETE")
                 dst.commit()
@@ -211,6 +253,7 @@ def make_backup(src_path, folder, name_stamp):
         res.update(ok=True, bytes=os.path.getsize(final), verified=time.time())
     except Exception as e:
         res["error"] = str(e)
+        res["restarted"] = isinstance(e, BackupRestarted)
         for p in (tmp, tmp + "-journal"):
             try:
                 os.remove(p)
@@ -251,7 +294,8 @@ def clean_stale_temps(folder):
 def is_due(now, last_ok, interval_hours, idle_for, idle_seconds, enabled=True, running=False):
     """! @brief Whether the scheduler should start a backup.
     @param last_ok        epoch of the newest verified backup, or None.
-    @param idle_for       seconds since the last user activity.
+    @param idle_for       seconds the server has been idle: no user request AND no commit
+                          to the database AND no background job (the smallest of them).
     @return True when enabled, not running, the server idle long enough and the copy stale.
     """
     if not enabled or running:
@@ -261,6 +305,20 @@ def is_due(now, last_ok, interval_hours, idle_for, idle_seconds, enabled=True, r
     if last_ok is None:
         return True
     return now - float(last_ok) >= max(0.0, float(interval_hours)) * 3600
+
+
+def is_overdue(now, last_ok, interval_hours, max_wait_hours, since, enabled=True, running=False):
+    """! @brief Whether a backup has waited too long for the server to go idle and must run
+    anyway (a busy server is never idle: without this it would never back up).
+    @param since  when the scheduler started (counts as the last backup when there is none).
+    """
+    if not enabled or running:
+        return False
+    base = float(last_ok) if last_ok is not None else float(since)
+    wait = max(0.0, float(interval_hours)) * 3600 + max(0.0, float(max_wait_hours)) * 3600
+    if last_ok is None:
+        wait = max(0.0, float(max_wait_hours)) * 3600
+    return now - base >= wait
 
 
 def _num(lo, cast):
@@ -274,6 +332,10 @@ def register(host):
     """! @brief Settings tab, backup_runs table, scheduler thread, routes and the Info section."""
     log = host.logger
     core = host.core
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("backup.<key>" in locales/) in the request's language."""
+        return core.t("backup." + key, None, **params)
     lock = threading.Lock()
     started_at = time.time()
 
@@ -282,6 +344,7 @@ def register(host):
     validators = {
         "backup_enabled": lambda v: bool(v),
         "backup_interval_hours": _num(1, float),
+        "backup_max_wait_hours": _num(0, float),
         "backup_keep": _num(1, int),
         "backup_dir": lambda v: str(v or "").strip(),
         "backup_idle_seconds": _num(0, int),
@@ -296,9 +359,10 @@ def register(host):
                             help="The oldest copies beyond this many are deleted (at least 1).")
     host.add_settings_field(key="backup_dir", label="Backup folder", kind="text", pane=TAB,
                             help="Blank: .backups in the media folder. Relative paths are under the media folder.")
+    host.add_settings_field(key="backup_max_wait_hours", label="Run anyway after waiting (hours)",
+                            kind="number", pane=TAB)
     host.add_settings_field(key="backup_idle_seconds", label="Wait for this many idle seconds",
-                            kind="number", pane=TAB,
-                            help="A scheduled backup only starts after the server has been quiet this long.")
+                            kind="number", pane=TAB)
 
     roles = set(getattr(core.features, "ROLE_LEVELS", {}) or {}) | {"viewer", "uploader", "custom"}
     host.register_feature(FEATURE, "Database backups", section="admin", section_label="Admin",
@@ -329,7 +393,7 @@ def register(host):
         """! @brief The resolved backup folder."""
         return resolve_dir(host.config.get("backup_dir"), host.media_dir)
 
-    def idle_for():
+    def user_idle_for():
         """! @brief Seconds since the last user request (core activity clock, else the thread manager's)."""
         fn = getattr(core, "last_activity", None)
         if fn is not None:
@@ -341,6 +405,43 @@ def register(host):
             return float(host.thread_manager.seconds_since_activity())
         except Exception:
             return 0.0
+
+    # The DB's own idleness: PRAGMA data_version changes whenever another connection
+    # commits, so sampling it tells when the indexer, autotag, sync and uploads have
+    # stopped writing - a quiet web server says nothing about them.
+    dv = {"value": None, "changed_at": time.time()}
+
+    def db_idle_for():
+        """! @brief Seconds since the last commit by any other connection (sampled by the scheduler)."""
+        try:
+            v = host.db().execute("PRAGMA data_version").fetchone()[0]
+        except Exception:
+            return 0.0
+        now = time.time()
+        if v != dv["value"]:
+            dv.update(value=v, changed_at=now)
+        return now - dv["changed_at"]
+
+    def background_busy():
+        """! @brief True while the core sync runs or the thread manager has jobs in flight."""
+        try:
+            st = getattr(core, "sync_status", None)
+            if st is not None and st().get("running"):
+                return True
+        except Exception:
+            pass
+        try:
+            return host.thread_manager.inflight() > 0
+        except Exception:
+            return False
+
+    def idle_for():
+        """! @brief How long the whole server has been quiet: the user, the DB and the
+        background workers all at once (0 while a job runs)."""
+        if background_busy():
+            dv["changed_at"] = time.time()
+            return 0.0
+        return min(user_idle_for(), db_idle_for())
 
     # -- the run log ------------------------------------------------------------------
     def row_dict(r):
@@ -394,8 +495,9 @@ def register(host):
         return max(first, last + cfg("backup_interval_hours") * 3600)
 
     # -- one run ----------------------------------------------------------------------
-    def run_backup():
+    def run_backup(one_step=False):
         """! @brief Make one backup now unless one is running.
+        @param one_step  the overdue path: one backup step, not restartable by live writes.
         @return the run record, or None when another run holds the lock.
         """
         if not lock.acquire(blocking=False):
@@ -405,13 +507,17 @@ def register(host):
             d = folder()
             clean_stale_temps(d)
             host.set_status("Backing up the database...")
-            res = make_backup(db_path(host.media_dir), d, stamp())
+            res = make_backup(db_path(host.media_dir), d, stamp(), one_step=one_step)
             if res["ok"]:
                 removed = prune(d, cfg("backup_keep"))
                 if removed:
                     log.info("backup: pruned %s" % ", ".join(removed))
                 log.info("backup: wrote %s (%d bytes)" % (res["path"], res["bytes"]))
                 host.set_status("Database backed up")
+            elif res.get("restarted"):
+                # not a failure of the copy: the library was busy; the scheduler tries again once idle
+                log.info("backup postponed: %s" % res["error"])
+                host.set_status("Database backup postponed: the library is busy")
             else:
                 log.error("backup failed: %s" % res["error"])
                 host.set_status("Database backup failed: %s" % res["error"])
@@ -429,19 +535,25 @@ def register(host):
     # -- scheduler --------------------------------------------------------------------
     def tick():
         """! @brief One scheduler check: run a backup when one is due and the server is idle."""
-        if is_due(time.time(), last_ok_epoch(), cfg("backup_interval_hours"), idle_for(),
+        now, last = time.time(), last_ok_epoch()
+        if is_due(now, last, cfg("backup_interval_hours"), idle_for(),
                   cfg("backup_idle_seconds"), enabled=cfg("backup_enabled"), running=lock.locked()):
             run_backup()
+        elif is_overdue(now, last, cfg("backup_interval_hours"), cfg("backup_max_wait_hours"),
+                        started_at, enabled=cfg("backup_enabled"), running=lock.locked()):
+            log.info("backup: overdue and the server has not been idle; backing up while it works")
+            run_backup(one_step=True)
 
     def loop():
-        """! @brief First check 10 minutes after start, then every 5 minutes."""
+        """! @brief First check 10 minutes after start, then every few seconds: the sampling
+        is what tells the DB idle, and a due backup starts as soon as the library is quiet."""
         time.sleep(FIRST_CHECK_DELAY)
         while True:
             try:
                 tick()
             except Exception as e:
                 log.error("backup scheduler: %s" % e)
-            time.sleep(CHECK_EVERY)
+            time.sleep(POLL_EVERY)
 
     def start():
         """! @brief Start the daemon scheduler thread once the server is up."""
@@ -475,7 +587,7 @@ def register(host):
         """! @brief POST /api/backup/run: back up now (no idle wait; still one at a time)."""
         rec = run_backup()
         if rec is None:
-            return jsonify({"success": False, "error": "a backup is already running"}), 409
+            return jsonify({"success": False, "error": tr("msg.already_running")}), 409
         return jsonify({"success": bool(rec["ok"]), "run": rec, "error": rec["error"]})
 
     def api_verify():
@@ -483,7 +595,7 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         ok, err = verify_copy(p)
         set_verified(name, ok)
         return jsonify({"success": True, "name": name, "ok": ok, "error": err})
@@ -493,11 +605,11 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         ok, err = verify_copy(p)
         set_verified(name, ok)
         if not ok:
-            return jsonify({"success": False, "error": "verify failed: " + err}), 400
+            return jsonify({"success": False, "error": tr("msg.verify_failed", error=err)}), 400
         target = db_path(host.media_dir) + ".restore"
         tmp = target + ".tmp"
         try:
@@ -520,7 +632,7 @@ def register(host):
         name = body_name()
         p = backup_path(folder(), name)
         if not p:
-            return jsonify({"success": False, "error": "unknown backup"}), 400
+            return jsonify({"success": False, "error": tr("msg.unknown")}), 400
         try:
             os.remove(p)
         except OSError as e:
@@ -545,14 +657,14 @@ def register(host):
         items = list_backups(folder())
         last = items[0] if items else None
         when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last["created"])) \
-            if last and last["created"] else "never"
-        rows = [{"label": "Last backup", "value": when},
-                {"label": "Backups kept", "value": "%d (keep %d)" % (len(items), cfg("backup_keep"))},
-                {"label": "Folder", "value": folder()}]
+            if last and last["created"] else tr("ui.never")
+        rows = [{"label": tr("info.last_backup"), "value": when},
+                {"label": tr("info.kept"), "value": tr("info.kept_value", n=len(items), keep=cfg("backup_keep"))},
+                {"label": tr("info.folder"), "value": folder()}]
         lr = last_run()
         if lr and not lr["ok"]:
-            rows.append({"label": "Last run", "value": "failed: %s" % lr["error"]})
-        return {"id": "backups", "title": "Backups", "rows": rows}
+            rows.append({"label": tr("info.last_run"), "value": core.t("errors.failed_with", None, error=lr["error"])})
+        return {"id": "backups", "title": tr("info.title"), "rows": rows}
     host.on("info.sections", info_section)
 
     host.add_asset("backup.js")

@@ -14,12 +14,16 @@ Each provider ships a default prompt as an editable setting that shows in
 the Models tab only while this provider is the pick for that capability.
 A runtime prompt (an AI action's text, a detect query) overrides it.
 Uses this module's own OpenAI-compatible client (client.py).
+
+Books: AI tags and AI blurb buttons in the book editor, added through the books
+module's registerBookTool hook when it is there, reading the book through the
+`books` service (book_tools.py, static/book_tools.js).
 """
 import time
 
 from flask import jsonify
 
-from . import client, actions
+from . import client, actions, book_tools
 
 MANIFEST = {
     "id":          "vlm",
@@ -30,7 +34,7 @@ MANIFEST = {
     "core":        False,
     "requires":    [],
     "pip":         [],
-    "assets":      ["actions.js"],
+    "assets":      ["actions.js", "book_tools.js"],
 }
 
 _PROMPTS = {
@@ -81,8 +85,32 @@ def register(host):
                         validate=lambda v: max(1, min(32, int(v or 1))))
     host.add_settings_field(key="oai_concurrency", label="Parallel background requests",
                             kind="number", pane="module",
-                            help="Max in-flight background requests to the endpoint across "
-                                 "all capabilities. 1 unless the server batches.")
+                            help="Match the server's parallel slots (llama-server -np N).")
+    # Confirming model: the main model answers, this one checks (OK or a fix).
+    host.add_config_key("oai_verify_mode", default="off",
+                        validate=lambda v: v if v in client.VERIFY_MODES else "off")
+    host.add_config_key("oai_verify_endpoint", default="", validate=lambda v: str(v or ""))
+    host.add_config_key("oai_verify_key", default="", validate=lambda v: str(v or ""))
+    host.add_config_key("oai_verify_model", default="", validate=lambda v: str(v or ""))
+    host.add_config_key("oai_verify_concurrency", default=1,
+                        validate=lambda v: max(1, min(32, int(v or 1))))
+    host.add_config_key("oai_verify_min_prob", default=0.0,
+                        validate=lambda v: max(0.0, min(1.0, float(v or 0))))
+    host.add_settings_field(key="oai_verify_mode", label="Confirm answers with a second model",
+                            kind="select", pane="module",
+                            options=[{"value": "off", "label": "Off"},
+                                     {"value": "flagged", "label": "Only flagged answers (malformed, cut off, unsure)"},
+                                     {"value": "always", "label": "Every answer"}])
+    host.add_settings_field(key="oai_verify_endpoint", label="Confirming endpoint", kind="text",
+                            pane="module", help="Blank = the endpoint above (another model on the same server).")
+    host.add_settings_field(key="oai_verify_key", label="Confirming API key", kind="text", pane="module",
+                            help="Blank = the key above, only when the endpoint is blank too.")
+    host.add_settings_field(key="oai_verify_model", label="Confirming model", kind="text", pane="module")
+    host.add_settings_field(key="oai_verify_concurrency", label="Confirming parallel requests",
+                            kind="number", pane="module")
+    host.add_settings_field(key="oai_verify_min_prob", label="Flag yes/no and choice answers under this probability",
+                            kind="number", pane="module",
+                            help="0 = off. Needs a server that returns logprobs.")
     # Classification = the image's overarching category, one of these. Stored
     # as analysis.image_type (what the pipeline's classify node writes and the
     # AI panel shows as "Type") - never as a tag.
@@ -110,18 +138,24 @@ def register(host):
         {"success": True, "actions": host.config.get("oai_actions", [])}),
         endpoint="vlm_ai_actions", feature="ai.llm")
     host.add_asset("actions.js")
+    host.add_asset("book_tools.js")
     # The actions editor is custom UI: give the module a settings tab and let
     # actions.js draw the editor into it (module-settings-tab event).
     host.add_settings_tab("vlm", "AI actions", admin_only=True)
     host.provide_service("ai_actions", {"apply": actions.apply, "list": lambda: host.config.get("oai_actions", [])})
 
     host.provide_service("llm", {"call": client.call, "request": client.request,
+                                 # an endpoint and a model are set (the AI actions tab)
+                                 "configured": lambda: bool(host.config.get("oai_endpoint") and
+                                                            host.config.get("oai_model")),
                                  "encode_image": client.encode_image, "v1_base": client.v1_base,
                                  "chat_url": client.chat_url, "clamp_box": client.clamp_box,
                                  "list_models": client.list_models,
                                  "embed_image": client.embed_image, "embed_text": client.embed_text,
                                  "embed_tag": client.embed_tag,
-                                 "embed_configured": client.embed_configured})
+                                 "embed_configured": client.embed_configured,
+                                 "verify_configured": client.verify_configured,
+                                 "stats": lambda: dict(client.STATS)})
 
     ## @brief embed: the endpoint's /v1/embeddings (a multimodal embedding model puts
     # images and text in one space, which is what semantic text search needs).
@@ -170,6 +204,9 @@ def register(host):
         return bool((host.config.get("oai_endpoint") or "").strip()
                     and (host.config.get("oai_model") or "").strip())
 
+    # AI buttons in the book editor (the books module's ext areas)
+    book_tools.register(host, _configured)
+
     def _prompt(cap, runtime=""):
         return (runtime or "").strip() or (host.config.get(f"vlm_prompt_{cap}") or "").strip() \
             or _PROMPTS[cap]
@@ -193,7 +230,7 @@ def register(host):
                  "cy": float(b["cy"]), "w": float(b["w"]), "h": float(b["h"])} for b in boxes]
     host.provide_model("detect", "vlm", prompted=True, loader=lambda: _detect,
                        note="Open vocabulary: finds whatever you describe. Slow and API-bound; "
-                            "boxes are rough. Foreground only - it has nothing to run without a prompt.",
+                            "boxes are rough. Foreground only (needs a prompt).",
                        settings=_settings("detect", "Used when the caller gives no query."), **common)
 
     # -- classify: pick from the app's class list ---------------------------
@@ -221,12 +258,13 @@ def register(host):
     host.add_table("CREATE TABLE IF NOT EXISTS classify_runs("
                    "rel_path TEXT PRIMARY KEY, model TEXT, class_name TEXT, conf REAL, updated REAL)", kind="cache")  # progress marker; the class is in the sidecar's analysis
 
-    def _cls_pending(db, n):
+    def _cls_pending(db, n, after=""):
         model = host.broker.selected_id("classify", "bg") or ""
         return [r["rel_path"] for r in db.execute(
             "SELECT f.rel_path FROM files f LEFT JOIN classify_runs c ON c.rel_path=f.rel_path AND c.model=? "
             "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='') "
-            "AND c.rel_path IS NULL ORDER BY f.rel_path LIMIT ?", (model, n)).fetchall()]
+            "AND c.rel_path IS NULL AND f.rel_path > ? ORDER BY f.rel_path LIMIT ?",
+            (model, after, n)).fetchall()]
 
     def _cls_run(rel, fp, handle):
         img = core.read_image(fp)
@@ -244,7 +282,15 @@ def register(host):
         host.update_file(rel, table="classify_runs", dont_write=True,
                          set={"model": host.broker.selected_id("classify", "bg") or "", "class_name": name,
                               "conf": (top or {}).get("conf"), "updated": time.time()})
-    host.add_background_sweep("classify", _cls_pending, _cls_run)
+    def _cls_progress(db):
+        model = host.broker.selected_id("classify", "bg") or ""
+        total = db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image' "
+                           "AND (comic_folder IS NULL OR comic_folder='')").fetchone()[0]
+        done = db.execute(
+            "SELECT COUNT(DISTINCT f.rel_path) FROM files f JOIN classify_runs c ON c.rel_path=f.rel_path AND c.model=? "
+            "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='')", (model,)).fetchone()[0]
+        return {"done": done, "total": total}
+    host.add_background_sweep("classify", _cls_pending, _cls_run, progress=_cls_progress)
 
     # -- tag: free-form tags ------------------------------------------------
     def _tag(img_bgr, prompt="", *a, **k):
@@ -278,7 +324,7 @@ def register(host):
         return {"raw": q, "quality": q, "reason": str(res.get("reason", ""))[:200]}
     host.provide_model("iqa", "vlm", loader=lambda: _iqa,
                        note="Asks the model for a 0..1 quality judgement. Slow, subjective and "
-                            "not comparable across models - a fallback, not a metric.",
+                            "not comparable across models .",
                        settings=_settings("iqa", "Ask for JSON with a 0..1 'quality'."), **common)
 
     ## @brief  ocr: transcription (boxes are rough; omitted when the model can't place them)
@@ -297,7 +343,7 @@ def register(host):
         return {"text": " ".join(l["text"] for l in lines), "lines": lines}
     host.provide_model("ocr", "vlm", loader=lambda: _ocr,
                        note="Reads text with the chat model. Handles handwriting and context the "
-                            "engines miss; boxes are rough or absent, and it costs a call.",
+                            "engines miss; boxes are rough or absent.",
                        settings=_settings("ocr", "Ask for JSON lines with normalised boxes."), **common)
 
     # The editor's AI picker: the (user-editable) prompt actions, each under

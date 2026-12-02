@@ -13,6 +13,7 @@
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const T = (k, p) => _t("fetch.ui.imp." + k, p);
   const toast = (m) => (window.showToast ? showToast(m) : console.log(m));
   const mb = (b) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : (b / (1 << 20)).toFixed(1) + " MB");
   const when = (t) => (t ? new Date(t * 1000).toLocaleString() : "");
@@ -26,15 +27,18 @@
     return d;
   }
 
+  // labels and help are getters: the catalog is read when the form is drawn
   const COMMON = [
-    { key: "every_h", label: "Check for new photos every (hours)", kind: "number", default: 0,
-      help: "0 = only when you click Import now. Each run only fetches what's new." },
-    { key: "favorite_tag", label: "Tag favourites as", kind: "text", default: "favorite", help: "empty = don't tag" },
-    { key: "archived_tag", label: "Tag archived as", kind: "text", default: "archived" },
-    { key: "hidden_tag", label: "Tag hidden as", kind: "text", default: "hidden" },
-    { key: "source_tag", label: "Also tag every imported file", kind: "text", default: "", help: "e.g. import:immich" },
-    { key: "overwrite_dates", label: "Replace dates already in the file", kind: "toggle", default: false,
-      help: "Off: a camera's own EXIF date wins; the service's date is used only when the file has none." },
+    { key: "every_h", get label() { return T("every_h"); }, kind: "number", default: 0,
+      get help() { return T("every_h_help"); } },
+    { key: "favorite_tag", get label() { return T("favorite_tag"); }, kind: "text", default: "favorite",
+      get help() { return T("favorite_tag_help"); } },
+    { key: "archived_tag", get label() { return T("archived_tag"); }, kind: "text", default: "archived" },
+    { key: "hidden_tag", get label() { return T("hidden_tag"); }, kind: "text", default: "hidden" },
+    { key: "source_tag", get label() { return T("source_tag"); }, kind: "text", default: "",
+      get help() { return T("source_tag_help"); } },
+    { key: "overwrite_dates", get label() { return T("overwrite_dates"); }, kind: "toggle", default: false,
+      get help() { return T("overwrite_dates_help"); } },
   ];
 
   function fieldHtml(f, cfg, hasSecrets) {
@@ -47,13 +51,13 @@
     } else if (f.kind === "toggle") {
       ctl = `<input type="checkbox" data-k="${f.key}" ${v ? "checked" : ""}>`;
     } else if (f.kind === "path") {
-      ctl = `<select data-k="${f.key}" class="ik-path"><option value="${esc(v || "")}">${esc(v || "- choose -")}</option></select>`;
+      ctl = `<select data-k="${f.key}" class="ik-path"><option value="${esc(v || "")}">${esc(v || T("choose"))}</option></select>`;
     } else {
       const secret = f.secret;
       ctl = `<input type="${secret ? "password" : f.kind === "number" ? "number" : "text"}" data-k="${f.key}"
                ${secret ? 'data-secret="1" autocomplete="new-password"' : ""}
                value="${secret ? "" : esc(v == null ? "" : v)}"
-               placeholder="${esc(secret && hasSecrets ? "•••• stored (leave blank to keep)" : (f.placeholder || ""))}">`;
+               placeholder="${esc(secret && hasSecrets ? T("stored") : (f.placeholder || ""))}">`;
     }
     return `<label class="ik-row"><span>${esc(f.label)}</span>${ctl}</label>${help}`;
   }
@@ -68,13 +72,13 @@
   }
 
   function jobLine(j) {
-    if (!j) return `<span class="ik-dim">never run</span>`;
+    if (!j) return `<span class="ik-dim">${esc(T("never_run"))}</span>`;
     const st = { pending: "queued", downloading: "running" }[j.status] || j.status;
     const pct = j.total ? Math.min(100, Math.round((100 * j.downloaded) / j.total)) : null;
-    return `<span class="ik-st ik-st-${esc(st)}">${esc(st)}</span>
+    return `<span class="ik-st ik-st-${esc(st)}">${esc(_t("fetch.ui.imp.st." + st, null, st))}</span>
       <span class="ik-dim">${esc(when(j.updated))}</span>
       ${pct !== null && (j.status === "downloading") ? `<div class="ik-bar"><div style="width:${pct}%"></div></div>` : ""}
-      <div class="ik-dim">${j.downloaded}${j.total ? " / " + j.total : ""} handed to ingest${j.message ? " | " + esc(j.message) : ""}</div>
+      <div class="ik-dim">${esc(T("handed", { n: j.downloaded + (j.total ? " / " + j.total : "") }))}${j.message ? " | " + esc(j.message) : ""}</div>
       ${j.error ? `<div class="ik-err">${esc(j.error)}</div>` : ""}`;
   }
 
@@ -91,7 +95,7 @@
       if (!p.querySelector(".ik-root")) {
         p.innerHTML = `<div class="ik-root"><h3>${esc(spec.title)}</h3>
           <div class="ik-intro">${spec.intro || ""}</div>
-          <div class="ik-card"><b>${esc(spec.sourcesLabel || "Sources")}</b><div class="ik-sources"></div></div>
+          <div class="ik-card"><b>${esc(spec.sourcesLabel || T("sources"))}</b><div class="ik-sources"></div></div>
           <div class="ik-card ik-form"></div></div>`;
         p.querySelector(".ik-sources").addEventListener("click", onClick);
       }
@@ -103,11 +107,11 @@
       editing = src || null;
       const box = pane().querySelector(".ik-form");
       const cfg = src ? src.config : {};
-      box.innerHTML = `<b>${src ? "Edit " + esc(src.label) : esc(spec.addLabel || "Add a source")}</b>
+      box.innerHTML = `<b>${src ? esc(T("edit_src", { name: src.label })) : esc(spec.addLabel || T("add_source"))}</b>
         ${fields().map((f) => fieldHtml(f, cfg, src && src.has_secrets)).join("")}
-        <div class="ik-actions"><button class="ik-btn" data-save="run">Save &amp; import now</button>
-          <button class="ik-btn ik-btn-ghost" data-save="save">Save</button>
-          ${src ? '<button class="ik-btn ik-btn-ghost" data-save="cancel">Cancel</button>' : ""}</div>
+        <div class="ik-actions"><button class="ik-btn" data-save="run">${esc(T("save_run"))}</button>
+          <button class="ik-btn ik-btn-ghost" data-save="save">${esc(_t("common.save"))}</button>
+          ${src ? `<button class="ik-btn ik-btn-ghost" data-save="cancel">${esc(_t("common.cancel"))}</button>` : ""}</div>
         <div class="ik-prompt" hidden></div>`;
       box.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => save(b.dataset.save)));
       if (spec.fields.some((f) => f.kind === "path")) fillPaths(box, cfg);
@@ -118,7 +122,7 @@
         const d = await call(api + "/browse");
         box.querySelectorAll(".ik-path").forEach((sel) => {
           const cur = cfg[sel.dataset.k] || "";
-          sel.innerHTML = `<option value="">${d.exists ? "- choose -" : "import folder missing: " + esc(d.root)}</option>` +
+          sel.innerHTML = `<option value="">${esc(d.exists ? T("choose") : T("folder_missing", { root: d.root }))}</option>` +
             d.entries.map((e) => `<option value="${esc(e.name)}" ${e.name === cur ? "selected" : ""}>
               ${e.kind === "zip" ? "🗜" : "📁"} ${esc(e.name)}${e.size ? " (" + mb(e.size) + ")" : ""}</option>`).join("");
         });
@@ -132,7 +136,7 @@
       try {
         const d = await call(api + "/save", body);
         if (d.prompt) { showPrompt(box, d.id, d.prompt); }
-        else { toast(spec.title + (mode === "run" ? ": import started" : ": saved")); renderForm(); }
+        else { toast(T(mode === "run" ? "started" : "saved", { title: spec.title })); renderForm(); }
         refresh();
       } catch (e) { toast(e.message); }
     }
@@ -142,14 +146,14 @@
       pr.hidden = false;
       pr.innerHTML = `<div>${esc(prompt.message || "")}</div>
         <label class="ik-row"><span>${esc(prompt.label)}</span><input data-prompt autocomplete="one-time-code"></label>
-        <div class="ik-actions"><button class="ik-btn">${esc(prompt.button || "Continue")}</button></div>`;
+        <div class="ik-actions"><button class="ik-btn">${esc(prompt.button || T("continue"))}</button></div>`;
       pr.querySelector("button").addEventListener("click", async () => {
         const value = pr.querySelector("[data-prompt]").value.trim();
         try {
           const d = await call(api + "/action", { id, action: prompt.action, [prompt.field]: value });
           if (d.prompt) { showPrompt(box, id, d.prompt); return; }
           pr.hidden = true;
-          toast(d.message || "Signed in");
+          toast(d.message || T("signed_in"));
           renderForm(); refresh();
         } catch (e) { toast(e.message); }
       });
@@ -168,21 +172,21 @@
         const led = s.ledger || {};
         return `<div class="ik-src" data-id="${s.id}">
           <div><b>${esc(s.label)}</b> ${s.status ? `<span class="ik-st ik-st-error">${esc(s.status)}</span>` : ""}
-            <span class="ik-dim">${w && w.enabled ? "every " + w.every_h + " h" : "manual"}
-            | ${led.done || 0} imported${led.failed ? `, <span class="ik-err">${led.failed} failed</span>` : ""}
-            ${led.queued ? ", " + led.queued + " ingesting" : ""}</span></div>
+            <span class="ik-dim">${esc(w && w.enabled ? T("every_n_h", { n: w.every_h }) : T("manual"))}
+            | ${esc(T("imported", { n: led.done || 0 }))}${led.failed ? `, <span class="ik-err">${esc(T("failed_n", { n: led.failed }))}</span>` : ""}
+            ${led.queued ? esc(T("ingesting", { n: led.queued })) : ""}</span></div>
           ${jobLine(j)}
           ${spec.sourceExtra ? spec.sourceExtra(s) : ""}
           <div class="ik-actions">
-            ${s.status ? `<button class="ik-btn ik-btn-sm" data-act="edit">Sign in again</button>` :
-              active ? `<button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="stop" data-job="${j.id}">Stop</button>`
-                     : `<button class="ik-btn ik-btn-sm" data-act="run">Import now</button>`}
-            ${led.failed ? `<button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="retry">Retry failed</button>
-                            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="failures">Failures</button>` : ""}
-            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="edit">Edit</button>
-            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="delete">Remove</button></div>
+            ${s.status ? `<button class="ik-btn ik-btn-sm" data-act="edit">${esc(T("sign_in_again"))}</button>` :
+              active ? `<button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="stop" data-job="${j.id}">${esc(_t("common.stop"))}</button>`
+                     : `<button class="ik-btn ik-btn-sm" data-act="run">${esc(T("import_now"))}</button>`}
+            ${led.failed ? `<button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="retry">${esc(T("retry_failed"))}</button>
+                            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="failures">${esc(T("failures"))}</button>` : ""}
+            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="edit">${esc(_t("common.edit"))}</button>
+            <button class="ik-btn ik-btn-sm ik-btn-ghost" data-act="delete">${esc(_t("common.remove"))}</button></div>
           <div class="ik-failures" hidden></div></div>`;
-      }).join("") : `<div class="ik-dim">None yet - add one below.</div>`;
+      }).join("") : `<div class="ik-dim">${esc(T("none_yet"))}</div>`;
       const live = state.sources.some((s) => s.jobs[0] && ["pending", "downloading"].includes(s.jobs[0].status));
       if (p.offsetParent !== null) timer = setTimeout(refresh, live ? 2500 : 15000);
     }
@@ -197,7 +201,7 @@
         if (act === "retry") await call(api + "/run", { id, retry_failed: true });
         if (act === "stop") await call("/api/fetch/cancel", { id: Number(b.dataset.job) });
         if (act === "delete") {
-          if (!confirm(`Remove ${src.label}? Imported photos stay in the library.`)) return;
+          if (!confirm(T("remove_confirm", { name: src.label }))) return;
           await call(api + "/delete", { id });
         }
         if (act === "failures") {
@@ -206,7 +210,7 @@
           const d = await call(api + "/failures?id=" + id);
           box.hidden = false;
           box.innerHTML = d.rows.map((r) => `<div class="ik-fail"><b>${esc(r.name || r.item_key)}</b>
-            <span class="ik-dim">x${r.attempts}</span> ${esc(r.error)}</div>`).join("") || "<i>none</i>";
+            <span class="ik-dim">x${r.attempts}</span> ${esc(r.error)}</div>`).join("") || `<i>${esc(T("none"))}</i>`;
           return;
         }
         refresh();

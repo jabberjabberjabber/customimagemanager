@@ -13,6 +13,10 @@
   const FEATURE = "motion_photos";
   const HOLD_MS = 350;
   const $ = id => document.getElementById(id);
+  /** @brief This module's UI text (modules/motion_photos/locales, under "motion_photos.ui."). */
+  const T = (k, p) => _t("motion_photos.ui." + k, p);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clipUrl = f => "/api/motion/" + encodeURIComponent(f);
   const known = new Map();          // filename -> has motion
   const S = { file: null, playing: false, muted: true, holdTimer: null, held: false,
@@ -42,8 +46,8 @@
     if (!item.motion || tile.querySelector(".motion-badge")) return;
     const b = document.createElement("span");
     b.className = "motion-badge";
-    b.textContent = "LIVE";
-    b.title = "Motion photo";
+    b.textContent = T("badge");
+    b.title = T("badge_tip");
     b.setAttribute("data-feature", FEATURE);
     tile.appendChild(b);
     tile.addEventListener("mouseenter", () => hoverStart(tile, item.filename));
@@ -82,7 +86,7 @@
       w.className = "motion-viewer hidden";
       w.setAttribute("data-feature", FEATURE);
       w.innerHTML = '<video id="motion_video" loop playsinline muted></video>' +
-        '<button type="button" id="motion_mute" class="motion-mute" title="Sound on / off">Unmute</button>';
+        '<button type="button" id="motion_mute" class="motion-mute" title="' + esc(T("sound_tip")) + '">' + esc(T("unmute")) + '</button>';
       host.appendChild(w);
       $("motion_mute").addEventListener("click", e => { e.stopPropagation(); toggleMute(); });
       $("motion_video").addEventListener("click", () => stop());
@@ -129,7 +133,7 @@
     S.muted = !S.muted;
     const v = $("motion_video"), m = $("motion_mute");
     if (v) v.muted = S.muted;
-    if (m) m.textContent = S.muted ? "Unmute" : "Mute";
+    if (m) m.textContent = S.muted ? T("unmute") : T("mute");
   }
 
   /** @brief The Live button's click: toggle, unless it ends a press-and-hold. */
@@ -207,9 +211,9 @@
     if (typeof registerGalleryTileHook === "function") registerGalleryTileHook(tileHook);
     if (typeof registerFileMetaHook === "function") registerFileMetaHook(onMeta);
     if (typeof registerControlButton === "function")
-      registerControlButton("viewer_toggles", { label: "Live", id: "motion_btn", variant: "tertiary",
+      registerControlButton("viewer_toggles", { label: T("button"), id: "motion_btn", variant: "tertiary",
         feature: FEATURE, onclick: "CIMMotion.click()", cls: "motion-btn hidden",
-        title: "Play the motion: click to loop, press and hold to play while held" });
+        title: T("button_tip") });
     bindHold();
     window.addEventListener("cim:slideshow", onSlideshow);
     window.addEventListener("cim:user-settings", loadSettings);

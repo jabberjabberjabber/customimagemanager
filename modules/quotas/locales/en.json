@@ -1,0 +1,21 @@
+{
+  "module": {
+    "name": "Storage quotas",
+    "description": "Per-user storage limits (per account, per group or a global default); uploads past the limit are refused."
+  },
+  "fields": {
+    "quota_default_gb": {
+      "label": "Default storage quota (GB)",
+      "help": "For accounts and groups with no quota of their own; 0 = unlimited."
+    }
+  },
+  "msg": {
+    "exceeded": "Storage quota exceeded for {user}: {used} used of {limit}, this upload needs {size} more."
+  },
+  "ui": {
+    "used_no_limit": "{used} used, no limit",
+    "storage": "Storage",
+    "files": "{n} file(s)",
+    "admin_used": "{used} (admin)"
+  }
+}

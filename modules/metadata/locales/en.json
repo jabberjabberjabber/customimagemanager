@@ -1,0 +1,141 @@
+{
+  "module": {
+    "name": "Metadata (EXIF / IPTC / XMP)",
+    "description": "Read and write EXIF, IPTC and XMP (incl. MWG) metadata."
+  },
+  "ui": {
+    "exif": {
+      "title": "EXIF Metadata",
+      "source_title": "File the EXIF data was read from",
+      "show_unmapped": "Show unmapped groups"
+    },
+    "show_empty": "Show empty fields",
+    "reload": "Reload",
+    "no_file": "No file loaded. Call",
+    "save_changes": "Save changes",
+    "iptc": {
+      "title": "IPTC Metadata",
+      "source_title": "File the IPTC data was read from",
+      "show_unmapped": "Show unmapped records"
+    },
+    "xmp": {
+      "title": "XMP Metadata",
+      "source_title": "File the XMP data was read from",
+      "show_unmapped": "Show unmapped namespaces"
+    },
+    "ed": {
+      "unsaved": {
+        "one": "{n} unsaved change",
+        "other": "{n} unsaved changes"
+      },
+      "binary_present": "[binary data present]",
+      "none": "[none]",
+      "unset": "- unset -",
+      "unknown_value": "unknown value ({value})",
+      "empty": "(empty)",
+      "generated": "generated",
+      "read_only": "read-only",
+      "feeds_title": "Folded into the {field} field on import",
+      "unmapped_tags": "Unmapped tags on file ({n})",
+      "mapped": "mapped",
+      "unmapped": "unmapped",
+      "no_fields": "No fields.",
+      "no_populated": "No populated fields (toggle 'Show empty fields').",
+      "populated": {
+        "one": "{b} populated field",
+        "other": "{b} populated fields"
+      },
+      "unmapped_n": {
+        "one": "{b} unmapped tag",
+        "other": "{b} unmapped tags"
+      },
+      "read_failed": "read failed",
+      "loaded": "loaded",
+      "error": "error",
+      "write_failed": "write failed",
+      "saved": "saved {written} written, {deleted} deleted",
+      "rejected": ", {n} rejected",
+      "skipped": ", {n} skipped",
+      "save_error": "save error: {error}",
+      "exif": {
+        "nothing_to_show": "No groups to show. Toggle \"Show unmapped groups\".",
+        "none_found": "(no EXIF found)",
+        "read_error": "Failed to read EXIF: {error}"
+      },
+      "iptc": {
+        "nothing_to_show": "No records to show. Toggle \"Show unmapped records\".",
+        "none_found": "(no IPTC found)",
+        "read_error": "Failed to read IPTC: {error}"
+      },
+      "xmp": {
+        "nothing_to_show": "No namespaces to show. Toggle \"Show unmapped namespaces\".",
+        "none_found": "(no XMP found)",
+        "read_error": "Failed to read XMP: {error}"
+      }
+    },
+    "date": {
+      "no_zone": "No time zone",
+      "label": "Date taken",
+      "edit_title": "Change the date, time or time zone",
+      "zone_title": "Time zone (offset from UTC)",
+      "mode_title": "Only matters when the time zone changes",
+      "keep_local": "Keep the local time, change the zone",
+      "keep_instant": "Keep the instant, move the clock to the new zone",
+      "fields": "Fields to write",
+      "no_zone_lc": "no time zone",
+      "read_from": "Read from",
+      "date_only": "(date only, no time stored)",
+      "unknown": "Unknown",
+      "no_zone_yet": "The file has no time zone yet",
+      "pick_date": "Pick a date first.",
+      "pick_field": "Choose at least one field to write.",
+      "not_saved": "Date not saved: {error}",
+      "error": "error",
+      "set_to": "Date set to {when}"
+    },
+    "tags": {
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "show_files": "Show files tagged {path} or below",
+      "rename_title": "Rename or move this tag (rewrites every file under it)",
+      "flat_title": "Tags that are not part of any path",
+      "flat": "Untagged hierarchy",
+      "n_tags": {
+        "one": "{n} tag",
+        "other": "{n} tags"
+      },
+      "no_match": "No tag matches the filter.",
+      "none": "No tags in this scope.",
+      "loading": "Loading tags...",
+      "tagged_files": {
+        "one": "{n} tagged file",
+        "other": "{n} tagged files"
+      },
+      "renaming": "Renaming {done}/{total}...",
+      "renamed": "Renamed in {n} file(s)",
+      "last_error": " (last error: {error})",
+      "rename_prompt": "Rename or move \"{path}\" to (use / between levels):",
+      "rename_failed": "Rename failed: {error}",
+      "error": "error",
+      "renaming_bg": "Renaming in {n} files in the background...",
+      "label": "Tags",
+      "view_title": "Tag tree (hierarchical tags with counts)",
+      "filter": "Filter tags"
+    }
+  },
+  "fields": {},
+  "msg": {
+    "patch_object": "patch must be an object",
+    "write_unsupported": "{kind} write not supported",
+    "from_to_required": "from and to are required",
+    "from_to_same": "from and to are the same",
+    "rename_running": "a tag rename is already running",
+    "no_files_carry": "no files carry {tag}",
+    "no_write_access": "no write access to this file"
+  },
+  "controls_tabs": {
+    "exif": "EXIF",
+    "iptc": "IPTC",
+    "xmp": "XMP"
+  }
+}

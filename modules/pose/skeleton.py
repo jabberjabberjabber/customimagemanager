@@ -19,9 +19,11 @@ from typing import Optional
 import model_registry  # pins TORCH_HOME (rtmlib weights -> models/) before rtmlib loads
 
 try:
-    from rtmlib import YOLOX, RTMPose, Wholebody
+    from rtmlib import YOLOX, RTMPose, Wholebody   # noqa: F401 (Wholebody: the probe)
+    from rtmlib.tools.base import RTMLIB_SETTINGS
     _HAVE_WHOLEBODY = True
 except Exception:
+    RTMLIB_SETTINGS = None
     _HAVE_WHOLEBODY = False
 
 
@@ -42,7 +44,7 @@ def _hand_edges(base: int) -> list:
 # COCO-WholeBody-133: 0-16 body, 17-22 feet, 23-90 face, 91-111 L-hand, 112-132 R-hand
 WHOLEBODY_EDGES = (COCO_SKELETON
                    + [[15, 17], [15, 18], [15, 19], [16, 20], [16, 21], [16, 22]]   # feet
-                   + [[9, 91], [10, 112]]                                           # wrist → hand root
+                   + [[9, 91], [10, 112]]                                           # wrist -> hand root
                    + _hand_edges(91) + _hand_edges(112))                            # finger chains
 WHOLEBODY_NAMES = COCO_KP_NAMES + [f"kp{i}" for i in range(17, 133)]
 
@@ -240,8 +242,8 @@ def _rtm_device():
     RTMPose runs on the same EP as every other ONNX model here."""
     dev = model_registry.backend()
     try:
-        from rtmlib.tools.base import RTMLIB_SETTINGS
-        RTMLIB_SETTINGS["onnxruntime"][dev] = model_registry.onnx_provider()
+        if RTMLIB_SETTINGS is not None:
+            RTMLIB_SETTINGS["onnxruntime"][dev] = model_registry.onnx_provider()
     except Exception:
         pass
     return dev

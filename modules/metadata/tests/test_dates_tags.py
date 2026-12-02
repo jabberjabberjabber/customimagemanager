@@ -157,34 +157,45 @@ def test_hierarchy_import_from_sidecar(host, upload):
     assert _paths(host, fn) == ["Animals/Cat", "People/Family/Ann", "places/usa/nc", "sunset"]
 
 
-def test_path_tag_writes_hierarchical_subject(host, upload):
+def test_a_typed_tag_is_never_split(client, host, upload):
+    """Hierarchies come from import only: a tag typed in the app is one tag, "/" and
+    all (it used to become the path AC > DC with the tag "DC")."""
     fn = upload(seed=972, name="path.png", folder=TT)
-    res = host.update_file(fn, add={"tags": ["animals/dog/rex", "plain"]})
+    res = host.update_file(fn, add={"tags": ["AC/DC", "24/7", "plain"]})
     assert res["success"], res
     tags = _tags(host, fn)
-    assert "rex" in tags and "plain" in tags and not any("/" in t for t in tags), tags
-    assert _sidecar(fn)["Xmp.lr.hierarchicalSubject"] == ["animals|dog|rex"]
-    assert _paths(host, fn) == ["animals/dog/rex", "plain"]
-    # the Lightroom form works too, and the path round-trips a re-index
-    host.update_file(fn, add={"tags": ["animals|cat"]})
-    host.core.index_file(fn, force=True)
-    assert _paths(host, fn) == ["animals/cat", "animals/dog/rex", "plain"]
-    # removing the flat leaf drops its path
-    host.update_file(fn, remove={"tags": ["rex"]})
-    assert _sidecar(fn)["Xmp.lr.hierarchicalSubject"] == ["animals|cat"]
-    host.core.index_file(fn, force=True)
-    assert "rex" not in _tags(host, fn)
-    assert _paths(host, fn) == ["animals/cat", "plain"]
+    assert {"AC/DC", "24/7", "plain"} <= set(tags), tags
+    assert not _sidecar(fn).get("Xmp.lr.hierarchicalSubject")
+    assert _paths(host, fn) == ["24\\/7", "AC\\/DC", "plain"]
+    # one node each in the tree, found by the tree's token
+    j = client.get("/api/tags/tree", query_string={"folder": TT, "q": "tagpath:AC\\/DC"}).get_json()
+    assert j["files"] == 1 and [n["name"] for n in j["tree"]] == ["24/7", "AC/DC", "plain"], j
+    assert all(n["children"] == [] for n in j["tree"])
+    assert _list(client, "tagpath:AC/DC") == []        # that is the path AC > DC
+
+
+def test_an_imported_path_keeps_a_slash_inside_a_name(client, host, upload):
+    fn = upload(seed=974, name="slash.png", folder=TT)
+    _import_sidecar(host, fn, _bag("dc:subject", ["AC/DC"]) + _bag("lr:hierarchicalSubject", ["Music|AC/DC"]))
+    assert _paths(host, fn) == ["Music/AC\\/DC"]
+    assert _list(client, 'tagpath:"Music|AC/DC"') == [fn]
+    assert _list(client, "tagpath:Music") == [fn]
+    assert _list(client, "tagpath:Music/AC") == []
+    # removing the flat tag drops its imported path
+    host.update_file(fn, remove={"tags": ["AC/DC"]})
+    assert not _sidecar(fn).get("Xmp.lr.hierarchicalSubject")
 
 
 @pytest.fixture
 def tree_lib(host, upload):
+    """Three files with imported keyword paths (Lightroom's), as a catalog export leaves them."""
     a = upload(seed=981, name="a.png", folder=TT)
     b = upload(seed=982, name="b.png", folder=TT)
     c = upload(seed=983, name="c.png", folder=TT)
-    host.update_file(a, add={"tags": ["places/usa/nc", "beach"]})
-    host.update_file(b, add={"tags": ["places/usa/ny"]})
-    host.update_file(c, add={"tags": ["places/france"]})
+    for fn, paths in ((a, ["places|usa|nc"]), (b, ["places|usa|ny"]), (c, ["places|france"])):
+        leaves = [p.split("|")[-1] for p in paths]
+        _import_sidecar(host, fn, _bag("dc:subject", leaves) + _bag("lr:hierarchicalSubject", paths))
+    host.update_file(a, add={"tags": ["beach"]})
     return a, b, c
 
 
@@ -261,6 +272,9 @@ def test_rename_mwg_paths_move_into_lightroom(client, host, upload):
 def test_hierarchy_helpers():
     from modules.metadata import hierarchy as h
     assert h.segments(" a / b|c ") == ["a", "b", "c"]
-    assert h.is_path_tag("a/b") and not h.is_path_tag("a/") and not h.is_path_tag("ab")
+    assert h.join(["Music", "AC/DC"]) == "Music/AC\\/DC" and h.split("Music/AC\\/DC") == ["Music", "AC/DC"]
+    assert h.split(h.join(["a\\b", "c"])) == ["a\\b", "c"]
+    assert h.norm_path("Music|AC/DC") == "Music/AC\\/DC" and h.norm_path(" a / b ") == "a/b"
+    assert h.under("Music/AC\\/DC", "music") and not h.under("Music/AC\\/DC", "Music/AC")
     assert h.moved("a/b/c", "a/b", "x") == "x/c" and h.moved("a/bc", "a/b", "x") is None
     assert h.under("A/B", "a") and not h.under("ab", "a")

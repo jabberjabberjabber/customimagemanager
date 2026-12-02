@@ -1,0 +1,94 @@
+{
+  "module": {
+    "name": "Stacks",
+    "description": "Stacks raws with their JPEGs and burst shots into one tile; merge and split stacks."
+  },
+  "fields": {
+    "stacks_burst": {
+      "label": "Stack burst shots",
+      "help": "Needs Dedup."
+    },
+    "stacks_burst_drift": {
+      "label": "Burst max drift (seconds)",
+      "help": "Largest gap between two consecutive shots of one burst."
+    },
+    "stacks_burst_similarity": {
+      "label": "Burst min similarity (%)",
+      "help": "Shots less similar than this to the dedup reference stay out of the burst."
+    }
+  },
+  "ui": {
+    "kind": {
+      "raw": "Raw + JPEG",
+      "burst": "Burst",
+      "manual": "Stack",
+      "split": "Split animation"
+    },
+    "badge_title": "{kind}: {n} files - open the stack",
+    "set_cover": "Set as cover",
+    "set_cover_title": "Make the selected (or open) file the tile the gallery shows",
+    "remove_selected": "Remove selected",
+    "remove_selected_title": "Take the selected files out of this stack",
+    "unstack": "Unstack",
+    "unstack_title": "Dissolve this stack; every file shows on its own again",
+    "animation": "Animation",
+    "delay_title": "Frame delay in ms, or auto (from the capture times)",
+    "remove_members_title": "Delete the members once the animation is stored",
+    "remove_members": "remove members",
+    "merge": "Merge to animation",
+    "merge_title": "Store the stack's files as one animation (format per Settings -> Media)",
+    "raw_download": "Download the raw {name}",
+    "raw_developed": "Developed from {name} (raw not kept)",
+    "window_title": "{kind} - {n} files",
+    "load_failed": "Could not load the stack.",
+    "select_one": "Select a file of this stack first (ctrl+click).",
+    "cover_set": "Cover set.",
+    "select_remove": "Select the files to remove (ctrl+click).",
+    "removed": "{n} file(s) taken out of the stack.",
+    "unstacked": "Unstacked.",
+    "merging": "Merging the stack into an animation...",
+    "merge_failed": "Merge failed.",
+    "stored": "Stored {name} ({n} frames).",
+    "select_two": "Select at least two files to stack.",
+    "stack_failed": "Could not stack them.",
+    "stacked": "Stacked {n} files.",
+    "rescan_started": "Stacks rescan started.",
+    "rescan_failed": "Rescan failed.",
+    "stack_n": "Stack ({n})",
+    "splitting": "Splitting the animation into a stack...",
+    "split_failed": "Split failed.",
+    "split_done": "Split into {n} frames.",
+    "btn": {
+      "stack_selected": "Stack selected",
+      "stack_selected_title": "Show the selected files as one stack in the gallery",
+      "rescan": "Rescan stacks",
+      "rescan_title": "Pair raws with their JPEGs across the library (and stack bursts when that is on)",
+      "stack": "Stack",
+      "stack_title": "Open the stack this file belongs to",
+      "split": "Split to stack",
+      "split_title": "Store every frame of this animation as a still and stack them"
+    }
+  },
+  "msg": {
+    "no_such_stack": "no such stack",
+    "a_file_missing": "a file was not found",
+    "two_files": "a stack needs at least two files",
+    "not_in_stack": "that file is not in this stack",
+    "none_in_stack": "none of those files are in this stack",
+    "delay_ms": "delay_ms must be a number or 'auto'",
+    "max_side": "max_side must be a number",
+    "few_decoded": "fewer than two members could be decoded",
+    "no_encoding": "the encoding module is not loaded",
+    "not_animation": "that file is not an animation",
+    "decode_failed": "could not decode the frames",
+    "burst_off": "burst stacking is off (Settings -> Modules -> Stacks)",
+    "burst_dedup": "burst stacking needs the Dedup module (Settings -> Modules)",
+    "rescan_running": "a rescan is already running",
+    "format": "format must be one of {formats}",
+    "cjxl_failed": "cjxl failed: {error}",
+    "encoder_missing": "encoder missing: {error}",
+    "store_failed": "storing the animation failed: {error}",
+    "too_many_frames": "more than {n} frames; too long to split",
+    "few_frames": "fewer than two distinct frames were stored"
+  }
+}

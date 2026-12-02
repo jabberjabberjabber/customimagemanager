@@ -12,8 +12,8 @@ stays plain Python, with one warning line.
     native_build.py            build (what install.sh / update.sh run)
     native_build.py --clean    delete every built module (before a git pull:
                                a stale .so would shadow the pulled .py)
-    native_build.py --check    delete built modules older than their source
-                               (run.sh: an edited .py must win over its old .so)
+    native_build.py --check    delete built modules whose source changed since they
+                               were built (run.sh: an edited .py must win over its old .so)
     native_build.py --status   list what is compiled
 
 `./install.sh --no-compile` skips the build. Every .py under the repo is compiled
@@ -26,11 +26,18 @@ more.
 """
 import ast
 import glob
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+
+try:
+    import Cython                     # only build() needs it; --check runs without
+except ImportError:
+    Cython = None
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(ROOT, "data", "native_manifest.json")
@@ -42,12 +49,15 @@ EXCLUDE = {
     "conftest.py",
     "prefetch_models.py",  # scripts
     "module_deps.py",
+    "install_check.py",    # the installers ask it things before anything is built
     "modules/loader.py",   # the plugin loader itself
     "modules/host.py",
     "modules/__init__.py", # core wiring (registry, broker)
     "cimlogger.py",        # logging / crash handler setup, nothing hot
+    "__main__.py",         # `python -m desktop` needs its code object (runpy)
 }
-EXCLUDE_DIRS = ("tests", "venv", "build", "node_modules", "static", "templates", "android", "data", "media", "models")
+EXCLUDE_DIRS = ("tests", "venv", "build", "dist", "packaging", "node_modules", "static", "templates", "android", "data",
+                "media", "models")
 
 
 def _data_only(path):
@@ -77,7 +87,7 @@ def compile_list():
         for fn in files:
             if not fn.endswith(".py"):
                 continue
-            rel = os.path.join(*parts, fn) if parts else fn
+            rel = "/".join(parts + [fn])    # "/" on every OS: EXCLUDE and the manifest use it
             if rel in EXCLUDE or fn in EXCLUDE or _data_only(os.path.join(ROOT, rel)):
                 continue
             out.append(rel)
@@ -91,6 +101,15 @@ def _built_for(py):
     """! @brief The extension files that shadow `py` (any ABI tag)."""
     stem = os.path.splitext(py)[0]
     return glob.glob(stem + ".*.so") + glob.glob(stem + ".*.pyd")
+
+
+def _digest(path):
+    """! @brief sha256 of a source file, or "" when it can't be read."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
 
 
 def _manifest():
@@ -125,18 +144,30 @@ def clean(quiet=False):
 
 
 def check():
-    """! @brief Drop any built module older than its source (an edit must win)."""
+    """! @brief Drop any built module whose source changed since it was built (an edit
+    must win), whose source is gone (removed upstream), or that has no recorded source
+    hash (built before hashes were kept, so it can't be trusted). The source's content
+    decides, not its mtime: files copied in or unpacked keep their old mtimes, which
+    can be older than the stale build. The rest stay: a rebuild after an update
+    compiles only what changed."""
+    m = _manifest()
+    hashes = m.get("sources", {})
     stale = 0
-    for py in COMPILE:
+    for py in COMPILE + [p for p in m.get("built", {}) if p not in COMPILE]:
         src = os.path.join(ROOT, py)
-        if not os.path.exists(src):
+        sos = _built_for(src)
+        if not sos:
             continue
-        for so in _built_for(src):
-            if os.path.getmtime(so) < os.path.getmtime(src):
+        if not os.path.exists(src) or hashes.get(py) != _digest(src):
+            for so in sos:
                 os.remove(so)
                 stale += 1
+            hashes.pop(py, None)
     if stale:
-        print(f"native: {stale} compiled module(s) were older than their source and were removed; "
+        if m:
+            m["sources"] = hashes
+            _save(m)
+        print(f"native: {stale} compiled module(s) no longer match their source and were removed; "
               f"run native_build.py to rebuild", file=sys.stderr)
 
 
@@ -210,7 +241,8 @@ def verify(rels):
 
 def build():
     try:
-        import Cython
+        if Cython is None:
+            raise ImportError("Cython is not installed")
         if tuple(int(x) for x in Cython.__version__.split(".")[:2]) >= (3, 2):
             # 3.3.0 miscompiles a chained assignment (a = b = c = 0) in a closure with
             # try/finally into a segfault (stats.measure_library); 3.0 / 3.1 are fine.
@@ -227,6 +259,7 @@ def build():
     srcs = [p for p in COMPILE if os.path.exists(os.path.join(ROOT, p))]
     check()
     todo = [p for p in srcs if not _built_for(os.path.join(ROOT, p))]
+    digests = {p: _digest(os.path.join(ROOT, p)) for p in todo}   # what is compiled, before it is
     if not todo:
         print(f"native: {len(srcs)} module(s) already compiled")
         return 0
@@ -248,7 +281,6 @@ def build():
             failed[p] = err[0] if err else f"exit {r.returncode}"
         return p
 
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(jobs) as ex:
         for i, _p in enumerate(ex.map(_one, todo), 1):
             if i % 25 == 0 or i == len(todo):
@@ -264,7 +296,9 @@ def build():
     shutil.rmtree(os.path.join(ROOT, "build"), ignore_errors=True)
     ok = [p for p, s in built.items() if s]
     bad = [p for p in todo if not built[p]]
-    _save({"built": {p: [os.path.relpath(s, ROOT) for s in built[p]] for p in ok}})
+    known = _manifest().get("sources", {})
+    _save({"built": {p: [os.path.relpath(s, ROOT) for s in built[p]] for p in ok},
+           "sources": {p: digests.get(p) or known.get(p, "") for p in ok}})
     print(f"native: {len(ok)}/{len(srcs)} module(s) compiled"
           + (f"; stayed plain: {', '.join(bad)}" if bad else ""))
     return 0 if ok or not todo else 1

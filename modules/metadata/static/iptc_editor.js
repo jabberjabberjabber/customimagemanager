@@ -6,6 +6,7 @@
  */
 (function () {
   "use strict";
+  const T = (k, p) => _t("metadata.ui.ed." + k, p);
 
   const root = () => document.getElementById("iptc-editor");
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -13,6 +14,7 @@
   function setStatus(msg, kind) {
     const s = $("#iptc-status");
     if (!s) return;
+    delete s.dataset.unsaved;
     s.textContent = msg || "";
     s.className = "iptc-status" + (kind ? " " + kind : "");
   }
@@ -34,7 +36,7 @@
     if (f.dtype === "binary") {
       const span = document.createElement("span");
       span.className = "iptc-binary";
-      span.textContent = f.present ? "[binary data present]" : "[none]";
+      span.textContent = f.present ? T("binary_present") : T("none");
       wrap.appendChild(span);
       return wrap;
     }
@@ -44,7 +46,7 @@
       const sel = document.createElement("select");
       sel.disabled = !f.writable;
       const blank = document.createElement("option");
-      blank.value = ""; blank.textContent = "- unset -";
+      blank.value = ""; blank.textContent = T("unset");
       sel.appendChild(blank);
       const rawStr = f.raw == null ? "" : String(f.raw);
       let matched = false;
@@ -58,7 +60,7 @@
       if (f.present && !matched) {
         const opt = document.createElement("option");
         opt.value = rawStr;
-        opt.textContent = `⚠ unknown value (${rawStr})`;
+        opt.textContent = "⚠ " + T("unknown_value", { value: rawStr });
         opt.selected = true;
         sel.appendChild(opt);
       }
@@ -71,7 +73,7 @@
     inp.type = numeric ? "number" : "text";
     if (f.length) inp.maxLength = f.length;
     inp.value = f.present && f.raw != null ? f.raw : "";
-    inp.placeholder = f.present ? "" : "(empty)";
+    inp.placeholder = f.present ? "" : T("empty");
     if (!f.writable) inp.readOnly = true;
     wrap.appendChild(inp);
     return wrap;
@@ -101,7 +103,7 @@
     if (!unknown || !unknown.length) return;
     const head = document.createElement("div");
     head.className = "iptc-unknown-head";
-    head.textContent = `Unmapped tags on file (${unknown.length})`;
+    head.textContent = T("unmapped_tags", { n: unknown.length });
     container.appendChild(head);
     unknown.forEach((u) => {
       const row = document.createElement("div");
@@ -127,7 +129,7 @@
     $(".iptc-record-desc", node).textContent = rec.description || "";
 
     const badge = $(".iptc-record-badge", node);
-    badge.textContent = rec.mapped ? "mapped" : "unmapped";
+    badge.textContent = rec.mapped ? T("mapped") : T("unmapped");
     badge.classList.add(rec.mapped ? "mapped" : "unmapped");
 
     // collapse / expand
@@ -145,7 +147,7 @@
     if (!shown && rec.mapped) {
       const div = document.createElement("div");
       div.className = "iptc-empty";
-      div.textContent = showEmpty ? "No fields." : "No populated fields (toggle 'Show empty fields').";
+      div.textContent = showEmpty ? T("no_fields") : T("no_populated");
       fieldsHolder.appendChild(div);
     }
 
@@ -161,7 +163,7 @@
     const recs = current.records.filter((r) => showUnmapped || r.mapped ||
       (r.unknown && r.unknown.length));
     if (!recs.length) {
-      recEl.innerHTML = `<div class="iptc-empty">No records to show. Toggle "Show unmapped records".</div>`;
+      recEl.innerHTML = `<div class="iptc-empty">${esc(T("iptc.nothing_to_show"))}</div>`;
     } else {
       recs.forEach((r) => recEl.appendChild(renderRecord(r)));
     }
@@ -170,16 +172,16 @@
       (n, r) => n + (r.fields || []).filter((f) => f.present).length, 0);
     const unknown = current.records.reduce((n, r) => n + (r.unknown ? r.unknown.length : 0), 0);
     $("#iptc-summary").innerHTML =
-      `<span><b>${present}</b> populated field${present === 1 ? "" : "s"}</span>` +
-      `<span><b>${unknown}</b> unmapped tag${unknown === 1 ? "" : "s"}</span>`;
+      `<span>${_tn("metadata.ui.ed.populated", present, { b: `<b>${present}</b>` })}</span>` +
+      `<span>${_tn("metadata.ui.ed.unmapped_n", unknown, { b: `<b>${unknown}</b>` })}</span>`;
     const src = $("#iptc-source");
-    if (src) src.textContent = current.source ? `← ${current.source}` : "(no IPTC found)";
+    if (src) src.textContent = current.source ? `← ${current.source}` : T("iptc.none_found");
   }
 
   async function load(filename) {
-    if (!filename) { setStatus("no file", "err"); return; }
+    if (!filename) { setStatus(_t("errors.no_file"), "err"); return; }
     root().dataset.filename = filename;
-    setStatus("loading...");
+    setStatus(_t("common.loading"));
     try {
       const r = await fetch("/api/iptc/read", {
         method: "POST",
@@ -187,16 +189,16 @@
         body: JSON.stringify({ filename }),
       });
       const d = await r.json();
-      if (!d.success) throw new Error(d.error || "read failed");
+      if (!d.success) throw new Error(d.error || T("read_failed"));
       current = d.data;
       render();
-      setStatus("loaded", "ok");
+      setStatus(T("loaded"), "ok");
     } catch (e) {
       current = null;
       $("#iptc-records").innerHTML =
-        `<div class="iptc-empty">Failed to read IPTC: ${esc(e.message)}</div>`;
+        `<div class="iptc-empty">${esc(T("iptc.read_error", { error: e.message }))}</div>`;
       $("#iptc-summary").innerHTML = "";
-      setStatus("error", "err");
+      setStatus(T("error"), "err");
     }
   }
 

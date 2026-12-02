@@ -12,6 +12,7 @@
  */
 (function () {
   "use strict";
+  const T = (k, p) => _t("people.ui.mesh." + k, p);
 
   let scene, camera, renderer, controls, current; // current mesh/skeleton group
   let raf = null;
@@ -220,8 +221,8 @@
     if (b) b.className = "text-[11px] px-2 py-0.5 " + (state.view === "body" ? on : off);
     const e = document.getElementById("person_mesh_empty");
     if (e) e.textContent = state.view === "face"
-      ? "No face mesh for this appearance yet - estimate one in the Person tab."
-      : "No mesh or T-pose for this appearance yet - estimate one in the Person tab.";
+      ? T("empty_face")
+      : T("empty");
   }
 
   function setView(v) {
@@ -244,7 +245,7 @@
     const lbl = document.getElementById("person_scrub_label");
     const hdr = document.getElementById("person_pane_era");
     const text = era ? (eraLabel(era) + "  (" + (state.idx + 1) + "/" + state.eras.length + ")") : "";
-    if (lbl) lbl.textContent = era ? (era.rel_paths ? era.rel_paths.length + " photo(s)" : "") : "";
+    if (lbl) lbl.textContent = era ? (era.rel_paths ? T("photos", { n: era.rel_paths.length }) : "") : "";
     if (hdr) hdr.textContent = text;
     // Highlight the active dot and show only its label (labels would collide when
     // there are many eras, so the active one is the only text shown on the bar).
@@ -298,7 +299,7 @@
     syncToggle();
 
     const nameEl = document.getElementById("person_pane_name");
-    if (nameEl) nameEl.textContent = person.name || ("Person #" + cid);
+    if (nameEl) nameEl.textContent = person.name || T("person_n", { id: cid });
 
     const scrub = document.getElementById("person_scrub");
     if (scrub) {

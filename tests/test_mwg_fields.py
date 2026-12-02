@@ -51,7 +51,7 @@ def test_write_empty():
 def test_parse_new_style():
     o = _parse(_xmp(Type="person", Name=""))[0]
     assert (o["class_name"], o["region_name"], o["region_type"]) == ("person", "", "person")
-    assert o["confirmed"] is True                       # no cim:Confirmed → confirmed
+    assert o["confirmed"] is True
 
 
 def test_parse_legacy_class_in_name_is_lifted():

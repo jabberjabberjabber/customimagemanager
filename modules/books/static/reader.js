@@ -32,6 +32,8 @@ let readerSaveTimer = null;
 let readerToc = [];
 
 const _rd = id => document.getElementById(id);
+/** @brief This module's reader text (modules/books/locales, under "books.ui.reader."). */
+const _rdT = (k, p) => _t("books.ui.reader." + k, p);
 
 /* ==========================================================================
  * OPEN / CLOSE
@@ -48,6 +50,12 @@ async function openReader(book, jumpSection) {
   _rd('reader_empty').classList.add('hidden');
   _rd('reader_flow').classList.add('hidden');
   _rd('reader_paged').classList.add('hidden');
+  // the previous book's chapters go, whatever this book turns out to be
+  readerToc = [];
+  readerSectionCount = 0;
+  renderToc();
+  _rd('reader_toc').classList.add('hidden');
+  _rd('reader_toc_btn')?.classList.toggle('hidden', readerMode === 'paged');
 
   loadReaderPrefs();
   applyReaderStyle();
@@ -55,8 +63,7 @@ async function openReader(book, jumpSection) {
   if (readerMode === 'paged') {
     readerPageCount = book.page_count || 0;
     if (!readerPageCount) {
-      showReaderEmpty('This archive reported no pages. The container may need '
-                      + 'rarfile / py7zr installed on the server.', null);
+      showReaderEmpty(_rdT("no_pages"), null);
       return;
     }
     _rd('reader_paged').classList.remove('hidden');
@@ -74,10 +81,10 @@ async function openReader(book, jumpSection) {
   if (!readerSectionCount) {
     // No sections yet - either not extracted, or extraction failed. Say which.
     if (book.text_status === 'needs_backend' || book.text_status === 'failed') {
-      showReaderEmpty(book.text_error || 'Text could not be extracted.', null);
+      showReaderEmpty(book.text_error || _rdT("extract_failed"), null);
     } else {
-      showReaderEmpty('Text has not been extracted from this book yet.',
-                      'Extract text now');
+      showReaderEmpty(_rdT("not_extracted"),
+                      _rdT("extract_now"));
     }
     return;
   }
@@ -97,7 +104,7 @@ function closeReader() {
   _rd('reader_paged').classList.add('hidden');
   _rd('reader_toc').classList.add('hidden');
   _rd('reader_empty').classList.remove('hidden');
-  _rd('reader_title').textContent = 'No book open';
+  _rd('reader_title').textContent = _rdT("no_book");
   _rd('reader_sub').textContent = '-';
 }
 
@@ -118,27 +125,54 @@ function readerEmptyAction() {
  * FLOW READER
  * ========================================================================== */
 
-async function showSection(idx, fraction) {
+/** @brief True when a rendered section has nothing to read: no picture and no text
+ *  beyond a stub label like "COVER" (books extracted before such pages were dropped). */
+function _isPlaceholderSection(box) {
+  if (box.querySelector('img')) return false;
+  const t = (box.textContent || '').trim().toLowerCase();
+  return !t || ['cover', 'front cover', 'back cover', 'title page', 'titlepage',
+                'image', 'illustration', 'untitled'].includes(t);
+}
+
+async function showSection(idx, fraction, dir) {
   if (!readerBook) return;
   idx = Math.max(0, Math.min(readerSectionCount - 1, idx));
   const r = await fetch(`/api/books/section/${encodeURI(readerBook.rel_path)}?idx=${idx}`);
   const d = await r.json();
   const box = _rd('reader_content');
   if (!d.success) {
-    box.innerHTML = `<p class="text-amber-400 text-sm">${d.error || 'Could not load section.'}</p>`;
+    box.innerHTML = `<p class="text-amber-400 text-sm">${d.error || _escAttr(_rdT("section_failed"))}</p>`;
     return;
   }
   readerSection = idx;
   readerSectionCount = d.total || readerSectionCount;
 
   // The HTML is sanitized server-side (book_index.sanitize_html), which is why
-  // it can go in directly. Images inside epubs point at zip-internal paths we
-  // don't serve, so they're neutralised rather than left as broken icons.
-  box.innerHTML = (d.title ? `<h2 class="text-lg font-bold mb-4">${d.title}</h2>` : '')
-                  + d.html;
+  // it can go in directly. An epub's own pictures arrive rewritten to
+  // /api/books/asset/...; any other relative src points into a zip we don't
+  // serve, so it's dropped rather than left as a broken icon.
+  box.innerHTML = d.html;
   box.querySelectorAll('img').forEach(img => {
-    if (!/^https?:|^data:/.test(img.getAttribute('src') || '')) img.remove();
+    const src = img.getAttribute('src') || '';
+    if (!/^https?:|^data:|^\/api\/books\/asset\//.test(src)) img.remove();
+    else img.style.maxWidth = '100%';
   });
+  // An empty stub page (a lone "COVER") is skipped in the direction of travel.
+  if (_isPlaceholderSection(box)) {
+    const step = dir || (fraction > 0.5 ? -1 : 1);
+    const next = idx + step;
+    if (next >= 0 && next < readerSectionCount) return showSection(next, fraction, step);
+  }
+  // The section title is only added when the text has no heading of its own
+  // (no "Chapter 1" twice) and there is text at all (a cover picture gets no
+  // "Cover" caption over it).
+  const hasText = (box.textContent || '').trim().length > 0;
+  if (d.title && hasText && !box.querySelector('h1,h2,h3')) {
+    const h = document.createElement('h2');
+    h.className = 'text-lg font-bold mb-4';
+    h.textContent = d.title;
+    box.prepend(h);
+  }
 
   box.scrollTop = 0;
   box.scrollLeft = 0;
@@ -206,12 +240,12 @@ async function showPage(n) {
   // wrapper takes its size from the image, so the overlay tracks whatever the
   // fit setting does without anyone measuring pixels.
   wrap.innerHTML = nums.map(i => `
-    <div class="relative inline-block flex-shrink-0" data-pagewrap="${i}">
+    <div class="relative" data-pagewrap="${i}">
       <img src="/api/books/page/${encodeURI(readerBook.rel_path)}?n=${i}"
-           data-page="${i}" alt="page ${i + 1}"
-           class="reader-page block" style="${_pageFitStyle()}">
+           data-page="${i}" alt="${_escAttr(_rdT("page_alt", { n: i + 1 }))}" class="reader-page block">
       <div data-overlay="${i}" class="absolute inset-0 hidden"></div>
     </div>`).join('');
+  _applyPageFit();
 
   // Prefetch the next turn so a page flip on a spinning disk isn't a stall.
   const ahead = n + _spreadStep();
@@ -268,7 +302,7 @@ async function reloadPageAnalysis(force) {
 function _drawPanels(box, d) {
   if (!d || !d.analysed || !d.panels?.length) {
     box.innerHTML = '<div class="absolute left-1 top-1 text-[10px] bg-black/70 '
-                  + 'text-gray-400 px-1.5 py-0.5 rounded">no panel data</div>';
+                  + 'text-gray-400 px-1.5 py-0.5 rounded">' + _escAttr(_rdT("no_panel_data")) + '</div>';
     return;
   }
   const byPanel = {};
@@ -282,7 +316,7 @@ function _drawPanels(box, d) {
     const w = (p.w * 100).toFixed(3);
     const h = (p.h * 100).toFixed(3);
     const text = (byPanel[i] || []).join(' ');
-    const title = text ? `Panel ${p.order + 1}\n${text}` : `Panel ${p.order + 1}`;
+    const title = text ? `${_rdT("panel", { n: p.order + 1 })}\n${text}` : _rdT("panel", { n: p.order + 1 });
     return `<div class="absolute border-2 border-sky-400/80 rounded-sm
                         hover:bg-sky-400/20 transition-colors group"
                  style="left:${left}%;top:${top}%;width:${w}%;height:${h}%"
@@ -299,7 +333,7 @@ function _drawPanels(box, d) {
   }).join('')
   + `<div class="absolute right-1 top-1 text-[10px] bg-black/70 text-sky-300
                  px-1.5 py-0.5 rounded pointer-events-none">
-       ${d.panels.length} panels${d.engine ? ' | ' + d.engine : ''}${d.rtl ? ' | RTL' : ''}
+       ${_escAttr(_rdT("n_panels", { n: d.panels.length }))}${d.engine ? ' | ' + d.engine : ''}${d.rtl ? ' | RTL' : ''}
      </div>`;
 }
 
@@ -308,11 +342,27 @@ function _escAttr(s) {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function _pageFitStyle() {
+/** @brief Size the shown pages to the pane. The page wrappers are sized against
+ *  #reader_pages (the pane) and each image fills its wrapper, so "fit width"
+ *  really is the pane's width (half of it each in a spread) and "fit height" its
+ *  height - not the page image's own size. */
+function _applyPageFit() {
+  const box = _rd('reader_pages');
+  if (!box) return;
   const fit = _rd('rs_fit')?.value || 'width';
-  if (fit === 'width') return 'max-width:100%;height:auto';
-  if (fit === 'height') return 'max-height:calc(100vh - 160px);width:auto';
-  return 'max-width:none;height:auto';
+  const n = box.querySelectorAll('[data-pagewrap]').length || 1;
+  const gap = 4 * (n - 1);                       // gap-1 between pages
+  box.style.height = fit === 'height' ? '100%' : '';
+  box.querySelectorAll('[data-pagewrap]').forEach(w => {
+    w.style.cssText = fit === 'width' ? `flex:0 0 calc((100% - ${gap}px) / ${n});min-width:0`
+                    : fit === 'height' ? 'flex:0 1 auto;height:100%;min-width:0'
+                    : 'flex:0 0 auto';
+  });
+  box.querySelectorAll('.reader-page').forEach(img => {
+    img.style.cssText = fit === 'width' ? 'width:100%;height:auto'
+                      : fit === 'height' ? 'height:100%;width:auto;max-width:none'
+                      : 'max-width:none;width:auto;height:auto';
+  });
 }
 
 /* ==========================================================================
@@ -323,7 +373,7 @@ function updateReaderPosition() {
   let pct = 0, label = '-';
   if (readerMode === 'paged') {
     pct = readerPageCount ? (readerPage / (readerPageCount - 1 || 1)) * 100 : 0;
-    label = `page ${readerPage + 1} / ${readerPageCount}`;
+    label = _rdT("pos_page", { page: readerPage + 1, total: readerPageCount });
   } else {
     const box = _rd('reader_content');
     const cols = parseInt(_rd('rs_columns').value, 10) > 1;
@@ -417,7 +467,7 @@ function renderToc() {
   el.innerHTML = readerToc.map(s => `
     <div data-toc="${s.idx}" onclick="showSection(${s.idx}, 0)"
          class="px-2 py-1 rounded cursor-pointer hover:bg-gray-800 truncate text-gray-400">
-      ${s.title ? escapeHtml(s.title) : 'Section ' + (s.idx + 1)}
+      ${s.title ? escapeHtml(s.title) : escapeHtml(_rdT("section", { n: s.idx + 1 }))}
     </div>`).join('');
 }
 
@@ -434,8 +484,8 @@ async function addBookmark() {
   if (!readerBook) return;
   const loc = currentLocator();
   const label = readerMode === 'paged'
-    ? `Page ${readerPage + 1}`
-    : (readerToc[readerSection]?.title || `Section ${readerSection + 1}`);
+    ? _rdT("bookmark_page", { n: readerPage + 1 })
+    : (readerToc[readerSection]?.title || _rdT("section", { n: readerSection + 1 }));
   await fetch('/api/books/bookmarks', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rel_path: readerBook.rel_path, locator: loc, label })
@@ -465,13 +515,15 @@ function applyReaderStyle() {
 
   if (box) {
     const cols = parseInt(_rd('rs_columns')?.value || '1', 10);
-    const measure = parseInt(_rd('rs_measure')?.value || '68', 10);
+    // Width = a share of the centre pane, so the text follows the pane as it is
+    // resized instead of sitting in a fixed-width strip in the middle.
+    const measure = Math.max(30, Math.min(100, parseInt(_rd('rs_width')?.value || '100', 10)));
     box.style.fontSize = (_rd('rs_font')?.value || 18) + 'px';
     box.style.lineHeight = ((_rd('rs_leading')?.value || 165) / 100).toFixed(2);
     box.style.fontFamily = _rd('rs_family')?.value || 'Georgia, serif';
     box.style.background = theme.bg;
     box.style.color = theme.fg;
-    box.style.maxWidth = measure + 'ch';
+    box.style.maxWidth = measure + '%';
     if (cols > 1) {
       box.style.columnCount = cols;
       box.style.columnGap = '3rem';
@@ -486,8 +538,7 @@ function applyReaderStyle() {
   }
   const paged = _rd('reader_paged');
   if (paged) paged.style.background = theme.bg === '#ffffff' ? '#e5e7eb' : '#000';
-  document.querySelectorAll('.reader-page').forEach(img =>
-    img.setAttribute('style', _pageFitStyle()));
+  _applyPageFit();
 
   saveReaderPrefs();
 }
@@ -498,7 +549,7 @@ function applyReaderStyle() {
 let _readerPrefs = {};
 
 function saveReaderPrefs() {
-  ['rs_font', 'rs_leading', 'rs_family', 'rs_columns', 'rs_measure',
+  ['rs_font', 'rs_leading', 'rs_family', 'rs_columns', 'rs_width',
    'rs_theme', 'rs_fit', 'rs_spread'].forEach(id => {
     const el = _rd(id);
     if (el) _readerPrefs[id] = el.value;

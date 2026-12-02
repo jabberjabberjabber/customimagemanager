@@ -40,8 +40,7 @@ MANIFEST = {
     "id":          "stats",
     "name":        "Server stats & jobs",
     "version":     "1.0.0",
-    "description": "A jobs dashboard (what runs, what is slow, pause a worker source) and "
-                   "server statistics (library, disk, DB, users, models, uptime).",
+    "description": "Jobs dashboard and server statistics.",
     "core":        False,
     "requires":    [],
     "pip":         [],

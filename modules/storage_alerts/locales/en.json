@@ -1,0 +1,25 @@
+{
+  "module": {
+    "name": "Storage alerts (email)",
+    "description": "Email notifications when a disk runs low, the library passes a size cap, or a storage tier is over its budget."
+  },
+  "sections": {
+    "alerts": {
+      "text": "Buttons use the settings as saved: press Save first after changing the SMTP account.",
+      "actions": {
+        "check": {
+          "label": "Check now",
+          "title": "Measure and send alerts if any trip"
+        },
+        "measure": {
+          "label": "Measure only",
+          "title": "Measure without sending"
+        },
+        "test": {
+          "label": "Send test email",
+          "title": "Send a test mail with the saved settings (save first)"
+        }
+      }
+    }
+  }
+}

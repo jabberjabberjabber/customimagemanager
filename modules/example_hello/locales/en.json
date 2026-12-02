@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "Hello (example)",
+    "description": "Reference plugin. Adds /api/hello, a Modules-demo settings tab, and a front-end asset. Safe to disable or delete."
+  },
+  "tabs": {
+    "example_hello": "Hello"
+  },
+  "sections": {
+    "demo": {
+      "text": "This block is declared in modules/example_hello/module.py.",
+      "actions": {
+        "ping": {
+          "label": "Ping /api/hello"
+        }
+      }
+    }
+  }
+}

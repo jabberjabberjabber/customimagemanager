@@ -1,0 +1,11 @@
+{
+  "module": {
+    "name": "Google Books (books)",
+    "description": "Book metadata from the Google Books API. An API key is optional (raises the quota)."
+  },
+  "fields": {
+    "metasrc_googlebooks_key": {
+      "label": "Google Books API key (optional)"
+    }
+  }
+}

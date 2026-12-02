@@ -13,7 +13,12 @@ import shutil
 
 from flask import request, jsonify
 
+from optional_deps import optional_import
+
 from . import build as bd
+
+# the personal_iqa module's size table (it is in "requires"; its net needs torch)
+_net, _ = optional_import("modules.personal_iqa.net", quiet=True)
 
 MANIFEST = {
     "id":          "iqa_train",
@@ -30,22 +35,24 @@ MANIFEST = {
 
 
 def register(host):
+    def tr(key, **params):
+        """! @brief This module's text `key` ("iqa_train.<key>" in locales/) in the request's language."""
+        return host.core.t("iqa_train." + key, None, **params)
+
     host.register_feature("tab.iqa_train", "IQA train sub-tab (pretrain Personal IQA)",
                           section="ai_tooling", section_label="AI Tooling", default="write",
                           role_defaults={"viewer": "block"})
     host.add_config_key("iqa_train_datasets", default="", validate=lambda v: str(v or ""))
     host.add_settings_field(key="iqa_train_datasets", label="Datasets (one per line: folder labels_file)",
                             kind="textarea", pane="module",
-                            help="Folder of images plus its labels file (AVA.txt or a name,score CSV). "
-                                 "Labels file optional when the folder holds labels.csv or AVA.txt.")
+                            help="Labels: AVA.txt or a name,score CSV.")
 
     svc = lambda: host.get_service("personal_iqa")
 
     def _sizes(text=None):
         s = svc()
-        if text is not None and s:
-            from modules.personal_iqa import net
-            return net.parse_sizes(text)
+        if text is not None and s and _net is not None:
+            return _net.parse_sizes(text)
         return s["sizes"]() if s else {}
 
     def _installed():
@@ -72,10 +79,9 @@ def register(host):
             n_scored = int(host.db().execute("SELECT COUNT(*) FROM files WHERE tags LIKE '%score_up%'").fetchone()[0])
         except Exception:
             n = n_scored = 0
-        from modules.personal_iqa import net as _net
         return jsonify({"success": True, **{k: v for k, v in bd.progress.items()},
                         "available": bool(s), "sizes": sizes,
-                        "sizes_text": host.config.get("personal_iqa_sizes") or (_net.sizes_text() if s else ""),
+                        "sizes_text": host.config.get("personal_iqa_sizes") or (_net.sizes_text() if s and _net is not None else ""),
                         "datasets": [{"folder": f, "labels": l, "ok": bool(l and os.path.exists(l)) and os.path.isdir(f)}
                                      for f, l in datasets],
                         "datasets_text": host.config.get("iqa_train_datasets", ""),
@@ -88,9 +94,9 @@ def register(host):
         d = request.get_json(force=True, silent=True) or {}
         s = svc()
         if not s:
-            return jsonify({"success": False, "error": "personal_iqa module (and torch) required"})
+            return jsonify({"success": False, "error": tr("msg.needs_personal_iqa")})
         if bd.progress["running"]:
-            return jsonify({"success": False, "error": "a build is running"})
+            return jsonify({"success": False, "error": tr("msg.build_running")})
         tbl = _sizes(d.get("sizes_text"))
         sizes = {z: tbl[z] for z in (d.get("sizes") or tbl) if z in tbl}
         return jsonify({"success": True, "bench": bd.bench(s, sizes, batch=int(d.get("batch") or 64))})
@@ -98,7 +104,7 @@ def register(host):
     def api_build():
         d = request.get_json(force=True, silent=True) or {}
         if not svc():
-            return jsonify({"success": False, "error": "personal_iqa module (and torch) required"})
+            return jsonify({"success": False, "error": tr("msg.needs_personal_iqa")})
         for key, cfg in (("datasets_text", "iqa_train_datasets"), ("sizes_text", "personal_iqa_sizes"),
                          ("required", "personal_iqa_required")):
             if d.get(key) is not None:
@@ -108,34 +114,34 @@ def register(host):
         tbl = _sizes()
         sizes = {z: tbl[z] for z in (d.get("sizes") or []) if z in tbl}
         if not sizes:
-            return jsonify({"success": False, "error": "pick at least one size"})
+            return jsonify({"success": False, "error": tr("msg.pick_size")})
         if not datasets and not d.get("use_ratings"):
-            return jsonify({"success": False, "error": "no datasets given"})
+            return jsonify({"success": False, "error": tr("msg.no_datasets")})
         started = bd.start(host, datasets=datasets, sizes=sizes, active=d.get("active"),
                            use_ratings=bool(d.get("use_ratings")), use_scores=bool(d.get("use_scores")),
                            max_images=int(d.get("max_images") or 100_000),
                            epochs=int(d.get("epochs") or 10), batch=int(d.get("batch") or 64),
                            lr=float(d.get("lr") or 1e-3), holdout=int(d.get("holdout") or 10),
                            install=bool(d.get("install", True)), on_installed=_reload_live)
-        return jsonify({"success": started, "error": None if started else "a build is already running"})
+        return jsonify({"success": started, "error": None if started else tr("msg.already_running")})
 
     def api_pack():
         d = request.get_json(force=True, silent=True) or {}
         if not svc():
-            return jsonify({"success": False, "error": "personal_iqa module (and torch) required"})
+            return jsonify({"success": False, "error": tr("msg.needs_personal_iqa")})
         for key, cfg in (("datasets_text", "iqa_train_datasets"), ("required", "personal_iqa_required")):
             if d.get(key) is not None:
                 host.set_config(cfg, str(d[key]), save=False)
         host.save_config()
         datasets = bd.parse_dataset_lines(host.config.get("iqa_train_datasets", ""))
         if not datasets and not d.get("use_ratings") and not d.get("use_scores"):
-            return jsonify({"success": False, "error": "no datasets given"})
+            return jsonify({"success": False, "error": tr("msg.no_datasets")})
         name = "".join(c for c in str(d.get("name") or "pack") if c.isalnum() or c in "-_") or "pack"
         started = bd.start(host, target=bd.pack, datasets=datasets, use_ratings=bool(d.get("use_ratings")),
                            use_scores=bool(d.get("use_scores")),
                            max_images=int(d.get("max_images") or 100_000), holdout=int(d.get("holdout") or 10),
                            name=name)
-        return jsonify({"success": started, "error": None if started else "a build is already running"})
+        return jsonify({"success": started, "error": None if started else tr("msg.already_running")})
 
     def api_activate():
         d = request.get_json(force=True, silent=True) or {}
@@ -143,7 +149,7 @@ def register(host):
         z = str(d.get("size") or "")
         src = os.path.join(s["ckpt_dir"], f"scorer_{z}.pt") if s else ""
         if not z or not s or not os.path.exists(src):
-            return jsonify({"success": False, "error": f"no trained model for size '{z}'"})
+            return jsonify({"success": False, "error": tr("msg.no_model", size=z)})
         shutil.copyfile(src, s["ckpt_path"])
         return jsonify({"success": _reload_live(z)})
 

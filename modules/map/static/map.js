@@ -39,6 +39,7 @@
     return String(s).replace(/[&<>"']/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  const T = (k, p) => _t("map.ui." + k, p);
   /** @brief A file's thumbnail URL. */
   function thumbUrl(rel) { return "/api/thumb/" + encodeURIComponent(rel); }
   /** @brief Show a toast when the core offers one. */
@@ -119,7 +120,7 @@
     const ms = [];
     for (const [rel, lat, lon, video, approx] of S.points) {
       const m = L.marker([lat, lon], { icon: photoIcon(rel, !!video, !!approx), cimRel: rel,
-                                       title: approx ? rel + " (approximate: from its city, no GPS)" : rel });
+                                       title: approx ? T("approx_title", { rel }) : rel });
       m.on("click", () => openFile(rel));
       S.byRel.set(rel, m);
       ms.push(m);
@@ -130,10 +131,10 @@
   /** @brief The toolbar count and scan progress. */
   function updateCount(scan) {
     const el = document.getElementById("map_count");
-    if (el) el.textContent = `${S.points.length.toLocaleString()} geotagged`;
+    if (el) el.textContent = T("geotagged", { n: S.points.length.toLocaleString() });
     const sc = document.getElementById("map_scan");
     if (sc) sc.textContent = scan && scan.running
-      ? `reading locations... ${scan.done.toLocaleString()}/${scan.total.toLocaleString()}` : "";
+      ? T("reading", { done: scan.done.toLocaleString(), total: scan.total.toLocaleString() }) : "";
   }
 
   /** @brief Query string for the markers: date range + (optionally) the gallery's search. */
@@ -252,7 +253,7 @@
     } catch (e) {
       console.error(e);
       const el = document.getElementById("map_count");
-      if (el) el.textContent = "Map failed to load: " + e.message;
+      if (el) el.textContent = T("load_failed", { error: e.message });
     }
   }
 
@@ -362,12 +363,12 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ force: true }),
       }).then(r => r.json());
-      if (!d.success) { toast(d.error || "Rescan failed"); return; }
-      toast("Re-reading locations...");
+      if (!d.success) { toast(d.error || T("rescan_failed_plain")); return; }
+      toast(T("rereading"));
       updateCount({ running: true, done: 0, total: (d.scan && d.scan.total) || 0 });
       clearTimeout(S.poll);
       S.poll = setTimeout(reload, 1500);
-    } catch (e) { toast("Rescan failed: " + e.message); }
+    } catch (e) { toast(T("rescan_failed", { error: e.message })); }
   }
 
   // -- Places gallery view -----------------------------------------------
@@ -388,7 +389,7 @@
   /** @brief A clickable place name (searches `tok`) and its count. */
   function placeLink(label, count, tok, cls) {
     return `<button type="button" class="map-place-link ${cls || ""}" data-loc="${esc(tok)}"` +
-           ` title="Search ${esc(tok)}">${esc(label)}</button>` +
+           ` title="${esc(T("search_tok", { tok }))}">${esc(label)}</button>` +
            `<span class="map-place-count">${Number(count).toLocaleString()}</span>`;
   }
 
@@ -398,14 +399,14 @@
     const body = P.host.querySelector(".map-places-body");
     const count = P.host.querySelector(".map-places-total");
     if (!d.success) {
-      body.innerHTML = `<div class="map-places-empty">${esc(d.error || "Places unavailable")}</div>`;
+      body.innerHTML = `<div class="map-places-empty">${esc(d.error || T("places_unavailable"))}</div>`;
       count.textContent = "";
       return;
     }
-    count.textContent = `${Number(d.total).toLocaleString()} placed`;
+    count.textContent = T("placed", { n: Number(d.total).toLocaleString() });
     if (!d.countries.length) {
-      body.innerHTML = '<div class="map-places-empty">No places yet: files need a GPS position ' +
-        ((d.status && d.status.running) ? "(still resolving places...)" : "") + "</div>";
+      body.innerHTML = '<div class="map-places-empty">' + esc(T("no_places")) + ' ' +
+        ((d.status && d.status.running) ? esc(T("resolving")) : "") + "</div>";
       return;
     }
     const open = d.countries.length <= 3;
@@ -414,7 +415,7 @@
         const cities = r.cities.filter(x => x.name).map(x =>
           `<li>${placeLink(x.name, x.count, locationToken([x.name, r.name, c.cc]), "map-place-city")}</li>`).join("");
         const head = r.name ? placeLink(r.name, r.count, locationToken([r.name, c.cc]), "map-place-region")
-                            : `<span class="text-gray-500">(no region)</span><span class="map-place-count">${r.count}</span>`;
+                            : `<span class="text-gray-500">${esc(T("no_region"))}</span><span class="map-place-count">${r.count}</span>`;
         return `<li class="map-place-region-row"><div class="map-place-row">${head}</div>` +
                (cities ? `<ul class="map-place-cities">${cities}</ul>` : "") + "</li>";
       }).join("");
@@ -442,15 +443,15 @@
 
   const placesView = {
     id: "places",
-    label: "Places",
-    title: "Places: countries, regions and cities (click one to search it)",
+    label: T("places"),
+    title: T("places_tip"),
     feature: "tab.map",
     mount(host, ctx) {
       P.host = host;
       P.ctx = ctx;
       host.innerHTML = '<div class="map-places"><div class="map-places-bar">' +
-        '<span class="font-bold text-gray-300">Places</span><span class="map-places-total"></span></div>' +
-        '<div class="map-places-body"><div class="map-places-empty">Loading...</div></div></div>';
+        '<span class="font-bold text-gray-300">' + esc(T("places")) + '</span><span class="map-places-total"></span></div>' +
+        '<div class="map-places-body"><div class="map-places-empty">' + esc(_t("common.loading")) + '</div></div></div>';
       host.addEventListener("click", onPlaceClick);
       loadPlaces();
     },
@@ -491,9 +492,9 @@
     box.className = "hidden flex flex-col gap-1";
     box.setAttribute("data-feature", "tab.map");
     box.innerHTML = '<div class="flex items-center gap-2 text-xs">' +
-      '<span class="text-gray-400 font-bold uppercase">Location</span>' +
+      '<span class="text-gray-400 font-bold uppercase">' + esc(T("location")) + '</span>' +
       '<span id="map_minimap_place" class="text-gray-300 truncate flex-1 min-w-0"></span></div>' +
-      '<div id="map_minimap" class="cim-minimap" title="Open on the map"></div>';
+      '<div id="map_minimap" class="cim-minimap" title="' + esc(T("open_on_map")) + '"></div>';
     // after the album chips when they are there, else at the end
     let anchor = document.getElementById("album_chips");
     while (anchor && anchor.parentElement && anchor.parentElement !== panel) anchor = anchor.parentElement;

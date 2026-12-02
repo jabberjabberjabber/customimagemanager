@@ -23,6 +23,7 @@ import numpy as np
 from optional_deps import optional_import
 import model_registry
 import common
+from modules.model_broker import NoProviderError
 
 cv2, _ = optional_import("cv2")
 torch, _HAVE_TORCH = optional_import("torch")
@@ -285,7 +286,6 @@ def _people(img_bgr, kind, size, persons):
 
 
 def register(host):
-    from modules.model_broker import NoProviderError
 
     def _persons():
         try:

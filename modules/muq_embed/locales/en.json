@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "MuQ music embeddings",
+    "description": "Tencent MuQ-MuLan (music + text, one space) and MuQ (audio only) embeddings for music similarity, clustering and text search."
+  }
+}

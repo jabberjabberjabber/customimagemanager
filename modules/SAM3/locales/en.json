@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "SAM 3 (Segment Anything 3 / 3.1)",
+    "description": "Text- and box-prompted segmentation with SAM 3's native concept head. Provides segment.box, segment.prompt and fixed-class segment."
+  }
+}

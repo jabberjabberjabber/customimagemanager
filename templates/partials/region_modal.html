@@ -1,6 +1,6 @@
   <div id="region_modal" class="hidden absolute inset-0 bg-black/70 flex items-center justify-center z-50">
     <div class="bg-gray-800 p-6 rounded-lg border border-gray-600 w-72">
-      <h2 class="font-bold mb-3">Region Name</h2>
+      <h2 class="font-bold mb-3">{{ t('region.region_name') }}</h2>
       <div aria-hidden="true" style="position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;">
         <input type="text" name="username" tabindex="-1" autocomplete="username">
         <input type="password" name="password" tabindex="-1" autocomplete="new-password">
@@ -12,8 +12,8 @@
         class="w-full p-2 bg-gray-700 rounded border border-gray-600 mb-4 text-white">
       <datalist id="vt_labels"></datalist>
       <div class="flex justify-end gap-2">
-        <button onclick="cancelRegion()" class="bg-gray-600 px-4 py-1.5 rounded text-sm">Cancel</button>
-        <button onclick="saveRegion()" class="bg-blue-600 px-4 py-1.5 rounded text-sm font-bold">Add</button>
+        <button onclick="cancelRegion()" class="bg-gray-600 px-4 py-1.5 rounded text-sm">{{ t('common.cancel') }}</button>
+        <button onclick="saveRegion()" class="bg-blue-600 px-4 py-1.5 rounded text-sm font-bold">{{ t('common.add') }}</button>
       </div>
     </div>
   </div>

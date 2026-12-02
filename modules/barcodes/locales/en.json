@@ -1,0 +1,29 @@
+{
+  "module": {
+    "name": "Barcodes (scan + decode)",
+    "description": "Detect and decode barcodes and QR codes and save each as a BarCode region."
+  },
+  "msg": {
+    "found": "Barcodes: {found} found, {decoded} decoded",
+    "not_readable": " ({n} not readable)"
+  },
+  "buttons": {
+    "barcodes": {
+      "label": "Scan barcodes",
+      "title": "Detect barcodes and QR codes with the configured YOLO model, then decode each one. Codes that can't be read are still marked.",
+      "busy": "Scanning..."
+    }
+  },
+  "models": {
+    "detect_barcodes": {
+      "yolo-barcode": {
+        "label": "YOLO barcode model",
+        "note": "A YOLO detector trained on barcodes/QR. Far better recall on cluttered photos than the built-in detector; needs weights."
+      },
+      "builtin": {
+        "label": "Built-in gradient detector",
+        "note": "No model: morphological gradient search. Fine for flat scans and labels, misses small or skewed codes."
+      }
+    }
+  }
+}

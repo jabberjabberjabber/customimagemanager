@@ -1,0 +1,17 @@
+{
+  "module": {
+    "name": "Email (SMTP)",
+    "description": "A generic SMTP account other modules send mail through: storage alerts and anything else that needs to reach an admin."
+  },
+  "sections": {
+    "tools": {
+      "text": "Uses the settings as saved: press Save first after changing the account.",
+      "actions": {
+        "test": {
+          "label": "Send test email",
+          "title": "Send a test mail to the admin recipients with the saved settings (save first)"
+        }
+      }
+    }
+  }
+}

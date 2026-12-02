@@ -44,7 +44,7 @@ test("pipeline panel: scope, agent memory, save", { skip }, async () => {
   assert.equal(body.pipeline.q, "person:ana tag:trip");
   assert.equal(body.pipeline.goal, "Who is where.");
   assert.equal(body.pipeline.mode, "semi");
-  assert.match(el.textContent, /Saved\./);
+  assert.equal(b.document.getElementById("plp_saved").textContent, "Saved");   // the shared common.saved status
 });
 
 test("the Settings dialog's Save flushes a pending pipeline edit", { skip }, async () => {

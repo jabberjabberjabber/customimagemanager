@@ -10,6 +10,7 @@
   const IMG_EXT = /\.(jpe?g|png|webp|bmp|gif|apng|jxl|heic|heif|hif|avif|tiff?)$/i;
   let busy = false;
   const $ = id => document.getElementById(id);
+  const T = (k, p) => _t("embedding.ui.is." + k, p);
   const toast = m => (typeof showToast === "function" ? showToast(m) : null);
 
   /** @brief May this user run image search (the icon is not feature-hidden)? */
@@ -41,14 +42,14 @@
     if (typeof totalFiles !== "undefined") totalFiles = files.length;
     renderGallery(files);
     if (typeof updatePager === "function") updatePager();
-    toast(files.length ? `${files.length} matching picture(s) - best first.` : "No matching pictures.");
+    toast(files.length ? T("matches", { n: files.length }) : T("no_matches"));
   }
 
   /** @brief POST a search (FormData with `file`, or {filename}) and show the result. */
   async function run(body) {
     if (busy) return;
     busy = true;
-    setStatus("Searching...");
+    setStatus(T("searching"));
     const form = body instanceof FormData;
     let d;
     try {
@@ -56,13 +57,13 @@
         : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       d = await r.json();
     } catch (e) {
-      d = { success: false, error: "Network error." };
+      d = { success: false, error: _t("errors.network_error") };
     } finally {
       busy = false;
     }
     if (!d || !d.success) {
-      setStatus((d && d.error) || "Image search failed.");
-      toast((d && d.error) || "Image search failed.");
+      setStatus((d && d.error) || T("failed"));
+      toast((d && d.error) || T("failed"));
       return;
     }
     setStatus("");
@@ -72,7 +73,7 @@
 
   /** @brief Search the library with an image File. */
   function searchFile(file) {
-    if (!isImage(file)) { toast("That is not an image."); return; }
+    if (!isImage(file)) { toast(T("not_image")); return; }
     const fd = new FormData();
     fd.append("file", file, file.name || "pasted.png");
     fd.append("top_k", String(TOP_K));
@@ -82,7 +83,7 @@
   /** @brief Search the library with the picture open in the viewer. */
   function searchCurrent() {
     const fn = window.currentFile;
-    if (!fn) { toast("Open a picture first."); return; }
+    if (!fn) { toast(T("open_first")); return; }
     run({ filename: fn, top_k: TOP_K });
   }
 
@@ -110,15 +111,15 @@
 
   registerControlButton("search_tools",
     `<span class="relative flex items-center" id="is_wrap" data-feature="tab.review">
-       <button type="button" id="is_btn" title="Search by image" aria-label="Search by image"
+       <button type="button" id="is_btn" title="${_esc(T("btn"))}" aria-label="${_esc(T("btn"))}"
          class="cim-btn cim-btn-neutral cim-btn-xs text-gray-300">${icon}</button>
        <div id="is_pop" class="hidden absolute right-0 top-full mt-2 z-30 bg-gray-800 border border-gray-600 rounded shadow-lg p-2 w-64 flex flex-col gap-2 text-xs text-gray-200">
          <div id="is_drop" tabindex="0"
            class="is-drop border border-dashed border-gray-500 rounded p-3 text-center text-gray-400 cursor-pointer">
-           Drop an image here, click to pick one, or paste (Ctrl+V)
+           ${_esc(T("drop"))}
          </div>
          <input id="is_file" type="file" accept="image/*,.jxl,.heic,.heif" class="hidden">
-         ${cimButton({ label: "Use current picture", id: "is_current", variant: "secondary", size: "xs" })}
+         ${cimButton({ label: T("use_current"), id: "is_current", variant: "secondary", size: "xs" })}
          <div id="is_status" class="hidden text-gray-400"></div>
        </div>
      </span>`);

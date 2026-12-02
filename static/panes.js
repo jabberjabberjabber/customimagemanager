@@ -86,13 +86,15 @@ function _scheduleLeftTabLayout() {
 }
 window.layoutLeftTabs = _scheduleLeftTabLayout;
 
-/** @brief The bar's tab buttons in order: built-ins, then registered ones. */
+/** @brief The bar's tab buttons in page order: Gallery, Albums, the registered
+ *  ones, then Review - which is always last, so it is the first to go under More. */
 function _leftTabButtons() {
   const bar = document.getElementById('left_tabs_bar');
   if (!bar) return [];
-  const builtin = [...bar.children].filter(el => el.tagName === 'BUTTON');
-  const ext = [...bar.querySelectorAll('[data-ext-area="left_tabs"] [data-ltab]')];
-  return builtin.concat(ext);
+  const review = document.getElementById('tab_review');
+  const tabs = [...bar.querySelectorAll(':scope > button, [data-ext-area="left_tabs"] [data-ltab]')]
+    .filter(b => b !== review);
+  return review && review.parentElement === bar ? tabs.concat(review) : tabs;
 }
 function _leftTabId(btn) {
   return btn.dataset.ltab || (btn.id || '').replace(/^tab_/, '');
@@ -104,7 +106,12 @@ function _layoutLeftTabs() {
   const moreBtn = document.getElementById('left_tabs_more_btn');
   const menu = document.getElementById('left_tabs_more_menu');
   if (!bar || !more || !moreBtn || !menu) return;
-  const usable = _leftTabButtons().filter(b => !b.classList.contains('cim-feature-hidden'));
+  // a tab a layout hides (its stylesheet: display none !important) is not offered under More either
+  const usable = _leftTabButtons().filter(b => {
+    if (b.classList.contains('cim-feature-hidden')) return false;
+    b.style.display = '';
+    return getComputedStyle(b).display !== 'none';
+  });
   const isTool = b => { const t = window._leftTabs && window._leftTabs[_leftTabId(b)]; return !!(t && t.group === 'tools'); };
   const inBar = usable.filter(b => !isTool(b)), tools = usable.filter(isTool);
   // measure every candidate at its natural width in one pass
@@ -115,7 +122,9 @@ function _layoutLeftTabs() {
   for (const b of inBar) { b.style.flex = ''; b.style.whiteSpace = ''; }
   const total = bar.clientWidth || 0;
   let fit = inBar.length;
-  if (total > 0) {
+  // a bar a layout stacks vertically has room for every tab: width says nothing there
+  const vertical = (getComputedStyle(bar).flexDirection || '').startsWith('column');
+  if (total > 0 && !vertical) {
     let sum = widths.reduce((a, w) => a + w, 0);
     if (sum > total || tools.length) {
       // the More button takes a slot of its own
@@ -123,7 +132,8 @@ function _layoutLeftTabs() {
       while (fit < inBar.length && sum + widths[fit] <= total) { sum += widths[fit]; fit++; }
     }
   }
-  const hidden = inBar.slice(fit).concat(tools);
+  const review = document.getElementById('tab_review');
+  const hidden = inBar.slice(fit).filter(b => b !== review).concat(tools, inBar.slice(fit).filter(b => b === review));
   inBar.slice(0, fit).forEach(b => { b.style.display = ''; });
   hidden.forEach(b => { b.style.display = 'none'; });
   more.style.display = hidden.length ? '' : 'none';
@@ -141,7 +151,7 @@ function _layoutLeftTabs() {
     item.addEventListener('click', () => { _toggleLeftTabMenu(false); b.click(); });
     menu.appendChild(item);
   }
-  const label = (active ? (active.textContent || '').trim() + ' ' : 'More ') + '\u25BE';
+  const label = (active ? (active.textContent || '').trim() : _t('tabs.more')) + ' \u25BE';
   if (moreBtn.textContent !== label) moreBtn.textContent = label;
   const cls = 'px-3 py-2 border-b-2 whitespace-nowrap ' + (active
     ? 'border-blue-500 text-blue-400 bg-gray-750'
@@ -307,7 +317,12 @@ function applyControlsMode(tabId) {
     metaTabs.forEach(b => b && b.classList.add('hidden'));
     if (typeof setControlsTab === 'function') setControlsTab(tabId);
   } else {
+    // A book / comic / ... open in the centre keeps its controls tabs: hiding
+    // every mode tab above took them too, so put back what the media mode shows.
+    const inMedia = typeof mediaMode !== 'undefined' && mediaMode !== 'image';
+    if (inMedia) applyMediaModeTabs();
     if (_controlsModePrev == null) return;
+    if (inMedia) { _controlsModePrev = null; return; }
     metaTabs.forEach(b => {
       if (!b) return;
       // Respect feature gating: only unhide a metadata tab the user may see.

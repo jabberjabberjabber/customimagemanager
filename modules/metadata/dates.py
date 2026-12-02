@@ -226,6 +226,10 @@ def register(host):
     """! @brief Routes, the metadata service and the editor asset for the date editor."""
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("metadata.<key>" in locales/) in the request's language."""
+        return host.core.t("metadata." + key, None, **params)
+
     def buckets(rel):
         row = host.db().execute(
             f"SELECT {', '.join(BUCKETS)} FROM files WHERE rel_path=?", (rel,)).fetchone()
@@ -276,7 +280,7 @@ def register(host):
             return err
         rel = core.rel(fp)
         if not host.check_path(rel, write=True):
-            return jsonify({"success": False, "error": "no write access to this file"}), 403
+            return jsonify({"success": False, "error": tr("msg.no_write_access")}), 403
         try:
             out = set_date(rel, data.get("datetime"), data.get("offset"),
                            fields=data.get("fields"),

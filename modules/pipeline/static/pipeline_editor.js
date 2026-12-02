@@ -98,6 +98,7 @@
         if (txt != null) e.textContent = txt;
         return e;
     }
+    const T = (k, p) => _t('pipeline.ui.ed.' + k, p);
     const L = 'text-[10px] font-bold text-gray-400 block mb-0.5';
     const INPUT = 'w-full p-1 bg-gray-900 rounded border border-gray-600 text-xs text-white';
 
@@ -136,7 +137,7 @@
         const head = el('div', 'flex items-center gap-1');
         const idIn = el('input', INPUT + ' font-bold text-sky-300 flex-1');
         idIn.value = node.id || '';
-        idIn.placeholder = 'node id';
+        idIn.placeholder = T('node_id');
         idIn.addEventListener('input', () => { node.id = idIn.value.trim(); sync(); });
         head.appendChild(idIn);
 
@@ -147,8 +148,8 @@
         const startBadge = el('button',
             'text-[10px] px-1.5 py-0.5 rounded font-bold ' +
             (modelState.start === node.id ? 'bg-green-600' : 'bg-gray-600 hover:bg-gray-500'),
-            modelState.start === node.id ? '▶ start' : 'start');
-        startBadge.title = 'Make this the entry node';
+            modelState.start === node.id ? T('start_on') : T('start'));
+        startBadge.title = T('start_tip');
         startBadge.addEventListener('click', () => { modelState.start = node.id; render(); });
         head.appendChild(startBadge);
 
@@ -162,38 +163,38 @@
         card.appendChild(head);
 
         // label (all node types carry a UI label)
-        card.appendChild(labelled('label (progress text)',
+        card.appendChild(labelled(T('label_progress'),
             textInput(node.label, v => { node.label = v; sync(); })));
 
         // want (llm only)
         if (HAS_WANT.has(node.type)) {
-            card.appendChild(labelled('want', select(node.want || 'text', WANTS, v => {
+            card.appendChild(labelled(T('want'), select(node.want || 'text', WANTS, v => {
                 node.want = v; render();  // toggles bool branch UI
             })));
         }
 
         // store (llm/boxes)
         if (HAS_STORE.has(node.type)) {
-            card.appendChild(labelled('store (context key; "tags"/"summary" special)',
+            card.appendChild(labelled(T('store_help'),
                 textInput(node.store, v => { node.store = v.trim() || undefined; sync(); })));
         }
 
         // prompt (llm-calling types)
         if (HAS_PROMPT.has(node.type)) {
-            card.appendChild(labelled('prompt  ({image_type} substituted)',
+            card.appendChild(labelled(T('prompt_image_type'),
                 textInput(node.prompt, v => { node.prompt = v; sync(); }, true)));
         }
 
         // classify choices + routes
         if (node.type === 'classify') {
             const choices = Array.isArray(node.choices) ? node.choices : [];
-            card.appendChild(labelled('choices (comma separated)',
+            card.appendChild(labelled(T('choices'),
                 textInput(choices.join(', '), v => {
                     node.choices = v.split(',').map(s => s.trim()).filter(Boolean);
                     sync();
                 })));
             const routesBox = el('div', 'space-y-1');
-            routesBox.appendChild(el('label', L, 'routes (choice → node)'));
+            routesBox.appendChild(el('label', L, T('routes')));
             node.routes = node.routes || {};
             (node.choices || []).forEach(ch => {
                 const row = el('div', 'flex items-center gap-1');
@@ -201,7 +202,7 @@
                 row.appendChild(select(node.routes[ch] || '', nodeIds(), v => {
                     if (v) node.routes[ch] = v; else delete node.routes[ch];
                     sync();
-                }, { allowEmpty: true, emptyLabel: '(use next)' }));
+                }, { allowEmpty: true, emptyLabel: T('use_next') }));
                 routesBox.appendChild(row);
             });
             card.appendChild(routesBox);
@@ -211,12 +212,12 @@
         if (node.type === 'llm' && node.want === 'bool') {
             node.branch = node.branch || {};
             const b = el('div', 'grid grid-cols-2 gap-1');
-            b.appendChild(labelled('branch: true →', select(node.branch.true || '', nodeIds(), v => {
+            b.appendChild(labelled(T('branch_true'), select(node.branch.true || '', nodeIds(), v => {
                 if (v) node.branch.true = v; else delete node.branch.true; sync();
-            }, { allowEmpty: true, emptyLabel: '(use next)' })));
-            b.appendChild(labelled('branch: false →', select(node.branch.false || '', nodeIds(), v => {
+            }, { allowEmpty: true, emptyLabel: T('use_next') })));
+            b.appendChild(labelled(T('branch_false'), select(node.branch.false || '', nodeIds(), v => {
                 if (v) node.branch.false = v; else delete node.branch.false; sync();
-            }, { allowEmpty: true, emptyLabel: '(use next)' })));
+            }, { allowEmpty: true, emptyLabel: T('use_next') })));
             card.appendChild(b);
         }
 
@@ -228,7 +229,7 @@
             // text row for any other ctx key.
             const KNOWN_SOURCES = ['subjects', 'panels'];
             const isKnown = KNOWN_SOURCES.includes(src);
-            card.appendChild(labelled('source',
+            card.appendChild(labelled(T('source'),
                 select(isKnown ? src : '__custom__',
                     [...KNOWN_SOURCES, '__custom__'], v => {
                         if (v === '__custom__') { node.source = node.source && !KNOWN_SOURCES.includes(node.source) ? node.source : 'regions'; }
@@ -237,13 +238,13 @@
                     })));
             const help = el('p', 'text-[10px] text-gray-500',
                 src === 'subjects'
-                    ? 'Describes subjects an earlier node produced (full-image space).'
-                    : 'Crops each ' + src + ' region, detects subjects inside, remaps to page coords. Empty list → no subjects.');
+                    ? T('subjects_help')
+                    : T('region_help', { src }));
             card.appendChild(help);
 
             // custom ctx key when not one of the known sources
             if (!isKnown) {
-                card.appendChild(labelled('custom source (ctx region-list key)',
+                card.appendChild(labelled(T('custom_source'),
                     textInput(src, v => { node.source = v.trim() || 'regions'; sync(); })));
             }
 
@@ -265,10 +266,10 @@
                         if (v === '') delete node.detect.llm_fallback;
                         else node.detect.llm_fallback = (v === 'true');
                         sync();
-                    }, { allowEmpty: true, emptyLabel: '(default)' });
+                    }, { allowEmpty: true, emptyLabel: T('default') });
                 detBox.appendChild(labelled('detect: llm_fallback', fbSel));
                 card.appendChild(detBox);
-                card.appendChild(labelled('detect: prompt (optional)',
+                card.appendChild(labelled(T('detect_prompt'),
                     textInput((node.detect || {}).prompt, v => {
                         node.detect = node.detect || {};
                         if (v.trim() === '') delete node.detect.prompt; else node.detect.prompt = v;
@@ -282,9 +283,9 @@
         // next (types that fall through - everything except pure branch routing)
         const nextTypes = new Set(NODE_TYPES);  // all support next as a fallthrough
         if (nextTypes.has(node.type)) {
-            card.appendChild(labelled('next →', select(node.next || '', nodeIds(), v => {
+            card.appendChild(labelled(T('next'), select(node.next || '', nodeIds(), v => {
                 node.next = v || null; sync();
-            }, { allowEmpty: true, emptyLabel: '(end)' })));
+            }, { allowEmpty: true, emptyLabel: T('end') })));
         }
 
         return card;
@@ -295,8 +296,8 @@
         node.steps = Array.isArray(node.steps) ? node.steps : [];
         const box = el('div', 'space-y-1 border-l-2 border-indigo-700 pl-2');
         const hdr = el('div', 'flex items-center justify-between');
-        hdr.appendChild(el('label', L, 'steps (per item)'));
-        const add = el('button', 'text-[10px] bg-indigo-600 hover:bg-indigo-500 px-1.5 py-0.5 rounded', '+ step');
+        hdr.appendChild(el('label', L, T('steps')));
+        const add = el('button', 'text-[10px] bg-indigo-600 hover:bg-indigo-500 px-1.5 py-0.5 rounded', T('add_step'));
         add.addEventListener('click', () => {
             node.steps.push({ want: 'text', store: 'detail', label: 'step', prompt: '' });
             render();
@@ -317,17 +318,17 @@
             top.appendChild(rm);
             s.appendChild(top);
 
-            s.appendChild(labelled('label', textInput(st.label, v => { st.label = v; sync(); })));
-            s.appendChild(labelled('prompt  ({label} substituted)',
+            s.appendChild(labelled(T('label'), textInput(st.label, v => { st.label = v; sync(); })));
+            s.appendChild(labelled(T('prompt_label'),
                 textInput(st.prompt, v => { st.prompt = v; sync(); }, true)));
 
             // when-guard
             const g = el('div', 'grid grid-cols-2 gap-1 items-end');
             const w = st.when || {};
             const fieldIn = el('input', INPUT);
-            fieldIn.value = w.field || ''; fieldIn.placeholder = 'when field (e.g. is_animal)';
+            fieldIn.value = w.field || ''; fieldIn.placeholder = T('when_ph');
             const eqSel = select(w.equals === undefined ? '' : String(w.equals),
-                ['true', 'false'], null, { allowEmpty: true, emptyLabel: '(no guard)' });
+                ['true', 'false'], null, { allowEmpty: true, emptyLabel: T('no_guard') });
             function syncGuard() {
                 const f = fieldIn.value.trim(), e = eqSel.value;
                 if (f && e !== '') st.when = { field: f, equals: e === 'true' };
@@ -336,8 +337,8 @@
             }
             fieldIn.addEventListener('input', syncGuard);
             eqSel.addEventListener('change', syncGuard);
-            g.appendChild(labelled('when field', fieldIn));
-            g.appendChild(labelled('equals', eqSel));
+            g.appendChild(labelled(T('when_field'), fieldIn));
+            g.appendChild(labelled(T('equals'), eqSel));
             s.appendChild(g);
 
             box.appendChild(s);
@@ -352,10 +353,10 @@
         host.innerHTML = '';
 
         const bar = el('div', 'flex items-center gap-2 mb-2');
-        bar.appendChild(el('span', 'text-[10px] text-gray-400', 'start node:'));
+        bar.appendChild(el('span', 'text-[10px] text-gray-400', T('start_node')));
         bar.appendChild(select(modelState.start, nodeIds(), v => { modelState.start = v; sync(); },
-            { allowEmpty: true, emptyLabel: '(first)' }));
-        const addNode = el('button', 'text-xs bg-sky-600 hover:bg-sky-500 px-2 py-0.5 rounded font-bold ml-auto', '+ node');
+            { allowEmpty: true, emptyLabel: T('first') }));
+        const addNode = el('button', 'text-xs bg-sky-600 hover:bg-sky-500 px-2 py-0.5 rounded font-bold ml-auto', T('add_node'));
         addNode.addEventListener('click', () => {
             const id = uid('node');
             modelState.nodes.push({ id, type: 'llm', want: 'text', label: 'step', prompt: '', next: null });
@@ -366,7 +367,7 @@
         host.appendChild(bar);
 
         if (!modelState.nodes.length) {
-            host.appendChild(el('p', 'text-[10px] text-gray-500', 'No nodes yet - add one, or switch to JSON view.'));
+            host.appendChild(el('p', 'text-[10px] text-gray-500', T('no_nodes')));
         }
         modelState.nodes.forEach((n, i) => host.appendChild(renderNode(n, i)));
     }
@@ -382,7 +383,7 @@
         const container = ta.parentElement;  // the bordered pipeline block
 
         const toggleBar = el('div', 'flex items-center gap-2 mb-1');
-        const visBtn = el('button', 'text-[10px] bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold', 'Visual editor');
+        const visBtn = el('button', 'text-[10px] bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold', T('visual'));
         const jsonBtn = el('button', 'text-[10px] bg-gray-600 hover:bg-gray-500 px-2 py-0.5 rounded font-bold', '{ } JSON');
         toggleBar.appendChild(visBtn);
         toggleBar.appendChild(jsonBtn);

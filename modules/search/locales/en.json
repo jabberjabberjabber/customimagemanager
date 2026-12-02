@@ -1,0 +1,87 @@
+{
+  "module": {
+    "name": "Search & Sort",
+    "description": "Gallery filters (ratio, tags:+a,-b, person name, counts, rating, ext, text fields) and sort: keys."
+  },
+  "ui": {
+    "sort_key": {
+      "default": "Default",
+      "path": "Path",
+      "filename": "Filename",
+      "date": "Date taken",
+      "mtime": "Modified",
+      "width": "Width",
+      "height": "Height",
+      "pixels": "Pixels",
+      "ratio": "Aspect ratio",
+      "minside": "Short side",
+      "maxside": "Long side",
+      "tags": "Tag count",
+      "name": "Person name",
+      "people": "People count",
+      "rating": "Rating"
+    },
+    "sorted_by": "Sorted by {label}",
+    "sorted_by_desc": "Sorted by {label} (descending)",
+    "sort": "Sort",
+    "descending": "Descending",
+    "ascending": "Ascending",
+    "f": {
+      "date_field": {
+        "date": "Any date",
+        "datetime": "Actual",
+        "dateoriginal": "Original",
+        "capture_date": "Capture",
+        "datedigitized": "Digitized",
+        "modified": "Modified"
+      },
+      "any": "Any",
+      "kind": {
+        "photo": "Photos",
+        "video": "Videos",
+        "raw": "From camera raw"
+      },
+      "orient": {
+        "portrait": "Portrait",
+        "landscape": "Landscape",
+        "square": "Square",
+        "wide": "Wide",
+        "ultrawide": "Ultra-wide",
+        "tall": "Tall"
+      },
+      "filters_active": "Filters (active)",
+      "filters": "Filters",
+      "sem_note": "The box holds a semantic search (sem: / ~), which ignores filters; applying filters replaces it.",
+      "text": "Text",
+      "text_ph": "words in name, tags, description",
+      "date": "Date",
+      "from": "From",
+      "to": "To",
+      "people": "People",
+      "people_ph": "alice, bob (all of)",
+      "tags": "Tags",
+      "tags_in_ph": "with: cat, outdoor",
+      "tags_out_ph": "without: dog",
+      "rating": "Rating",
+      "stars_min": "{n}+ stars",
+      "stars_5": "5 stars",
+      "media": "Media",
+      "camera": "Camera",
+      "camera_ph": "model contains",
+      "place": "Place",
+      "place_ph": "place name",
+      "near": "Near",
+      "near_ph": "lat,lon,km",
+      "orientation": "Orientation",
+      "short_side": "Short side",
+      "short_side_ph": "at least (px)",
+      "favorites": "Favorites",
+      "archived_tip": "Show the Archive view",
+      "archived": "Archived",
+      "clear": "Clear"
+    }
+  },
+  "msg": {
+    "tag_required": "tag required"
+  }
+}

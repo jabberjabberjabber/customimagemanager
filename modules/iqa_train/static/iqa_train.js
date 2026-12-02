@@ -2,6 +2,8 @@
 // Pretrains the Personal IQA scorer size series from labelled datasets.
 (function () {
   const $ = id => document.getElementById(id);
+  const T = (k, p) => _t('iqa_train.ui.' + k, p);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let _timer = null, _sizes = {}, _bench = {}, _installed = [], _sizesKey = '', _reqInit = false;
 
   /** @brief Inline SVG loss chart: one polyline per size, x = step, y = loss. No deps. */
@@ -45,7 +47,7 @@
       const picked = new Set(pickedSizes());
       _sizesKey = key;
       box.innerHTML = Object.entries(_sizes).map(([z, sp]) =>
-        `<label class="trck" title="d ${sp.d} x depth ${sp.depth}"><input type="checkbox" data-size="${z}" class="accent-indigo-500"${picked.has(z) ? ' checked' : ''}> ${z} <span class="text-gray-500" data-params="${z}"></span></label>`).join('');
+        `<label class="trck" title="${esc(T('size_dims', { d: sp.d, depth: sp.depth }))}"><input type="checkbox" data-size="${z}" class="accent-indigo-500"${picked.has(z) ? ' checked' : ''}> ${z} <span class="text-gray-500" data-params="${z}"></span></label>`).join('');
       const act = $('iqt_active').value;
       $('iqt_active').innerHTML = Object.keys(_sizes).map(z => `<option value="${z}">${z}</option>`).join('');
       $('iqt_active').value = _sizes[act] ? act : (s.active_size && _sizes[s.active_size] ? s.active_size : Object.keys(_sizes)[0]);
@@ -72,7 +74,7 @@
       const b = _bench[z] || {}, r = (last && last.sizes && last.sizes[z]) || {};
       if (!b.params && !r.params) continue;
       const act = _installed.includes(z)
-        ? `<button onclick="iqtActivate('${z}')" class="text-indigo-300 hover:text-indigo-200" title="Make this trained size the live personal scorer (copies scorer_${z}.pt over scorer.pt and reloads the provider).">activate</button>` : '';
+        ? `<button onclick="iqtActivate('${z}')" class="text-indigo-300 hover:text-indigo-200" title="${esc(T('tip.activate', { size: z }))}">${esc(T('activate'))}</button>` : '';
       rows.push(`<tr><td>${z}</td><td class="text-right">${fmtN(r.params || b.params)}</td>` +
         `<td class="text-right">${r.ms_per_image_cpu ?? b.ms_per_image_cpu ?? '-'}</td>` +
         `<td class="text-right">${r.ms_per_image_gpu ?? b.ms_per_image_gpu ?? '-'}</td>` +
@@ -87,24 +89,24 @@
   function fmtLive(s) {
     const m = s.metrics;
     return [
-      `live scorer: ${m && m.d ? `d ${m.d} x depth ${m.depth}, val spearman ${f3(m.val_spearman)} vs base ${f3(m.base_spearman)}` : 'not trained yet'}`,
-      `installed sizes: ${_installed.length ? _installed.join(', ') : 'none'}${s.available ? '' : '  (personal_iqa module or torch missing: nothing can be trained)'}`,
-      `installs to: ${s.ckpt_dir}`,
+      T('live.scorer', { what: m && m.d ? T('live.trained', { d: m.d, depth: m.depth, val: f3(m.val_spearman), base: f3(m.base_spearman) }) : T('live.not_trained') }),
+      T('live.installed', { sizes: _installed.length ? _installed.join(', ') : T('none') }) + (s.available ? '' : T('live.unavailable')),
+      T('live.installs_to', { dir: s.ckpt_dir }),
     ].join('\n');
   }
 
   function fmtReport(s) {
     const l = s.last;
-    if (!l) return 'no build yet';
-    const out = [l.ok ? `last build: OK in ${l.seconds || '?'} s, ${l.images} training images, active ${l.active}`
-                      : `last build: ${l.error || 'failed'}`];
-    for (const [f, n] of Object.entries(l.datasets || {})) out.push(`  ${f}: ${n} labelled images`);
+    if (!l) return T('last.none');
+    const out = [l.ok ? T('last.ok', { seconds: l.seconds || '?', images: l.images, active: l.active })
+                      : T('last.failed', { error: l.error || _t('errors.failed') })];
+    for (const [f, n] of Object.entries(l.datasets || {})) out.push('  ' + T('last.dataset', { folder: f, n }));
     if (l.skipped && Object.keys(l.skipped).length)
-      out.push('  skipped for missing: ' + Object.entries(l.skipped).map(([k, v]) => `${k} ${v}`).join(', '));
+      out.push('  ' + T('last.skipped') + Object.entries(l.skipped).map(([k, v]) => `${k} ${v}`).join(', '));
     for (const [z, r] of Object.entries(l.sizes || {}))
-      if (r.n_val) out.push(`  ${z}: val ${r.n_val} imgs, spearman ${f3(r.val_spearman)} (base ${f3(r.base_spearman)}), mse ${f3(r.val_mse)} (base ${f3(r.base_mse)})`);
-    if (l.written && l.written.length) out.push('  wrote:\n    ' + l.written.join('\n    '));
-    if (l.installed) out.push('  personal provider reloaded');
+      if (r.n_val) out.push('  ' + T('last.size', { size: z, n: r.n_val, val: f3(r.val_spearman), base: f3(r.base_spearman), mse: f3(r.val_mse), base_mse: f3(r.base_mse) }));
+    if (l.written && l.written.length) out.push('  ' + T('last.wrote') + '\n    ' + l.written.join('\n    '));
+    if (l.installed) out.push('  ' + T('last.reloaded'));
     return out.join('\n');
   }
 
@@ -114,7 +116,7 @@
     _installed = s.installed_sizes || [];
     if (!$('iqt_sizes_text').value) { $('iqt_sizes_text').value = s.sizes_text || ''; _sizes = s.sizes || {}; }
     if (!$('iqt_datasets').value && s.datasets_text) $('iqt_datasets').value = s.datasets_text;
-    $('iqt_ds_status').textContent = (s.datasets || []).map(d => `${d.ok ? 'ok' : 'MISSING'}: ${d.folder} ${d.labels || '(no labels file)'}`).join('\n');
+    $('iqt_ds_status').textContent = (s.datasets || []).map(d => `${d.ok ? T('ok') : T('missing')}: ${d.folder} ${d.labels || T('no_labels')}`).join('\n');
     $('iqt_ratings_n').textContent = s.ratings || 0; $('iqt_scored_n').textContent = s.scored || 0;
     if (!_reqInit && s.required) {
       _reqInit = true;
@@ -122,18 +124,18 @@
     }
     const det = s.detectors || {};
     $('iqt_detectors').textContent = Object.keys(det).length
-      ? 'providers: ' + Object.entries(det).map(([k, v]) => `${k} ${v ? 'ok' : 'MISSING'}`).join(', ') : '';
+      ? T('providers') + Object.entries(det).map(([k, v]) => `${k} ${v ? T('ok') : T('missing')}`).join(', ') : '';
     $('iqt_live').textContent = fmtLive(s);
     renderSizes(s);
     if (s.last && s.last.sizes) for (const [z, r] of Object.entries(s.last.sizes)) if (r.params) _bench[z] = Object.assign({}, _bench[z], { params: r.params });
     renderTable(s.last);
     const losses = Object.entries(s.loss || {}).filter(([, v]) => v != null).map(([z, v]) => `${z} ${v}`).join(' ');
     $('iqt_phase').textContent = s.running
-      ? `${s.phase}, ${s.images_done}/${s.images_total} images, epoch ${s.epoch}/${s.epochs}` + (losses ? `, mse ${losses}` : '')
-      : (s.error ? `stopped: ${s.error}` : 'idle');
+      ? T('phase', { phase: s.phase, done: s.images_done, total: s.images_total, epoch: s.epoch, epochs: s.epochs }) + (losses ? T('phase_mse', { losses }) : '')
+      : (s.error ? T('stopped', { error: s.error }) : T('idle'));
     $('iqt_build').disabled = !!s.running || !s.available; $('iqt_pack').disabled = !!s.running || !s.available; $('iqt_stop').disabled = !s.running;
     $('iqt_report').textContent = fmtReport(s);
-    drawLoss('iqt_chart', s.history, 'epoch');
+    drawLoss('iqt_chart', s.history, esc(T('epoch')));
     fillLog('iqt_log', s.log);
     clearTimeout(_timer);
     if (s.running) _timer = setTimeout(iqtStatus, 2000);
@@ -145,14 +147,14 @@
     $('iqt_bench').disabled = true;
     const r = await post('/api/iqa_train/bench', { sizes: Object.keys(_sizes), sizes_text: $('iqt_sizes_text').value, batch: +$('iqt_batch').value });
     $('iqt_bench').disabled = false;
-    if (!r || !r.success) { showToast('IQA train: ' + (r?.error || 'benchmark failed')); return; }
+    if (!r || !r.success) { showToast(T('toast', { error: r?.error || T('bench_failed') })); return; }
     for (const [z, b] of Object.entries(r.bench)) _bench[z] = Object.assign({}, _bench[z], b);
     renderSizes({}); renderTable(null);
   }
 
   async function iqtBuild() {
     const sizes = pickedSizes();
-    if (!sizes.length) { showToast('IQA train: tick at least one size'); return; }
+    if (!sizes.length) { showToast(T('toast', { error: T('tick_size') })); return; }
     const r = await post('/api/iqa_train/build', {
       sizes, sizes_text: $('iqt_sizes_text').value, active: $('iqt_active').value,
       datasets_text: $('iqt_datasets').value, use_ratings: $('iqt_use_ratings').checked, use_scores: $('iqt_use_scores').checked,
@@ -160,25 +162,25 @@
       lr: +$('iqt_lr').value, holdout: +$('iqt_holdout').value, install: $('iqt_install').checked,
       required: [...document.querySelectorAll('#iqt_required [data-req]:checked')].map(e => e.dataset.req).join(','),
     });
-    if (!r || !r.success) showToast('IQA train: ' + (r?.error || 'could not start'));
+    if (!r || !r.success) showToast(T('toast', { error: r?.error || T('start_failed') }));
     iqtStatus();
   }
 
   async function iqtPack() {
-    const name = prompt('Pack name', 'pack');
+    const name = prompt(T('pack_name'), 'pack');
     if (name === null) return;
     const r = await post('/api/iqa_train/pack', {
       name, datasets_text: $('iqt_datasets').value, use_ratings: $('iqt_use_ratings').checked, use_scores: $('iqt_use_scores').checked,
       max_images: +$('iqt_max').value, holdout: +$('iqt_holdout').value,
       required: [...document.querySelectorAll('#iqt_required [data-req]:checked')].map(e => e.dataset.req).join(','),
     });
-    if (!r || !r.success) showToast('IQA train: ' + (r?.error || 'could not start'));
+    if (!r || !r.success) showToast(T('toast', { error: r?.error || T('start_failed') }));
     iqtStatus();
   }
 
   async function iqtActivate(size) {
     const r = await post('/api/iqa_train/activate', { size });
-    showToast(r && r.success ? `Personal IQA: ${size} is now live` : 'IQA train: ' + (r?.error || 'activate failed'));
+    showToast(r && r.success ? T('now_live', { size }) : T('toast', { error: r?.error || T('activate_failed') }));
     iqtStatus();
   }
 
@@ -189,12 +191,12 @@
   let tries = 0;
   function init() {
     if (window.registerTrainerSubtab &&
-        registerTrainerSubtab({ id: 'iqa', label: 'IQA', feature: 'tab.iqa_train', paneId: 'iqa_train_pane', onShow: iqtStatus,
-                                title: 'Pretrain and benchmark the Personal IQA scorer sizes from labelled datasets on disk.' }))
+        registerTrainerSubtab({ id: 'iqa', label: T('subtab'), feature: 'tab.iqa_train', paneId: 'iqa_train_pane', onShow: iqtStatus,
+                                title: T('subtab_title') }))
       return;
     if (tries++ < 20) { setTimeout(init, 100); return; }
     if (window.registerLeftTab)
-      registerLeftTab({ id: 'iqa_train', label: 'IQA train', feature: 'tab.iqa_train', paneId: 'iqa_train_pane',
+      registerLeftTab({ id: 'iqa_train', label: T('left_tab'), feature: 'tab.iqa_train', paneId: 'iqa_train_pane',
                         onShow: iqtStatus, group: 'tools' });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

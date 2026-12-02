@@ -25,6 +25,9 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** @brief This module's UI text (modules/slideshow/locales, under "slideshow.ui."); H escapes it. */
+  const T = (k, p) => _t("slideshow.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const fileUrl = f => "/api/file/" + encodeURIComponent(f);
 
   const S = {
@@ -32,8 +35,8 @@
     timer: null, hideTimer: null, layer: 0, preload: null, lastFile: null, startedAt: 0,
   };
   const DEFAULT_PREFS = { interval: 5, shuffle: false, loop: true, transition: "fade", videos: "play" };
-  const TRANSITIONS = [["fade", "Cross-fade"], ["kenburns", "Ken Burns"], ["none", "Cut"]];
-  const VIDEO_MODES = [["play", "Play to the end"], ["interval", "On the interval"], ["skip", "Skip videos"]];
+  const TRANSITIONS = [["fade", T("transition.fade")], ["kenburns", T("transition.kenburns")], ["none", T("transition.none")]];
+  const VIDEO_MODES = [["play", T("videos.play")], ["interval", T("videos.interval")], ["skip", T("videos.skip")]];
   const PREF_KEYS = { interval: "slideshow_interval", shuffle: "slideshow_shuffle", loop: "slideshow_loop",
                       transition: "slideshow_transition", videos: "slideshow_videos" };
   const opts = list => list.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
@@ -54,22 +57,22 @@
       <div class="ss-progress"><div class="ss-progress-bar" id="ss_bar"></div></div>
       <div class="ss-caption" id="ss_caption"></div>
       <div class="ss-controls" id="ss_controls">
-        <button type="button" class="ss-btn" data-ss="prev" title="Previous (Left)">&#9664;</button>
-        <button type="button" class="ss-btn ss-btn-main" data-ss="toggle" id="ss_play" title="Pause / resume (Space)">&#10074;&#10074;</button>
-        <button type="button" class="ss-btn" data-ss="next" title="Next (Right)">&#9654;</button>
+        <button type="button" class="ss-btn" data-ss="prev" title="${H("prev")}">&#9664;</button>
+        <button type="button" class="ss-btn ss-btn-main" data-ss="toggle" id="ss_play" title="${H("toggle")}">&#10074;&#10074;</button>
+        <button type="button" class="ss-btn" data-ss="next" title="${H("next")}">&#9654;</button>
         <span class="ss-counter" id="ss_counter"></span>
         <span class="ss-sep"></span>
-        <button type="button" class="ss-btn ss-btn-sm" data-ss="slower" title="Longer interval (-)">&minus;</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ss="slower" title="${H("slower")}">&minus;</button>
         <span class="ss-interval" id="ss_interval"></span>
-        <button type="button" class="ss-btn ss-btn-sm" data-ss="faster" title="Shorter interval (+)">+</button>
-        <button type="button" class="ss-btn ss-btn-sm" data-ss="shuffle" id="ss_shuffle" title="Shuffle (S)">Shuffle</button>
-        <button type="button" class="ss-btn ss-btn-sm" data-ss="loop" id="ss_loop" title="Loop at the end">Loop</button>
-        <select class="ss-select" id="ss_transition" title="Transition">${opts(TRANSITIONS)}</select>
-        <select class="ss-select" id="ss_videos" title="Videos">${opts(VIDEO_MODES)}</select>
+        <button type="button" class="ss-btn ss-btn-sm" data-ss="faster" title="${H("faster")}">+</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ss="shuffle" id="ss_shuffle" title="${H("shuffle_tip")}">${H("shuffle")}</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ss="loop" id="ss_loop" title="${H("loop_tip")}">${H("loop")}</button>
+        <select class="ss-select" id="ss_transition" title="${H("transition_tip")}">${opts(TRANSITIONS)}</select>
+        <select class="ss-select" id="ss_videos" title="${H("videos_tip")}">${opts(VIDEO_MODES)}</select>
         <span class="ss-sep"></span>
         <span data-ext-area="slideshow_tools" class="contents"></span>
-        <button type="button" class="ss-btn ss-btn-sm" data-ss="fullscreen" title="Fullscreen (F)">Fullscreen</button>
-        <button type="button" class="ss-btn ss-btn-sm ss-btn-close" data-ss="stop" title="Stop (Esc)">&#10005;</button>
+        <button type="button" class="ss-btn ss-btn-sm" data-ss="fullscreen" title="${H("fullscreen_tip")}">${H("fullscreen")}</button>
+        <button type="button" class="ss-btn ss-btn-sm ss-btn-close" data-ss="stop" title="${H("stop")}">&#10005;</button>
       </div>`;
     document.body.appendChild(el);
     el.addEventListener("click", onClick);
@@ -150,7 +153,7 @@
     let d;
     try { d = await fetch("/api/slideshow/list?" + p.toString()).then(r => r.json()); }
     catch (e) { d = { success: false, error: String(e) }; }
-    if (!d || !d.success) { notify(d && d.error ? d.error : "Could not build the playlist"); return false; }
+    if (!d || !d.success) { notify(d && d.error ? d.error : T("no_playlist")); return false; }
     return start_({ files: d.files, prefs: Object.assign(prefs, d.prefs || {}) });
   }
 
@@ -167,7 +170,7 @@
       d = await fetch("/api/slideshow/list", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ files, shuffle: !!prefs.shuffle }) }).then(r => r.json());
     } catch (e) { d = { success: false, error: String(e) }; }
-    if (!d || !d.success) { notify(d && d.error ? d.error : "Could not build the playlist"); return false; }
+    if (!d || !d.success) { notify(d && d.error ? d.error : T("no_playlist")); return false; }
     return start_({ files: d.files, prefs: Object.assign(prefs, d.prefs || {}) });
   }
 
@@ -184,7 +187,7 @@
     let files = (o.files || []).map(f => (typeof f === "string" ? { filename: f, kind: "image" } : f));
     const prefs = Object.assign({}, DEFAULT_PREFS, S.prefs || {}, o.prefs || {});
     if (prefs.videos === "skip") files = files.filter(f => f.kind !== "video");
-    if (!files.length) { notify("Nothing to show"); return false; }
+    if (!files.length) { notify(T("nothing")); return false; }
     if (S.running) stop(true);
     S.files = files; S.prefs = prefs; S.index = -1; S.paused = false; S.running = true;
     const el = build();
@@ -435,11 +438,11 @@
   function registerButtons() {
     if (typeof registerControlButton !== "function") return;
     registerControlButton("popout_tools", {
-      html: "&#9654; Play", id: "ss_btn_popout", variant: "secondary", feature: FEATURE,
-      onclick: "CIMSlideshow.startQuery()", title: "Slideshow from this picture over the gallery (search / folder / album)" });
+      html: "&#9654; " + H("play"), id: "ss_btn_popout", variant: "secondary", feature: FEATURE,
+      onclick: "CIMSlideshow.startQuery()", title: T("play_tip") });
     registerControlButton("gallery_tools", {
-      label: "Slideshow", id: "ss_btn_gallery", variant: "neutral", feature: FEATURE,
-      onclick: "CIMSlideshow.startSelection()", title: "Slideshow of the selection, or of everything listed" });
+      label: T("button"), id: "ss_btn_gallery", variant: "neutral", feature: FEATURE,
+      onclick: "CIMSlideshow.startSelection()", title: T("button_tip") });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", registerButtons);
   else registerButtons();

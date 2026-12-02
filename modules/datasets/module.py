@@ -25,8 +25,8 @@ MANIFEST = {
     "id":          "datasets",
     "name":        "Datasets fetcher",
     "version":     "1.1.0",
-    "description": "Download training datasets (pyiqa / ultralytics zoos, Hugging Face, Kaggle, "
-                   "Zenodo, archive URLs) into media/.datasets/ for the dedup / IQA pretrainers.",
+    "description": "Download training datasets (pyiqa, ultralytics, Hugging Face, Kaggle, Zenodo, "
+                   "URLs) for the dedup and IQA trainers.",
     "core":        False,
     "requires":    ["fetch"],
     "pip":         [],

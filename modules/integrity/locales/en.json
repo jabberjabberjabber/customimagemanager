@@ -1,0 +1,257 @@
+{
+  "module": {
+    "name": "Integrity checks",
+    "description": "Background checks for missing, changed and corrupted files, wrong size metadata and broken sidecars. Findings show in Review."
+  },
+  "fields": {
+    "corrupt_strip_audio": {
+      "label": "Turn audio-only videos into audio files",
+      "help": "Keeps tags, albums and history."
+    },
+    "corrupt_meta_check": {
+      "label": "Check size metadata against the pixels",
+      "help": "Mismatches show in Review -> Wrong metadata."
+    },
+    "integrity_enabled": {
+      "label": "Check the library in the background"
+    },
+    "integrity_cheap_minutes": {
+      "label": "Quick check: minutes per full cycle",
+      "help": "Finds deleted, moved and changed files."
+    },
+    "integrity_cheap_batch": {
+      "label": "Quick check: files per step"
+    },
+    "integrity_deep_enabled": {
+      "label": "Deep check (re-hash files while idle)"
+    },
+    "integrity_deep_days": {
+      "label": "Deep check: days per full cycle",
+      "help": "Every file is re-read and its hash compared with the indexed one; only while nobody uses the server."
+    },
+    "integrity_deep_mb_per_s": {
+      "label": "Deep check: read limit (MB/s, 0 = none)"
+    },
+    "integrity_notify": {
+      "label": "Notify admins about new issues"
+    },
+    "integrity_auto_purge": {
+      "label": "Auto purge leftovers",
+      "help": "Temp files and empty files older than 7 days go to the trash."
+    }
+  },
+  "category": {
+    "damaged": {
+      "label": "Damaged (does not decode)",
+      "about": "The bytes read but the file does not decode. It may be repairable or restorable from a backup."
+    },
+    "changed": {
+      "label": "Content changed (same date)",
+      "about": "Re-hashing found different content with an unchanged size and date: silent corruption, or an edit by a tool that kept the date. Read from file replaces the library's data with what the file and its sidecar hold now.",
+      "fix": "Read from file",
+      "fix_all": "Read all from files"
+    },
+    "sidecar": {
+      "label": "Broken sidecars",
+      "about": "The .xmp does not parse. Fix cleans it, or rebuilds it from the library (the original is kept in .cim/xmp-backup).",
+      "fix": "Fix",
+      "fix_all": "Fix all"
+    },
+    "read_error": {
+      "label": "Could not be read",
+      "about": "The drive could not be read: unplugged or asleep, busy, locked or timed out. Nothing says the file is bad; re-check once the drive is back."
+    },
+    "missing": {
+      "label": "Missing",
+      "about": "The library row has no file: a tier link whose drive is offline, or deleted outside the app. Remove drops the rows."
+    },
+    "empty": {
+      "label": "Empty files (0 bytes)",
+      "about": "Nothing in them to recover."
+    },
+    "bad_row": {
+      "label": "Wrong library rows",
+      "about": "The file decodes but its row has an impossible size. Fix indexes it again.",
+      "fix": "Fix",
+      "fix_all": "Fix all"
+    },
+    "mislabeled": {
+      "label": "Wrong extension",
+      "about": "The name says one format, the content another. Fix renames it to the real extension (its sidecar follows) and adds it to the library.",
+      "fix": "Fix",
+      "fix_all": "Fix all"
+    },
+    "leftover": {
+      "label": "Temporary leftovers",
+      "about": "Partial downloads, .tmp and lock files: not damage. Fix removes them (to the trash bin, or .cim/quarantine).",
+      "fix": "Fix",
+      "fix_all": "Fix all"
+    },
+    "unsupported": {
+      "label": "No reader for this format",
+      "about": "Files whose format this install cannot open (no module for the extension, or a decoder that is not installed), so they were not added. Supported files put in the media folder by hand are added on their own. Fix adds these once a reader is available and says what is missing otherwise.",
+      "fix": "Fix",
+      "fix_all": "Fix all"
+    },
+    "other": {
+      "label": "Other",
+      "about": ""
+    }
+  },
+  "issues": {
+    "title": "Library issues",
+    "showing": "Showing {shown} of {n}; the buttons above take all {n}."
+  },
+  "bulk": {
+    "purge_all": "Purge all",
+    "remove_all": "Remove all",
+    "recheck_all": "Re-check all",
+    "dismiss_all": "Dismiss all",
+    "confirm_purge": "{action} in \"{group}\"?\n\nFiles go to the trash bin (or .cim/quarantine without it); missing files and bad rows only lose their library rows.",
+    "confirm_dismiss": "Dismiss every issue in \"{group}\"?\n\nThey stay hidden while the finding is the same.",
+    "confirm_read": "Replace the library's data with what each file and its sidecar hold now?\n\nOnly do this when the changes were intended; silently corrupted files should be restored from a backup instead.",
+    "progress": "{n} done...",
+    "result": "{action} ({group}): {n} done.",
+    "result_failed": "{action} ({group}): {n} done, {failed} not ({error})."
+  },
+  "row": {
+    "open_title": "Open in the editor",
+    "recheck": "Re-check",
+    "accept": "Accept",
+    "accept_title": "The file's current content is right: store its hash (keeps the library's data)",
+    "dismiss": "Dismiss",
+    "dismiss_title": "Hide it; it stays hidden while the finding is the same",
+    "remove_title": "Drop it from the library (the file is already gone)",
+    "remove_row": "Remove row",
+    "remove_row_title": "Drop its library row; the file stays and is indexed again on the next sync",
+    "delete_title": "Move it to the trash bin (or .cim/quarantine)",
+    "delete_title_sidecars": "Move it to the trash bin (or .cim/quarantine), with its sidecars",
+    "confirm": "{action} \"{name}\"?",
+    "fixed": "{name}: {how}",
+    "moved_trash": "Moved to the trash bin.",
+    "removed": "Removed from the library.",
+    "moved_to": "Moved to {where}.",
+    "nothing_purged": "nothing was purged",
+    "failed": "{action} failed: {error}"
+  },
+  "check": {
+    "all": "Check everything now",
+    "all_title": "Start a quick cycle now and a deep cycle at the next idle moment",
+    "started": "Started: the quick check runs now, the deep check when the server is idle."
+  },
+  "status": {
+    "show_review": "Show issues in Review",
+    "show_review_title": "The issues, their fixes and bulk actions are in the Review tab (Library issues)",
+    "backups": "Database backups",
+    "backups_title": "Restore the database from a verified copy (Settings -> Database backups)",
+    "quick": "Quick check",
+    "deep": "Deep check",
+    "running": "running, {done} / {total}",
+    "last_finished": "last finished {when}",
+    "never": "never",
+    "open_issues": "Open issues: {list}",
+    "group_count": "{label}: {n}",
+    "none": "none",
+    "tier_moving": "A storage-tier move is running; the deep check waits.",
+    "walk": "Media walk: {state}; adopted from disk {total} (last walk {last})",
+    "walk_running": "running",
+    "walk_running_in": "running in {dir}",
+    "auto_purged": ", auto purged {n}",
+    "auto_purge_off": ", auto purge off",
+    "recent": ". Recently adopted: {list}"
+  },
+  "msg": {
+    "bad_bulk": "unknown category, or an action this category does not offer",
+    "unreadable": "the file could not be read ({error})",
+    "reindex_failed": "re-index failed: {error}",
+    "not_indexed": "the core could not index it",
+    "read_from_file": "read from the file",
+    "removed": "removed ({where})",
+    "still_no_reader": "still no reader: {why}",
+    "added": "added to the library",
+    "in_library": "already in the library: rename it in the app",
+    "ext_right": "the extension is right",
+    "renamed": "renamed to {name} and added",
+    "renamed_but": "renamed to {name}, but: {why}",
+    "parses_already": "it parses already",
+    "metadata_off": "the metadata module is off",
+    "cleaned": "cleaned",
+    "no_backup": "could not back up the sidecar, so it was left alone",
+    "nothing_to_rebuild": "not in the library: nothing to rebuild the sidecar from",
+    "replace_failed": "could not replace the sidecar: {error}",
+    "rebuild_failed": "rebuild failed: {error}",
+    "rebuilt": "rebuilt from the library",
+    "still_broken": "still broken: {error}",
+    "kept_backup": "{how}; original kept in .cim/xmp-backup",
+    "no_open_issue": "no open issue for this file",
+    "still_wrong": "still wrong: {why}",
+    "indexed_again": "indexed again",
+    "no_fix": "no automatic fix for this; Delete or Dismiss it"
+  },
+  "level": {
+    "minor": "minor",
+    "moderate": "moderate",
+    "major": "major",
+    "severe": "severe",
+    "unreadable": "unreadable",
+    "unknown": "?"
+  },
+  "damage": {
+    "title": "Corrupt files",
+    "repair": "Repair",
+    "repair_title": "Try to fix it: a song stored as video becomes its audio file; a video is remuxed or re-encoded; a truncated image loses its broken rows. The original is kept in .cim/repaired.",
+    "recheck_title": "Decode it again",
+    "ignore": "Ignore",
+    "ignore_title": "Hide it from this list (it comes back if it gets worse)",
+    "unignore": "Unignore",
+    "unignore_title": "List it again",
+    "recheck_first": "re-check first",
+    "recheck_first_title": "The check did not finish, so nothing is known about this file yet. Re-check it before deciding.",
+    "repairing": "repairing...",
+    "repaired": "repaired",
+    "repair_failed_short": "repair failed",
+    "progress": "checked {checked} of {total}; {state}.",
+    "state_off": "background check off",
+    "state_idle": "scanning while idle",
+    "state_scanning": "scanning",
+    "state_last": "last pass {when}",
+    "state_waiting": "waiting",
+    "min_or_worse": "{level} or worse ({n})",
+    "min_only": "{level} ({n})",
+    "min_unknown": "? check did not finish ({n})",
+    "show_more": "Show more ({n} left)",
+    "show_ignored": "ignored",
+    "scan": "Scan now",
+    "scan_title": "Check new and changed files now",
+    "explain": "Damage = share of the picture or of the frames that is lost or broken.",
+    "nothing": "Nothing at this level.",
+    "scan_started": "Scanning new and changed files in the background.",
+    "scan_failed": "Scan failed: {error}",
+    "repair_started": "Repair started.",
+    "repair_running": "A repair of this file is already running.",
+    "repair_failed": "Repair failed: {error}",
+    "recheck_failed": "Re-check failed.",
+    "result": "{level}: {pct} damaged",
+    "clean": "Decodes cleanly now.",
+    "unfinished": "The check did not finish: {detail}",
+    "confirm_delete": "Delete \"{name}\" permanently?",
+    "deleted": "Deleted."
+  },
+  "meta": {
+    "title": "Wrong metadata",
+    "in_sidecar": "(sidecar)",
+    "real_size": "is {w}×{h}",
+    "fix": "Fix",
+    "fix_title": "Write the real size into these tags",
+    "fix_all": "Fix all",
+    "explain": "Width / height tags that disagree with the real image (the thumbnail's own tags are not counted). Fix writes the real size into only those tags; the pixels are not touched.",
+    "no_pyexiv2": "pyexiv2 is not installed, so nothing can be fixed here.",
+    "nothing": "Nothing here.",
+    "fix_failed": "Fix failed: {error}",
+    "not_fixed": "Not fixed: {error}",
+    "fixed_one": "Size tags fixed.",
+    "fixed_n": "Fixed {n}.",
+    "fixed_some_failed": "Fixed {n}, {failed} failed.",
+    "fixed_some_left": "Fixed {n}, {failed} failed; {left} left - press Fix all again."
+  }
+}

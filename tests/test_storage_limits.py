@@ -7,6 +7,8 @@ while the drive is full and picking its failed uploads back up when space return
 import collections
 import io
 import os
+import threading
+import time
 
 import pytest
 
@@ -30,9 +32,9 @@ def media(tmp_path, monkeypatch):
         p.write_bytes(b"x" * size)
     monkeypatch.setitem(tiering._state, "media_dir", str(m))
     monkeypatch.setitem(tiering._state, "cfg", {"enabled": False, "tiers": [], "hysteresis": 0.1})
-    tiering.usage_stale()
+    tiering.usage_reset()
     yield m
-    tiering.usage_stale()
+    tiering.usage_reset()
 
 
 def test_usage_breaks_media_down(media):
@@ -47,16 +49,64 @@ def test_usage_breaks_media_down(media):
 
 
 def test_usage_is_cached_until_stale(media):
-    a = tiering.usage(max_age=600)["total"]
+    """A measurement is reused; once space changed it is still answered at once (the old
+    figure) while a background walk brings it up to date - a visit never waits for a walk."""
+    import time
+    a = tiering.usage(max_age=600)["library"]
     (media / "trip" / "new.jpg").write_bytes(b"x" * 1234)
-    assert tiering.usage(max_age=600)["total"] == a
+    assert tiering.usage(max_age=600)["library"] == a
     tiering.usage_stale()
-    assert tiering.usage(max_age=600)["total"] == a + 1234
+    assert tiering.usage(max_age=600)["library"] == a        # answered from the last walk
+    for _ in range(100):
+        if tiering.usage(max_age=600)["library"] == a + 1234:
+            break
+        time.sleep(0.05)
+    assert tiering.usage(max_age=600)["library"] == a + 1234
+
+
+def test_usage_survives_a_restart_without_a_walk(media, monkeypatch):
+    first = tiering.usage()["total"]
+    assert (media / ".cim" / "storage_usage.json").exists()
+    tiering.usage_reset()                                    # a restart: nothing in memory
+    monkeypatch.setattr(tiering, "_measure_usage", lambda: (_ for _ in ()).throw(AssertionError("walked")))
+    monkeypatch.setattr(tiering, "_refresh_usage_bg", lambda: None)
+    assert tiering.usage()["total"] == first                 # from media/.cim/storage_usage.json
+
+
+def test_status_does_not_wait_for_the_first_walk(media, monkeypatch):
+    gate = threading.Event()
+    real = tiering._walk_usage
+    monkeypatch.setattr(tiering, "_walk_usage", lambda root, prog=None: (gate.wait(5), real(root, prog))[1])
+    real_media = tiering._media_usage
+
+    def slow_media(cfg, parts=None, prog=None):
+        prog["files"], prog["bytes"] = 1, 10                 # counted so far
+        gate.wait(5)
+        return real_media(cfg, parts, prog)
+    monkeypatch.setattr(tiering, "_media_usage", slow_media)
+    try:
+        t0 = time.time()
+        st = tiering.status()
+        assert time.time() - t0 < 2                          # answered at once, mid-walk
+        assert st["usage"]["partial"] and st["usage"]["refreshing"]
+        for _ in range(50):
+            if tiering.status()["media"]["bytes"] == 10:
+                break
+            time.sleep(0.05)
+        assert tiering.status()["media"]["bytes"] == 10      # the running total
+    finally:
+        gate.set()
+    for _ in range(100):
+        if not tiering._usage_bg["running"]:
+            break
+        time.sleep(0.05)
+    assert not tiering.status()["usage"]["partial"]
 
 
 def test_status_reports_media_parts_and_drive(media):
+    total = tiering.usage()["total"]
     st = tiering.status()
-    assert st["media"]["bytes"] == tiering.usage()["total"]
+    assert st["media"]["bytes"] == total
     assert {p["id"] for p in st["media"]["parts"]} >= {"library", "database"}
     assert st["usage"]["drive"]["total"] > 0
 

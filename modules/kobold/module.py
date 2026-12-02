@@ -16,8 +16,8 @@ Once the server answers, the module writes oai_endpoint / oai_model into
 the vlm settings (from koboldcpp's own /v1/models list), so every VLM
 capability runs against it with no further setup.
 
-No koboldcpp installed? The tab downloads the official Linux build for the
-selected GPU flavour (koboldai.org short links) into models/kobold/bin/ and
+No koboldcpp installed? The tab downloads the official build for this OS
+(Linux or Windows) and the selected GPU flavour into models/kobold/bin/ and
 points the executable setting at it.
 
 Routes (Settings -> Kobold tab, a declared section): /api/kobold/status, /start,
@@ -28,6 +28,7 @@ import atexit
 import collections
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -38,6 +39,7 @@ from flask import jsonify
 
 import model_registry
 from common import wait_for_space
+from flask import request
 
 MANIFEST = {
     "id":          "kobold",
@@ -55,25 +57,45 @@ _LOG = collections.deque(maxlen=300)
 _LOCK = threading.Lock()
 _DL = {"busy": False}
 
-# Official builds (koboldai.org short links, always the latest release).
-_BUILDS = {
+# Official builds, always the latest release, per host OS.
+_WIN = os.name == "nt"
+_GH = "https://github.com/LostRuins/koboldcpp/releases/latest/download/"
+_LINUX_BUILDS = {
     "cu12":  ("https://koboldai.org/cpplinuxcu12", "Linux | Nvidia (CUDA 12)"),
     "cu11":  ("https://koboldai.org/cpplinux",     "Linux | Nvidia legacy (CUDA 9-11)"),
     "nocu":  ("https://koboldai.org/cpplinuxnocu", "Linux | no Nvidia (Vulkan/CPU)"),
     "rocm":  ("https://koboldai.org/cpplinuxrocm", "Linux | AMD (ROCm)"),
 }
+_WINDOWS_BUILDS = {
+    "cu12":  (_GH + "koboldcpp.exe",        "Windows | Nvidia (CUDA 12)"),
+    "oldpc": (_GH + "koboldcpp-oldpc.exe",  "Windows | old PC (CUDA 11, no AVX2)"),
+    "nocu":  (_GH + "koboldcpp-nocuda.exe", "Windows | no Nvidia (Vulkan/CPU)"),
+}
+_BUILDS = _WINDOWS_BUILDS if _WIN else _LINUX_BUILDS
 RELEASES_URL = "https://koboldai.org/cpp"
+
+
+def _split_args(s):
+    """! @brief Extra arguments -> argv; Windows paths keep their backslashes."""
+    if not _WIN:
+        return shlex.split(s)
+    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] and a[0] in "\"'" else a
+            for a in shlex.split(s, posix=False)]
+
+
+def _cmdline(cmd):
+    return subprocess.list2cmdline(cmd) if _WIN else " ".join(shlex.quote(c) for c in cmd)
 
 
 def _bin_dir():
     return model_registry.model_dir("kobold", "bin")
 
 
-def download(variant, cfg, save):
+def download(variant, set_exe):
     """! @brief Fetch the chosen build to models/kobold/bin/koboldcpp-<variant>, make it
-    executable and set it as the executable. Runs on a thread; logs progress."""
+    executable and set it as the executable (set_exe(path)). Runs on a thread; logs progress."""
     url, label = _BUILDS[variant]
-    dest = os.path.join(_bin_dir(), f"koboldcpp-{variant}")
+    dest = os.path.join(_bin_dir(), f"koboldcpp-{variant}" + (".exe" if _WIN else ""))
     tmp = dest + ".part"
     _DL["busy"] = True
     try:
@@ -92,16 +114,46 @@ def download(variant, cfg, save):
         if os.path.getsize(tmp) < 10 << 20:
             raise RuntimeError("download too small to be koboldcpp (bad link?)")
         os.replace(tmp, dest)
-        os.chmod(dest, 0o755)
-        cfg["kobold_exe"] = dest
-        save()
-        _LOG.append(f"[download] done → {dest} (set as executable)")
+        if not _WIN:
+            os.chmod(dest, 0o755)
+        set_exe(dest)
+        _LOG.append(f"[download] done -> {dest} (set as executable)")
     except Exception as e:
         _LOG.append(f"[download] failed: {e}")
         if os.path.exists(tmp):
             os.remove(tmp)
     finally:
         _DL["busy"] = False
+
+
+def _downloaded_builds():
+    """! @brief Builds the Download button fetched (models/kobold/bin/), newest first."""
+    d = _bin_dir()
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    out = [os.path.join(d, n) for n in names
+           if n.startswith("koboldcpp-") and not n.endswith(".part") and os.path.isfile(os.path.join(d, n))]
+    return sorted(out, key=os.path.getmtime, reverse=True)
+
+
+def _usable(exe):
+    """! @brief The executable setting names something that can run."""
+    return bool(exe) and (os.path.isfile(exe) or shutil.which(exe) is not None)
+
+
+def resolve_exe(exe):
+    """! @brief (executable to run, note): the setting when it runs, else the newest
+    downloaded build (a settings form saved with the old value must not lose the
+    download), else the setting as it is (start then reports it missing)."""
+    exe = str(exe or "koboldcpp").strip()
+    if _usable(exe):
+        return exe, ""
+    builds = _downloaded_builds()
+    if builds:
+        return builds[0], f"using {builds[0]}"
+    return exe, ""
 
 
 def _hf(path: str) -> str:
@@ -156,12 +208,16 @@ def register(host):
     cfg = host.config
     keys = [
         ("kobold_exe", "koboldcpp", "text", "koboldcpp executable",
-         "Binary on PATH, a full path, or koboldcpp.py (run with this Python)."),
+         "Binary on PATH (koboldcpp / koboldcpp.exe), a full path, or koboldcpp.py (run with this Python)."),
         ("kobold_model", "", "text", "Model (GGUF)",
          "Local .gguf, https URL, or HuggingFace path owner/repo/file.gguf (auto-downloaded)."),
         ("kobold_mmproj", "", "text", "Vision projector (mmproj)",
          "Same forms as the model. Needed for image input (VLM)."),
         ("kobold_port", 5001, "number", "Port", ""),
+        ("kobold_host", "127.0.0.1", "text", "Listen address",
+         "Empty = all interfaces."),
+        ("kobold_jinja", True, "toggle", "Jinja chat template (--jinja)",
+         "Needed for /chat tools."),
         ("kobold_gpulayers", -1, "number", "GPU layers", "-1 = auto."),
         ("kobold_context", 8192, "number", "Context size", ""),
         ("kobold_backend", "auto", "select", "Backend", ""),
@@ -180,7 +236,10 @@ def register(host):
                                 options=backends if kind == "select" else None)
 
     def _cmd():
-        exe = str(cfg.get("kobold_exe") or "koboldcpp").strip()
+        exe, note = resolve_exe(cfg.get("kobold_exe"))
+        if note:
+            _LOG.append("[exe] " + note)
+            host.set_config("kobold_exe", exe)      # the field shows where it really is
         cmd = [sys.executable, exe] if exe.endswith(".py") else [exe]
         model = _hf(cfg.get("kobold_model"))
         if not model:
@@ -189,11 +248,15 @@ def register(host):
                 "--contextsize", str(int(cfg.get("kobold_context") or 8192)),
                 "--gpulayers", str(int(cfg.get("kobold_gpulayers") if cfg.get("kobold_gpulayers") is not None else -1)),
                 "--skiplauncher", "--quiet"]
+        if str(cfg.get("kobold_host") or "").strip():
+            cmd += ["--host", str(cfg.get("kobold_host")).strip()]
+        if cfg.get("kobold_jinja"):
+            cmd += ["--jinja"]
         if _hf(cfg.get("kobold_mmproj")):
             cmd += ["--mmproj", _hf(cfg.get("kobold_mmproj"))]
         cmd += {"cublas": ["--usecublas"], "vulkan": ["--usevulkan"],
                 "clblast": ["--useclblast", "0", "0"], "cpu": ["--usecpu"]}.get(cfg.get("kobold_backend"), [])
-        cmd += shlex.split(str(cfg.get("kobold_extra_args") or ""))
+        cmd += _split_args(str(cfg.get("kobold_extra_args") or ""))
         return cmd
 
     def _apply():
@@ -214,9 +277,16 @@ def register(host):
                 return "already running"
             cmd = _cmd()
             _LOG.clear()
-            _LOG.append("$ " + " ".join(shlex.quote(c) for c in cmd))
-            _PROC = subprocess.Popen(cmd, cwd=model_registry.model_dir("kobold", "gguf"),
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            _LOG.append("$ " + _cmdline(cmd))
+            try:
+                _PROC = subprocess.Popen(cmd, cwd=model_registry.model_dir("kobold", "gguf"),
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         # no console window popping up on a Windows server
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (FileNotFoundError, PermissionError) as e:
+                msg = f"koboldcpp not found: {cmd[0]}"
+                _LOG.append("[start] " + msg)
+                raise RuntimeError(msg)
             threading.Thread(target=_pump, args=(_PROC,), daemon=True).start()
 
         def _wait():   # downloads can take a while; apply the endpoint once it answers
@@ -245,9 +315,9 @@ def register(host):
                 "endpoint_applied": (cfg.get("oai_endpoint") or "").startswith(_url(cfg)),
                 "log": list(_LOG)[-80:],
                 # the settings tab's block (host.add_settings_section)
-                "view": {"rows": [{"label": "koboldcpp", "value": state, "tone": "ok" if ready else None}],
+                "view": {"state": state, "state_tone": "ok" if ready else None,
                          "link": {"url": RELEASES_URL, "label": "all releases"},
-                         "pre": list(_LOG)[-80:], "live": True, "busy": _DL["busy"],
+                         "pre": list(_LOG)[-80:], "pre_height": "14rem", "live": True, "busy": _DL["busy"],
                          "builds": [{"value": k, "label": v[1]} for k, v in _BUILDS.items()]}}
 
     def api_status():
@@ -265,13 +335,13 @@ def register(host):
         return jsonify({"success": True, **_status()})
 
     def api_download():
-        from flask import request
-        variant = (request.json or {}).get("variant") or (request.json or {}).get("option") or "cu12"
+        variant = (request.json or {}).get("variant") or (request.json or {}).get("option") or next(iter(_BUILDS))
         if variant not in _BUILDS:
             return jsonify({"success": False, "error": "unknown build"})
         if _DL["busy"]:
             return jsonify({"success": False, "error": "download already running"})
-        threading.Thread(target=download, args=(variant, cfg, host.save_config), daemon=True).start()
+        threading.Thread(target=download, args=(variant, lambda p: host.set_config("kobold_exe", p)),
+                         daemon=True).start()
         return jsonify({"success": True, **_status()})
 
     host.add_route("/api/kobold/download", api_download, methods=["POST"], feature="settings.kobold",
@@ -281,13 +351,15 @@ def register(host):
                    level="write", action="kobold_start")
     host.add_route("/api/kobold/stop", api_stop, methods=["POST"], feature="settings.kobold",
                    level="write", action="kobold_stop")
-    host.add_settings_tab("kobold", "Kobold", admin_only=True)
-    host.add_settings_section("kobold", "server", status_url="/api/kobold/status", poll=2, order=0,
+    host.add_settings_tab("kobold", "Kobold", admin_only=True, columns=2)
+    host.add_settings_section("kobold", "server", status_url="/api/kobold/status", poll=2, order=0, placement="top",
                               actions=[{"id": "start", "label": "\u25b6 Start", "url": "/api/kobold/start", "variant": "ok"},
                                        {"id": "stop", "label": "\u25a0 Stop", "url": "/api/kobold/stop", "variant": "danger"},
                                        {"id": "download", "label": "\u2b07 Download build", "url": "/api/kobold/download",
-                                        "variant": "neutral", "options_from": "builds", "title": "No koboldcpp? Fetch a release build"}])
-    host.provide_service("kobold", {"start": start, "stop": stop, "status": _status})
+                                        "variant": "neutral", "options_from": "builds", "newline": True,
+                                        "lead": "No koboldcpp?", "title": "Fetch the latest release build for this OS"}])
+    host.provide_service("kobold", {"start": start, "stop": stop, "status": _status,
+                                   "running": _alive, "url": lambda path="": _url(cfg, path)})
 
     if cfg.get("kobold_autostart") and cfg.get("kobold_model"):
         try:

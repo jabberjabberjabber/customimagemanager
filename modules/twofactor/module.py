@@ -75,6 +75,10 @@ def register(host):
     """! @brief Wire the module into the app: table, login check, routes, settings, tab."""
     db, authmgr, audit = host.db, host.core.authmgr, host.core.audit
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("twofactor.<key>" in locales/) in the request's language."""
+        return host.core.t("twofactor." + key, None, **params)
+
     host.add_table("""
         CREATE TABLE IF NOT EXISTS twofactor (
             user_id       INTEGER PRIMARY KEY,
@@ -151,11 +155,11 @@ def register(host):
             return None
         code = str((data or {}).get("totp") or "").strip()
         if not code:
-            return ({"error": "authenticator code required", "second_factor": "totp"}, 403)
+            return ({"error": tr("msg.code_required"), "second_factor": "totp"}, 403)
         how = check_code(row, code)
         if how is None:
             audit("twofactor_failed", f"user={user_row['username']!r} ip={request.remote_addr}")
-            return ({"error": "invalid authenticator code", "second_factor": "totp"}, 401)
+            return ({"error": tr("msg.code_invalid"), "second_factor": "totp"}, 401)
         if how == "backup":
             audit("twofactor_backup_used", f"user={user_row['username']!r} "
                                            f"remaining={len(hashes_of(row_for(user_row['id'])))}")
@@ -169,8 +173,7 @@ def register(host):
         return bool(authmgr.enabled() and g.get("user") and g.user.get("id") and not g.get("api_key"))
 
     def off():
-        return jsonify({"success": False, "error": "Authentication is off: two-factor "
-                                                   "authentication needs a signed-in account."}), 400
+        return jsonify({"success": False, "error": tr("msg.auth_off")}), 400
 
     def must_enrol(user):
         """! @brief True when the user's role is listed in twofactor_required_roles."""
@@ -196,7 +199,7 @@ def register(host):
         if not signed_in():
             return jsonify({"success": True, "enabled": False, "pending": False, "confirmed_at": None,
                             "backup_remaining": 0, "must_enrol": False, "available": False,
-                            "note": "Authentication is off."})
+                            "note": tr("msg.auth_off_short")})
         row = row_for(g.user["id"])
         enabled = bool(row and row["enabled"])
         return jsonify({
@@ -218,8 +221,7 @@ def register(host):
             return off()
         row = row_for(g.user["id"])
         if row is not None and row["enabled"]:
-            return jsonify({"success": False, "error": "two-factor authentication is already enabled; "
-                                                       "disable it first"}), 400
+            return jsonify({"success": False, "error": tr("msg.already_enabled")}), 400
         secret = totp.new_secret()
         conn = db()
         conn.execute("INSERT INTO twofactor(user_id,secret,enabled,created) VALUES(?,?,0,?) "
@@ -240,11 +242,10 @@ def register(host):
             return off()
         row = row_for(g.user["id"])
         if row is None:
-            return jsonify({"success": False, "error": "nothing to enrol: call setup first"}), 404
+            return jsonify({"success": False, "error": tr("msg.nothing_to_enrol")}), 404
         png = qr_png(uri_for(row))
         if png is None:
-            return jsonify({"success": False, "error": "the qrcode package is not installed; "
-                                                       "enter the secret by hand"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_qrcode")}), 404
         resp = send_file(io.BytesIO(png), mimetype="image/png")
         resp.headers["Cache-Control"] = "no-store"
         return resp
@@ -256,11 +257,10 @@ def register(host):
             return off()
         row = row_for(g.user["id"])
         if row is None or row["enabled"]:
-            return jsonify({"success": False, "error": "no enrolment pending; call setup first"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_pending")}), 400
         c = totp.verify(row["secret"], body().get("code"), row["last_counter"])
         if c is None:
-            return jsonify({"success": False, "error": "that code did not match; check the time on "
-                                                       "your device and try the next code"}), 400
+            return jsonify({"success": False, "error": tr("msg.code_mismatch")}), 400
         save(g.user["id"], enabled=1, confirmed_at=time.time(), last_counter=c)
         codes = issue_backup(g.user["id"])
         audit("twofactor_enabled", f"user={g.user['username']!r}")
@@ -274,10 +274,10 @@ def register(host):
             pw = str(data.get("password") or "")
             u = authmgr.get_user(g.user["username"])
             if not pw or not u or not u["password_hash"] or not check_password_hash(u["password_hash"], pw):
-                return "current password incorrect"
+                return tr("msg.bad_password")
             return None
         if row is None or check_code(row, str(data.get("code") or "")) is None:
-            return "a current authenticator code is required"
+            return tr("msg.current_code_required")
         return None
 
     @host.route("/api/twofactor/disable", methods=["POST"], feature=FEATURE, level="write")
@@ -300,10 +300,10 @@ def register(host):
             return off()
         row = row_for(g.user["id"])
         if row is None or not row["enabled"]:
-            return jsonify({"success": False, "error": "two-factor authentication is not enabled"}), 400
+            return jsonify({"success": False, "error": tr("msg.not_enabled")}), 400
         c = totp.verify(row["secret"], body().get("code"), row["last_counter"])
         if c is None:
-            return jsonify({"success": False, "error": "a current authenticator code is required"}), 403
+            return jsonify({"success": False, "error": tr("msg.current_code_required")}), 403
         save(g.user["id"], last_counter=c)
         codes = issue_backup(g.user["id"])
         audit("twofactor_backup_regenerated", f"user={g.user['username']!r}")
@@ -314,7 +314,7 @@ def register(host):
         if not signed_in():
             return off()
         if not host.is_admin():
-            return jsonify({"success": False, "error": "admin required"}), 403
+            return jsonify({"success": False, "error": tr("msg.admin_required")}), 403
         return None
 
     @host.route("/api/twofactor/admin/list", feature=FEATURE)
@@ -342,7 +342,7 @@ def register(host):
         try:
             uid = int(body().get("user_id"))
         except (TypeError, ValueError):
-            return jsonify({"success": False, "error": "user_id required"}), 400
+            return jsonify({"success": False, "error": tr("msg.user_id_required")}), 400
         had = row_for(uid) is not None
         remove(uid)
         audit("twofactor_admin_reset", f"admin={g.user['username']!r} user_id={uid} had={had}")

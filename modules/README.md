@@ -16,6 +16,7 @@ modules/
   my_module/
     module.py         # required: MANIFEST + register(host)   (or __init__.py)
     static/           # optional: JS/CSS served at /modules/<id>/static/<file>
+    locales/en.json   # your strings; other languages beside it (de.json, ...)
     templates/        # optional: Jinja partials (panes, modals) on the search path
 ```
 
@@ -29,6 +30,7 @@ MANIFEST = {
     "description": "one line",
     "core":        False,          # False => user can toggle it off
     "requires":    [],             # ids of modules that must load before this
+    "after":       [],             # ids to load before this when enabled (optional ones)
     "pip":         ["torch"],      # deps that must import or the module is OFF
     "pip_optional": ["qrcode"],    # deps one feature needs; the module loads without them
     "assets":      ["my_module.js"],
@@ -138,7 +140,9 @@ album: `(where_sql, params, text, structured)`, so a view lists what the grid wo
 "Library sections"),
 `file_data(rel, key=None)` / `set_file_data(rel, key, value)` (per-file module
 data in the file's XMP, see "Where data lives"), `start_sync(mode)` /
-`sync_status()` (the library sync job), `image_adjust(abs_path)` -> `{orientation,
+`sync_status()` (the library sync job), `module_loaded(id)` (is a plugin registered on
+this server), `capability_denials()` (`{feature: False}` for what this machine can't
+run), `image_adjust(abs_path)` -> `{orientation,
 crop, crop_raw, angle}` (a still's EXIF Orientation and its Camera Raw crs: crop;
 `read_image` already returns the oriented frame - a JXL's sidecar
 tiff:Orientation included - and `crop` is a {left, top, right, bottom} 0..1 box
@@ -164,13 +168,13 @@ touching `media_types.py`.
 
 | helper | effect |
 |---|---|
-| `host.add_route(rule, view, feature=, level=, admin=False, **opts)` | register a Flask route (endpoint auto-namespaced); `admin=True` answers 403 to non-admins |
+| `host.add_route(rule, view, feature=, level=, admin=False, poll=False, **opts)` | register a Flask route (endpoint auto-namespaced); `admin=True` answers 403 to non-admins; `poll=True` for an endpoint the page polls (a progress, an unread count): its calls don't count as user activity, so an open tab doesn't hold off idle-only work |
 | `host.add_asset(filename, kind=None)` | inject a JS/CSS file from your `static/` |
 | `host.add_config_key(key, default=, save=, validate=, on_change=, tab=)` | own a persisted setting |
 | `host.on_setting_change(key, fn)` | side effect when a setting changes |
 | `host.add_settings_field(key=, label=, kind=, pane=, section=, options=, columns=, help=)` | a settings-UI widget bound to a key |
 | `host.add_settings_tab(id, label, icon, admin_only, group=)` | your own Settings tab (fields with `pane=<id>` render in it; gets the permission `settings.<id>`) |
-| `host.add_button(area, id, label, url=, needs=, feature=, options=, on_done=)` | a button the core draws that POSTs to one of your routes (see "Declared UI") |
+| `host.add_button(area, id, label, url=, needs=, feature=, options=, on_done=, web_call=)` | a button every front end draws (the web page and the desktop app) that POSTs to one of your routes (see "Declared UI") |
 | `host.add_settings_section(pane, id, status_url=, actions=, text=, mount=)` | a status + action block in a settings pane, drawn by the core from your routes |
 | `host.add_tile_badge(field, text, tone=)` | a badge on gallery tiles from a file enricher's field |
 | `host.add_user_setting(key, label=, kind=, default=, validate=, options=, feature=)` / `host.user_setting(key)` | a per-user setting in Settings -> User settings / its value for the current user |
@@ -179,7 +183,7 @@ touching `media_types.py`.
 | `host.add_table(ddl, kind=, check=)` | own DB tables (created after all modules load; `check(db)` runs once); `kind` is `"cache"`, `"mirrored"` or `"state"` (see "Where data lives") |
 | `host.table_kinds()` | `{table: {"kind", "module_id"}}` for the core tables and every `add_table` table |
 | `host.register_file_enricher(fn)` | attach per-file fields to gallery/list/detail rows |
-| `host.register_search_provider(fn)` / `register_search_type(prefix, handler, help=)` | add results / token handlers to gallery search (`help` shows in Settings -> Info); a token may quote a value with spaces (`location:"north carolina"`), the handler gets it quotes and all |
+| `host.register_search_provider(fn, feature=)` / `register_search_type(prefix, handler, help=)` | add results / token handlers to gallery search (`fn(text, folder, filters)` -> entries, on every listing including an empty search; a user without read on `feature` gets none, and every entry whose path (`rel_path` / `filename` / `folder`, and `cover`) the access policies hide is dropped by the core; the core interleaves them with the files in the listing's order: by `rel_path` / `filename` / `folder`, or for a `sort:` key by `entry["sort"][key]`, a missing value sorting like a file without one) (`help` shows in Settings -> Info); a token may quote a value with spaces (`location:"north carolina"`), the handler gets it quotes and all |
 | `host.register_pipeline_stage(name, fn, label=)` | an AI-pipeline node type |
 | `host.register_action_target(name, fn)` | an AI-action target (`fn(fp, bgr, meta, action)`) |
 | `host.register_gallery_filter(clause)` | hide container members (comic pages) from the flat gallery |
@@ -229,7 +233,7 @@ Settings tabs sit in collapsible groups in the rail - You, Server, Admin, Module
 
 `host.add_user_setting(key, label=, kind=, default=, validate=, options=, columns=, feature=, help=)` adds a setting each user saves for themselves in Settings -> User settings, with no `settings.*` permission involved. `default` may be a callable `default(user)` (an admin's default, a role's); `validate(value)` raises `ValueError` to reject; `feature` names a permission the user needs at write to change it (they see it read-only otherwise, and the server refuses it). `host.user_setting(key)` returns the current user's value, theirs if set, else the default. Saving fires `cim:user-settings` on `window` with `{keys}`.
 
-`host.add_account_field(key, label, options=, scopes=("user", "group"))` adds a select to the user and group rows in Settings -> Users, for things an admin decides per account (the layout a new account starts on). A user's value wins over their group's; read it as `g.user["account"].get(key)`.
+`host.add_account_field(key, label, options=, scopes=("user", "group"))` adds a select to the user and group rows in Settings -> Users, for things an admin decides per account (the layout a new account starts on). A user's value wins over their groups' (an account may be in several; a later group's value wins over an earlier one's); read it as `g.user["account"].get(key)`. `g.user["group_ids"]` lists the account's groups.
 
 ### Core events
 
@@ -243,11 +247,13 @@ The core emits, modules react; the core never names a module.
 | `upload.check` | `folder, filename, size` -> a reason string to refuse | veto an upload before it is written (quotas); the client gets 413. A chunked upload (`POST /api/upload/session`) asks once, with the full size, before any byte arrives. |
 | `upload.duplicate_check` | `sha, filename` -> existing rel_path or None | veto an upload as a duplicate |
 | `upload.before_convert` | `spool_path, filename, rel_path` | the spooled original before it is converted (and `rel_path` it will be stored as); keep what conversion drops (motion photos extract their video) |
-| `upload.stored` | `rel_path, filename` | index a file you own after upload |
+| `upload.stored` | `rel_path, filename` | index a file you own after upload; `host.upload_context()` says who sent it (`{"user": name, ...}`), in the request and in the queue worker alike |
 | `file.renamed` | `old_rel, new_rel` | repoint your tables |
+| `folder.renamed` | `old_folder, new_folder` | a whole folder moved (each file already had its `file.renamed`): repoint rows keyed by the folder itself (folder comics) |
 | `user.deleted` / `user.disabled` | `user_id, username` | an account was deleted / disabled (drop or suspend what it owns) |
 | `file.trash` | `rel_path, abs_path, members` -> truthy if moved away | claim a delete: move the file and its sidecars (`members`) out of the library instead of the core removing them (the trash module); DB rows are purged after it either way |
 | `file.deleted` | `rel_path` | drop your rows |
+| `file.revised` | `rel_path` | the revisions module replaced a file's content with a new or restored version (already re-indexed) |
 | `regions.cached` | `rel_path` -> region dicts | supply cached regions for an image with no sidecar |
 | `labels.pool` | - -> class names | extend the trainer's label pool |
 | `llm.image` | `image` (BGR) -> transformed image | preprocess every image bound for the vision LLM |
@@ -318,9 +324,9 @@ later registration. Consumers `get_service(name)` and must handle `None` (the
 provider is off). Current services (`comicinfo` - ComicInfo.xml read / write from the comics
 module - is used by books for comic archives; the metadata ones - `metadata_write`, `exif.write`, `xmp.write`,
 `music.write_meta`, `books.update_meta` - are thin wrappers over `update_file`;
-new code calls `host.update_file` directly): `metadata_write`, `exif` (`read`/`write`), `metadata_schema`, `embedding`, `dedup_scorers`, `barcodes`, `pose.tpose`, `sam_common`, `fetch`, `faces`, `bodies`, `people`, `segmentation`, `music` (`write_meta`), `books` (`update_meta`), `xmp` (`write`; `read_gps(abs)` -> (lat, lon) or None from sidecar / EXIF / embedded XMP; `gps(lat, lon, alt=None)` and `date(dt)` format values as XMP write tokens; `capture(abs)` a source file's EXIF capture date + GPS as XMP tokens), `exiv2` (`open(abs)`: use `with open(p) as img:` instead of `pyexiv2.Image(p)` to read a file - it survives malformed XMP, reading a cleaned copy; the handle is read-only then), `metasrc` (metadata source registry: `register(source)`, `http_json`, `http_multipart` - see `metasrc/module.py` for the source contract; each site is its own `metasrc_<site>` module), `llm` (the vlm module's OpenAI-compatible client: `call`, `request`, `encode_image`), `stacks` (`stack_of(rel)`, `create(kind, members, cover=, auto=)`, `match_raw_for(rel)`, `rescan(raw, burst)`), `metadata` (`set_date(rel, dt, offset, fields=None, tz_mode="keep_local", from_offset=None)` writes a taken date into EXIF DateTimeOriginal + OffsetTimeOriginal and the XMP date homes, then re-indexes the d_* buckets; `read_date(abs_path)`; `set_date` is also published alone as `metadata.set_date`), `meta_editor` (`write_location(rel, abs, (lat, lon) | None)`, `write_date(rel, abs, dt, offset)`, `turn(rel, abs, orientation_op)`, `write_crop(rel, abs, crop | None)`, `original_date(rel, abs)`), `geo` (the map module: `refresh(rel)` -> (lat, lon) or None, `rescan()`, `place_of(rel)` -> {city, admin2, admin1, cc, country, continent, source} or None (source "approx": placed from a typed city, no GPS), `resolve([(lat, lon)])` offline place names, `forward([{city, state, country, cc}])` offline approximate positions, `locate(rel)` refresh one file's position and place), `integrity` (`recheck(rel)`, `status()`, `scan(folder)`, `purge(rel)`), `encoding` (the core encoding module: `stored_name(filename)`, `target_ext`, `animation_ext`, `encode_jxl(src, out, jpeg_source, threads)`, `convert_image(src, out)`, `convert_av`, `convert_book`, `develop_raw`, `transcode_animation_to_video`, `cjxl_cmd`, `media_prefs()` / `set_media_prefs`, `thumb_params()`).
 
-Hierarchical tags: the flat `tags` (dc:subject) hold each keyword's leaf; the path lives in `lr:hierarchicalSubject` ("A|B|C", also read from `digiKam:TagsList` and `mwg-kw`). A tag set as `a/b/c` (or `a|b|c`) is split on save into the leaf tag + the path. The `tag_tree(path, rel_path)` table (mirrored) indexes the paths, `tagpath:a/b` searches a node and everything below it.
+
+Hierarchical tags are import-only: the flat `tags` (dc:subject) hold each keyword's leaf; the path is read from `lr:hierarchicalSubject` ("A|B|C", also `digiKam:TagsList` and `mwg-kw`) when a file comes in. A tag typed in the app is never split, so `AC/DC` stays one tag; inside a stored path a `/` or `\` in a name is escaped with a backslash (`modules/metadata/hierarchy.py`). The `tag_tree(path, rel_path)` table (mirrored) indexes the paths, `tagpath:a/b` searches a node and everything below it.
 
 ### Writing metadata and per-file rows: `update_file`
 
@@ -412,29 +418,6 @@ what the `albums` / `album_members` rows lack from them. An album's `sort`
 (`/api/albums/sort`) is a `sort:` key, `added` or `manual`, and orders `/api/list?album=`
 unless the query has its own `sort:`.
 
-**Sync.** `POST /api/sync {mode: "quick" | "full"}` (the Sync button;
-shift-click = full) runs one background job, followed with `GET /api/sync/status`:
-purge rows of deleted files; push (rewrite files whose last metadata write
-failed, then `library.sync` push); pull (quick: re-index files whose file or
-sidecar changed; full: every file; then `library.sync` pull). `/api/reconcile`
-is an alias of a quick sync.
-
-**Integrity checks.** Between syncs the `integrity` module walks the `files`
-rows in the background: a quick pass re-indexes files whose size, mtime or
-sidecar changed outside the app and reports missing ones (rows stay; purging is
-Sync's job); a deep pass, only while idle, re-hashes files against
-`files.sha256` (same size and mtime, different hash = corruption) and checks
-that images decode and sidecars parse. Results are in `integrity_issues`;
-broken sidecars are reported, never rewritten. It skips the file a tier
-rebalance is moving (`core.tiering.moving()` -> `{active, rel}`).
-The quick cycle then walks the media tree (resumable, a budget per tick): a
-readable image / video with no row - put there outside the app - is indexed in
-place and counted as adopted; anything else is an `invalid` issue with a reason
-(unsupported, zero-byte, mislabeled, undecodable, temp / partial leftover,
-orphan .xmp, no decoder), and rows of files that are no library kind any more
-or indexed as 0x0 are `invalid_row`. Purge (manual, or `integrity_auto_purge`
-for old leftovers only) moves files to the trash bin via `file.trash`, else to
-`<media>/.cim/quarantine/<date>/`.
 
 **What the library indexes.** `media_types.is_library_file` /
 `LIBRARY_EXTS_now()` accept every readable kind on disk
@@ -474,6 +457,31 @@ host.register_pipeline_stage("pose", lambda img_bgr: estimate(img_bgr), label="P
 ```
 
 The editor offers the node only while the module is enabled. See `pose/`.
+
+### Task pipelines
+
+A batch job made of steps the user can rewire, switch off and configure (the
+person pipeline: load -> detect faces -> ... -> finish) registers its steps and
+a default order on the `task_pipeline` service (see `task_pipeline/engine.py`
+for the step and option shapes):
+
+```python
+svc = host.get_service("task_pipeline")
+svc["register_step"]({"id": "mine.detect", "label": "Detect", "run": fn(items, opts, env),
+                      "options": [{"key": "conf", "kind": "number", "default": 0.3}],
+                      "status": lambda: {"ok": have_model(), "reason": "no model installed"}})
+svc["register_pipeline"]("mine", label="My pipeline", steps=["mine.load", "mine.detect"])
+svc["run"]("mine", items)                  # the user's graph, else the default
+svc["step_enabled"]("mine", "mine.detect"); svc["step_option"]("mine", "mine.detect", "conf")
+```
+
+The pipeline runs as a graph (schema `task/1`, the graph/1 wire format) on the
+same evaluator as the per-photo pipeline (`dataflow.py`, with its gate / switch /
+const nodes), and is edited on the same node editor (Settings > Pipeline, the
+picker's "Task pipelines" group): every wire carries the batch, each step node
+has its options as params plus `enabled`, and a step that cannot run here says
+why on its node. The graphs are the `task_pipelines` setting, saved through
+`/api/update_settings`.
 
 ## Models: capabilities, providers, the Models tab
 
@@ -551,6 +559,14 @@ host.add_button("ai_tools", "ocr", "OCR", url="/api/ocr", feature="ai.ocr", on_d
 host.add_button("gallery_bulk", "export", "Export", url="/api/export", needs="selection",
                 options=[{"value": "jpg", "label": "jpg"}, {"value": "png", "label": "png"}])
 #   run=fn(body) instead of url= makes the route for you (/api/ui/<module>/button/<id>/run)
+# on_done="show_files": the reply's "files" (gallery entries) replace the gallery listing;
+# a module that shows some kinds its own way cancels the page's cim:show-files event.
+host.add_button("editor_actions", "similar", "Similar", url="/api/embedding/similar",
+                on_done="show_files")
+# web_call= opens the module's own web dialog instead of posting; the desktop app, which
+# has no such dialog, offers the web app. Prefer url= / run=: only those work everywhere.
+host.add_button("header_tools", "fetch", "Fetch", web_call="gdlOpen()", needs=None)
+# Texts come from your locales under buttons.<id>.label / title / busy / confirm.
 
 # A block in a settings pane (your tab's id, or a core pane such as "storage", optionally
 # inside one of its elements with mount=): a status view read from a GET route of the
@@ -654,7 +670,23 @@ Assets are served at `/modules/<id>/static/<file>` and injected on page load.
   (small icon buttons inside the search box; the sort picker, the filter
   builder - which writes tokens into the box and parses them back - and
   image search live there),
-  `description_tools`, `comic_tools`, `ai_tooling_links`, `controls_tabs`.
+  `description_tools`, `comic_tools`, `ai_tooling_links`, `controls_tabs`,
+  `editor_actions` (beside the editor's title: embedding's Similar) and
+  `header_tools` (the page header: dedup's Dupes, fetch's Fetch). The core page
+  draws no module's button itself, so a module that is off leaves no dead control.
+  A plain button belongs in Python (`host.add_button`), not here: the desktop app
+  and any other front end draw those, while `registerControlButton` is web-only.
+- **A module's own hooks**: a module whose pane other modules may extend
+  publishes its own registration function and needs no core change. The books
+  module does: `registerBookTool(slot, {id, label, url, title, variant, feature,
+  busy})`, slots `tags` and `description` in the book editor (the `book_tools`
+  area beside the title is a core area). The button POSTs `{rel_path}` of the
+  open book to `url`; the reply's `tags` / `description` go into the book
+  editor (autosaved), `message` is shown. Read the book on the server with the
+  `books` service's `content(rel)`. Script order between modules is not fixed,
+  so a user of the hook registers when `window.registerBookTool` exists, else
+  on the `cim:book-tools` window event (see `vlm/static/book_tools.js`); with
+  books off, the hook never appears and nothing is added.
 
 ## Themes
 
@@ -743,6 +775,35 @@ A theme is presentation. It may hide controls a user is allowed to use; it must 
 - never call an endpoint on the user's behalf that the visible UI would not have offered.
 
 The core re-runs `CIMFeatures.apply(document)` after every theme switch, picking a theme requires `theme.choose`, and an id no module registered is refused.
+
+## Translations
+
+The app's strings live in `locales/<lang>.json`; a module's live in
+`modules/<id>/locales/<lang>.json` and are read under `<id>.`, so `"module.name"`
+in `faces/locales/en.json` is `faces.module.name`. Keys nest or use dots; English
+fills in any key a language leaves out. `{name}` is replaced by a parameter.
+
+```json
+{ "module": { "name": "My Module", "description": "One line." },
+  "fields": { "my_key": { "label": "Label", "help": "One short sentence." } },
+  "user_fields": { "my_pref": { "label": "Label" } },
+  "tabs": { "my_tab": "My tab" },
+  "greeting": "Hello {name}" }
+```
+
+- `module.name` / `module.description` replace the MANIFEST's in Settings > Modules.
+- `fields.<key>` and `user_fields.<key>` (`label`, `help`, `columns.<col>`,
+  `options.<value>`) replace what `add_settings_field` / `add_user_setting` passed;
+  `tabs.<id>` replaces an `add_settings_tab` label. The literals in code stay as the
+  fallback, so keep them in step with `en.json`.
+- JS: `_t("my_module.greeting", {name})`; a count: `_tn("my_module.files", n)` reads
+  `files.one` / `files.other` with `{n}`. Templates: `{{ t("my_module.greeting", name=n) }}`.
+  Python: `host.core.t("my_module.greeting", name=n)` (the request's language).
+- A new language is one file per catalog: copy `en.json` to `<lang>.json`, set
+  `"_language"` in `locales/<lang>.json` to its display name, translate. It shows up in
+  Settings > User settings > Language.
+
+Write UI text short: say what the setting does, not how it works inside.
 
 ## Enable / disable
 

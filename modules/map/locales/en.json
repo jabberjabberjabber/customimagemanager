@@ -1,0 +1,68 @@
+{
+  "module": {
+    "name": "Map",
+    "description": "World map of geotagged photos and videos, offline place names, plus gps:/near:/bbox:/location: search."
+  },
+  "tabs": {
+    "map": "Map"
+  },
+  "fields": {
+    "map_tile_url": {
+      "label": "Tile URL ({z}/{x}/{y})",
+      "help": "Any XYZ raster tile server. Default is OpenStreetMap."
+    },
+    "map_tile_attribution": {
+      "label": "Tile attribution (HTML)"
+    },
+    "map_max_zoom": {
+      "label": "Max zoom"
+    },
+    "map_write_places": {
+      "label": "Write place names into files",
+      "help": "Only empty fields."
+    },
+    "map_approx_places": {
+      "label": "Place files without GPS from their city",
+      "help": "Nothing is written to the file."
+    },
+    "map_location_aliases": {
+      "label": "location: aliases",
+      "help": "location:<alias> searches for what it means: a place name, a country code (UK -> GB) or a country name."
+    }
+  },
+  "ui": {
+    "dates_tip": "Only files taken in this date range",
+    "from": "From",
+    "to": "to",
+    "clear_dates": "Clear the date range",
+    "use_search_tip": "Show only what the gallery's current search / folder / album lists",
+    "use_search": "Gallery search",
+    "show_in_gallery_tip": "Filter the gallery to the area on screen",
+    "show_in_gallery": "Show in gallery",
+    "fit_all_tip": "Zoom to show every geotagged file",
+    "fit_all": "Fit all",
+    "rescan_tip": "Re-read GPS from every file and sidecar",
+    "rescan": "Rescan",
+    "approx_title": "{rel} (approximate: from its city, no GPS)",
+    "geotagged": "{n} geotagged",
+    "reading": "reading locations... {done}/{total}",
+    "load_failed": "Map failed to load: {error}",
+    "rescan_failed_plain": "Rescan failed",
+    "rescan_failed": "Rescan failed: {error}",
+    "rereading": "Re-reading locations...",
+    "search_tok": "Search {tok}",
+    "places_unavailable": "Places unavailable",
+    "placed": "{n} placed",
+    "no_places": "No places yet: files need a GPS position",
+    "resolving": "(still resolving places...)",
+    "no_region": "(no region)",
+    "places": "Places",
+    "places_tip": "Places: countries, regions and cities (click one to search it)",
+    "location": "Location",
+    "open_on_map": "Open on the map"
+  },
+  "msg": {
+    "no_reverse_geocode": "Place names are unavailable: {why}",
+    "filename_required": "filename required"
+  }
+}

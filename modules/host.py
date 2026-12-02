@@ -10,11 +10,16 @@ import os
 import re
 import time
 
+import inspect
 from flask import Response, g, has_request_context, jsonify, request
 
 ## @brief The kinds a table can be (see add_table): rebuildable, an index of the
 # files, or data that exists only in the DB.
 TABLE_KINDS = ("cache", "mirrored", "state")
+# Background sweeps: batches at once per capability on a CPU (ungated) model, and the
+# RSS/budget ratio at which no sweep claims new work. Env overrides for big hosts.
+SWEEP_CPU_JOBS = max(1, int(os.environ.get("CIM_SWEEP_CPU_JOBS") or 2))
+SWEEP_MEM_PRESSURE = float(os.environ.get("CIM_SWEEP_MEM_PRESSURE") or 0.85)
 _SQL_COMMENT = re.compile(r"--[^\n]*")
 _CREATE_TABLE = re.compile(
     r"CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?([A-Za-z_][A-Za-z0-9_]*)",
@@ -71,7 +76,9 @@ class Host:
         self.declared_tables = {}
         self.background_sweeps = {}  # cap_id -> {pending, run, module_id}
         self._sweep_rr, self._sweep_idle, self._sweep_skip, self._sweep_done = 0, {}, set(), {}
+        self._sweep_cursor = {}  # cap -> the last rel_path claimed (pending fns taking `after`)
         self._sweep_inflight = 0
+        self._sweep_cpu = {}  # cap -> running batches on an ungated (CPU) model
         # fn(db, rel_paths) -> {rel_path: {field: value}}, merged into listing rows
         self.file_enrichers = []
         # settings-UI field descriptors (see add_settings_field)
@@ -92,12 +99,15 @@ class Host:
         # the one gallery filter hiding every registered library section's rows
         # (register_library_section rebuilds it; sections never register their own)
         self._section_filter = None
+        # fn() -> the section ids the request's user shows in the gallery (set by the core)
+        self.gallery_sections_shown = None
         # see register_access_policy
         self.access_policies = []
         # left-column pane partials
         self.left_panes = []
         # fn(text, folder, structured) -> [entry]
         self.search_providers = []
+        self.search_provider_features = {}   # id(fn) -> feature key the results need
         # token prefix -> fn(token, value) -> (sql, params)
         self.search_types = {}
         # sort name -> ORDER BY expression (or a callable returning one)
@@ -112,11 +122,13 @@ class Host:
         self._current_module = None
 
     def add_route(self, rule, view_func, *, feature=None, level="read",
-                  action=None, fields=(), admin=False, **options):
+                  action=None, fields=(), admin=False, poll=False, **options):
         """! @brief Register a Flask route, gated by a feature permission.
         @param feature  permission key; None = any signed-in user.
         @param level    "read" to view, "write" to change.
         @param admin    also require an admin (is_admin()); others get 403.
+        @param poll     the page polls it (a progress or unread count): a call is not user
+                        activity, so an open tab doesn't hold off the idle-only work.
         @param opts     passed to add_url_rule; action / fields feed the audit log.
         The endpoint name is namespaced by module, so two modules may both have `list`.
         """
@@ -131,6 +143,8 @@ class Host:
         if feature:
             view_func = self.require_feature(feature, action=action,
                                              fields=fields, level=level)(view_func)
+        if poll and getattr(self.core, "poll_paths", None) is not None:
+            self.core.poll_paths.add(rule)
         endpoint = options.pop("endpoint", None)
         if endpoint is None:
             mod = self._current_module or "mod"
@@ -164,9 +178,10 @@ class Host:
         module_id = module_id or self._current_module
         return f"/modules/{module_id}/static/{filename}"
 
-    def add_settings_tab(self, tab_id, label, icon="", admin_only=False, group="modules"):
+    def add_settings_tab(self, tab_id, label, icon="", admin_only=False, group="modules", columns=1):
         """! @brief Add a Settings tab; the module's own JS fills its pane.
         @param group       rail group: "you", "server", "admin" or "modules".
+        @param columns     settings fields side by side on wide screens (1 or 2).
         @param admin_only  block the tab for every non-admin role by default.
         The tab gets the permission settings.<tab_id>: read shows it, write saves it.
         Several modules may share one tab by passing the same id: the first
@@ -178,6 +193,7 @@ class Host:
         self.settings_tabs.append({
             "id": tab_id, "label": label, "icon": icon,
             "admin_only": bool(admin_only), "group": group or "modules",
+            "columns": 2 if columns == 2 else 1,
             "feature": feature,
             "module_id": self._current_module,
         })
@@ -345,11 +361,17 @@ class Host:
         self.app_modals.append({"template": template,
                                 "module_id": self._current_module})
 
-    def register_search_provider(self, fn):
+    def register_search_provider(self, fn, *, feature=None):
         """! @brief Add non-image search results to the gallery.
-        @param fn  fn(text, folder, structured) -> [entry], each with its own "kind".
+        @param fn       fn(text, folder, structured) -> [entry], each with its own "kind"
+                        and its path in "rel_path" / "filename" / "folder".
+        @param feature  the permission the results need at read (e.g. "tab.books"): a
+                        user without it gets none of them. Every entry's path is also
+                        checked against the access policies, whatever fn returns.
         """
         self.search_providers.append(fn)
+        if feature:
+            self.search_provider_features[id(fn)] = feature
 
     def register_search_type(self, prefix, handler, *, help=None):
         """! @brief Handle a custom search token.
@@ -440,10 +462,11 @@ class Host:
 
     def add_button(self, area, uid, label, *, url=None, run=None, needs="file", feature=None,
                    level="write", variant="secondary", title=None, confirm=None, on_done=None,
-                   busy=None, options=None):
-        """! @brief A button in a control area (`ai_tools`, `viewer_toggles`, `gallery_bulk`,
-        `gallery_tools`, `album_tools`, ...) that POSTs to `url` (one of the module's
-        routes, usually) or to a route made here for `run`.
+                   busy=None, options=None, web_call=None):
+        """! @brief A button in a control area (`header_tools`, `editor_actions`, `ai_tools`,
+        `viewer_toggles`, `gallery_bulk`, `gallery_tools`, `album_tools`, ...) that POSTs to
+        `url` (one of the module's routes, usually) or to a route made here for `run`.
+        Every front end draws it from this declaration: the web page and the desktop app.
         The body carries `filename` (needs "file"), `filenames` ("selection"), `album`
         ("album") or nothing (None), plus `option` when `options` is set. The reply:
         `message` (or `note`) is shown as a toast, `error` as a failure; with on_done
@@ -453,25 +476,32 @@ class Host:
         @param run      fn(body) -> dict | str | None | Response, when no route exists yet.
         @param options  [{"value", "label"}]: a select next to the button; its value is `option`.
         @param on_done  "apply" (editor fields), "refile" (reload the open file),
-                        "reload" (the gallery) or None.
+                        "reload" (the gallery), "show_files" (the reply's `files`, gallery
+                        entries, replace the gallery listing) or None.
+        @param web_call instead of a POST: a call the web page runs to open this module's
+                        own web UI (a dialog in its static JS), e.g. "gdlOpen()". A front
+                        end without that UI (the desktop app) offers to open the web app.
+                        Prefer url / run: only those work everywhere.
         @param confirm  a question asked before running.
         @param busy     the label while running (default: label + "...").
         """
-        if url is None:
+        if url is None and web_call is None:
             url = self._ui_route("button", uid, "run", run, feature=feature, level=level)
         self.ui["buttons"].append({
             "area": area, "id": uid, "label": label, "url": url, "needs": needs,
             "feature": feature, "variant": variant, "title": title, "confirm": confirm,
             "on_done": on_done, "busy": busy, "options": list(options or []),
-            "module_id": self._current_module})
+            "web_call": web_call, "module_id": self._current_module})
 
     def add_settings_section(self, pane, uid, *, title=None, text=None, status_url=None,
                              status=None, actions=(), poll=None, feature=None, order=100,
-                             mount=None):
+                             mount=None, placement="end"):
         """! @brief A block in a settings pane: `text`, a status view and action buttons.
         @param pane        a module tab's id, or a core pane ("storage", "general", ...).
         @param mount       id of an element inside the pane to render into (unhidden);
                            default: appended to the pane.
+        @param placement   "end" (after the pane's settings fields) or "top" (buttons and
+                           status above the fields, the view's "pre" log below them).
         @param status_url  a GET route of the module whose reply holds the view, either
                            at top level or under "view" (so the route keeps its other
                            fields): any of
@@ -483,12 +513,18 @@ class Host:
         @param status      fn() -> that view, when no route exists yet.
         @param actions     [{"id", "label", "url" (POST) | "run": fn(body), "variant"?,
                             "title"?, "confirm"?, "level"?, "options_from"?}]; the reply's
-                            `message` (or `note`) is shown, `error` is a failure.
+                            `message` (or `note`) is shown, `error` is a failure;
+                            `reconnect`: true (the server is restarting, `boot_id` its
+                            old process's) makes every front end wait for it and reload.
                             options_from names a view key holding [{"value", "label"}]: a
                             select next to the button, its value posted as `option`.
-                           The view may also carry "pre" (a log: text or lines), "link"
-                           ({"url", "label"}) and "live": true (re-read every `poll`
-                           seconds while the pane is on screen).
+                            "newline": true starts a new row of buttons at that action,
+                            "lead" is muted text in front of it ("No koboldcpp?").
+                           The view may also carry "pre" (a log: text or lines),
+                           "pre_height" (CSS height of that log, e.g. "14rem"), "link"
+                           ({"url", "label"}, shown at the end of the buttons), "state"
+                           (text beside the first row of buttons) and "live": true
+                           (re-read every `poll` seconds while the pane is on screen).
         @param feature     gate; defaults to the pane's settings.<pane> permission.
         """
         feature = feature or f"settings.{pane}"
@@ -499,9 +535,11 @@ class Host:
         for a in actions:
             url = a.get("url") or self._ui_route("section", uid, "action_" + a["id"], a["run"],
                                                  feature=feature, level=a.get("level", "write"))
-            acts.append({k: a.get(k) for k in ("id", "label", "variant", "title", "confirm", "options_from")} | {"url": url})
+            acts.append({k: a.get(k) for k in ("id", "label", "variant", "title", "confirm", "options_from",
+                                               "newline", "lead")} | {"url": url})
         self.ui["sections"].append({
             "pane": pane, "id": uid, "title": title, "text": text, "poll": poll, "order": order,
+            "placement": "top" if placement == "top" else "end",
             "feature": feature, "status_url": status_url, "actions": acts, "mount": mount,
             "module_id": self._current_module})
 
@@ -533,16 +571,70 @@ class Host:
         self.thread_manager.register_source(
             name, claim, handle, key_of=key_of, cost_of=cost_of)
 
-    def add_background_sweep(self, cap_id, pending, run, batch=1):
+    def add_background_sweep(self, cap_id, pending, run, batch=1, progress=None):
         """! @brief Give a capability's "run in background" switch its work.
         @param pending  fn(db, n) -> up to n rel_paths still lacking this output.
         @param run      fn(rel, abs, handle) computes and stores it; with batch > 1,
                         fn(rels, abs_paths, handle).
+        @param progress optional fn(db) -> {"done": int, "total": int} over the library,
+                        shown as this capability's bar in Settings > Models.
+        A pending fn that takes a `skip` keyword gets the rel_paths that failed this
+        session, so it can return the work after them. One that takes an `after`
+        keyword gets the last rel_path claimed and returns only work past it
+        (`AND rel_path > ? ORDER BY rel_path`); the host wraps to the start once the
+        end is reached. Without it every claim re-reads the library from the top past
+        everything already done: ~0.5 s per claim at 300k files. A run fn that raises an error
+        with a `.failed` list (part of a batch failed) has only those skipped.
         Detect / segment capabilities use the ingest path instead.
         """
+        try:
+            params = inspect.signature(pending).parameters
+        except (TypeError, ValueError):
+            params = {}
+        takes_skip = "skip" in params
+        self._sweep_cursor.pop(cap_id, None)
         self.background_sweeps[cap_id] = {"pending": pending, "run": run,
                                           "batch": max(1, int(batch or 1)),
+                                          "takes_skip": takes_skip,
+                                          "takes_after": "after" in params,
+                                          "progress": progress,
                                           "module_id": self._current_module}
+
+    def sweep_progress(self, max_age=15.0):
+        """! @brief Every background sweep's progress: [{cap, enabled, done, total,
+        failed, session_done, idle}]. done/total come from the sweep's progress fn
+        (cached max_age s: it counts the library, or 60x as long as the count took, so
+        a library where it takes a second is counted once a minute, not on every
+        poll); without one they are None."""
+        now = time.time()
+        cache = self.__dict__.setdefault("_sweep_prog_cache", {})
+        enabled = set(self.broker.background_capabilities())
+        out = []
+        for cap, sw in list(self.background_sweeps.items()):
+            row = {"cap": cap, "enabled": cap in enabled, "done": None, "total": None,
+                   "failed": self.sweep_failed(cap), "session_done": self._sweep_done.get(cap, 0),
+                   "idle": self._sweep_idle.get(cap, 0) > now}
+            fn = sw.get("progress")
+            if fn:
+                hit = cache.get(cap)
+                if hit and now - hit[0] < max(max_age, hit[2] * 60):
+                    row.update(hit[1])
+                else:
+                    t0 = time.perf_counter()
+                    try:
+                        got = dict(fn(self.db()) or {})
+                    except Exception as e:
+                        self.logger.warning(f"background {cap} progress: {e}")
+                        got = {}
+                    cache[cap] = (now, got, time.perf_counter() - t0)
+                    row.update(got)
+            out.append(row)
+        return out
+
+    def sweep_failed(self, cap_id):
+        """! @brief How many files the background sweep of `cap_id` gave up on this
+        session (errors are not retried until a restart)."""
+        return sum(1 for c, _ in list(self._sweep_skip) if c == cap_id)
 
     def _sweep_claim(self):
         caps = [c for c in self.broker.background_capabilities() if c in self.background_sweeps]
@@ -555,6 +647,13 @@ class Host:
             cap = 1
         if self._sweep_inflight >= cap:
             return None
+        # No new batch while RSS is near the budget: the sources carry no cost_of, so
+        # nothing else holds a sweep back from claiming until the process is OOM-killed.
+        try:
+            if self.thread_manager.under_memory_pressure(SWEEP_MEM_PRESSURE):
+                return None
+        except Exception:
+            pass
         now = time.time()
         for _ in range(len(caps)):
             self._sweep_rr = (self._sweep_rr + 1) % len(caps)
@@ -565,11 +664,34 @@ class Host:
             slot = self.thread_manager.try_acquire_model(prov.key) if prov is not None else ""
             if slot is None:
                 continue
+            # "" = ungated: a CPU model (or no GPU at all). Only GPU jobs are counted by
+            # the thread manager, so a CPU sweep ran max_slots//2 batches at once - 32
+            # on a 64-thread host, each holding its decoded batch and a forward pass's
+            # activations, each torch op already using every core. Cap it per capability.
+            if slot == "" and self._sweep_cpu.get(cap, 0) >= SWEEP_CPU_JOBS:
+                continue
             want = self.background_sweeps[cap]["batch"]
             n = max(16, want)
+            sw = self.background_sweeps[cap]
             while True:
                 try:
-                    rows = list(self.background_sweeps[cap]["pending"](self.db(), n))
+                    pend = sw["pending"]
+                    kw = {}
+                    if sw.get("takes_skip"):
+                        # skip files that failed this session in the query itself: a run of
+                        # >1000 failures at the head of the order would otherwise hide all
+                        # the work behind them and idle the sweep for good
+                        kw["skip"] = {r for c, r in list(self._sweep_skip) if c == cap}
+                    if sw.get("takes_after"):
+                        after = self._sweep_cursor.get(cap, "")
+                        rows = list(pend(self.db(), n, after=after, **kw))
+                        if len(rows) < n and after:
+                            # the end of the library: wrap once for what was passed over
+                            # (failed earlier, added since, or still in flight)
+                            seen = set(rows)
+                            rows += [r for r in pend(self.db(), n, after="", **kw) if r not in seen]
+                    else:
+                        rows = list(pend(self.db(), n, **kw))
                 except Exception as e:
                     self.logger.error(f"background {cap} pending: {e}"); rows = []
                 rels, keys = [], []
@@ -581,15 +703,23 @@ class Host:
                         rels.append(rel); keys.append(key)
                         if len(rels) >= want:
                             break
+                if sw.get("takes_after"):
+                    # read on from here next time (a wrap leaves it at the start again)
+                    self._sweep_cursor[cap] = rels[-1] if rels else (rows[-1] if rows else "")
                 if rels:
                     self._sweep_inflight += 1
+                    cpu = slot == ""
+                    if cpu:
+                        self._sweep_cpu[cap] = self._sweep_cpu.get(cap, 0) + 1
                     return {"cap": cap, "rel_path": rels[0], "rel_paths": rels,
-                            "key": keys[0], "keys": keys, "slot": slot}
+                            "key": keys[0], "keys": keys, "slot": slot, "cpu": cpu}
                 if len(rows) < n or n >= 512:
                     break
                 n *= 4
             if slot:
-                self.thread_manager.release_key(slot)
+                # a GPU job token: release_key() ignores it, so it leaked one GPU job
+                # per empty claim until the sweep could never be admitted again
+                self.thread_manager.release_model(slot)
             self._sweep_idle[cap] = now + 60
         return None
 
@@ -614,11 +744,20 @@ class Host:
             if n // 25 != (n - len(ok)) // 25:
                 self.set_status(f"[bg {cap}] {n} done...")
         except Exception as e:
-            for r in rels:  # skip failures instead of retrying them every tick
+            # skip failures instead of retrying them every tick; an error carrying
+            # .failed (part of a batch) skips just those and counts the rest done
+            failed = getattr(e, "failed", None)
+            bad = list(failed) if failed is not None else rels
+            for r in bad:
                 self._sweep_skip.add((cap, r))
-            self.logger.error(f"background {cap} {rels[0]}{' +%d' % (len(rels) - 1) if len(rels) > 1 else ''}: {e}")
+            if failed is not None:
+                self._sweep_done[cap] = self._sweep_done.get(cap, 0) + max(0, len(rels) - len(bad))
+            self.logger.error(f"background {cap} {bad[0] if bad else rels[0]}"
+                              f"{' +%d' % (len(bad) - 1) if len(bad) > 1 else ''}: {e}")
         finally:
             self._sweep_inflight = max(0, self._sweep_inflight - 1)
+            if job.get("cpu"):
+                self._sweep_cpu[cap] = max(0, self._sweep_cpu.get(cap, 0) - 1)
             for k in job.get("keys") or [job["key"]]:
                 self.thread_manager.release_key(k)
             if job.get("slot"):
@@ -628,16 +767,23 @@ class Host:
     def _start_sweeps(self):
         if self.background_sweeps:
             self.thread_manager.register_source("background_sweep", self._sweep_claim,
-                                                self._sweep_handle, key_of=lambda j: j["key"])
+                                                self._sweep_handle, key_of=lambda j: j["key"] + (
+                                                    " +%d more" % (len(j["keys"]) - 1) if len(j.get("keys") or ()) > 1 else ""))
 
     def declare_capability(self, cap_id, *, summary, input, output, label=None,
-                           background=False):
+                           background=False, group=None, media="image", kind="model"):
         """! @brief Declare a new capability contract (first declarer owns it).
         Only for capabilities the core doesn't declare already.
+        @param group  a Models-tab subsection to list it in ("people"), else the main list.
+        @param media  what it runs on: "image", "audio", "video" or "text" (the wording
+                      of its "run in the background on every ..." switch).
+        @param kind   "model", or "pipeline" for one that runs the other capabilities of
+                      its group in order (drawn as the group's head in the Models tab).
         """
         return self.broker.declare(cap_id, summary=summary, input=input,
                                    output=output, owner=self._current_module,
-                                   label=label, background=background)
+                                   label=label, background=background, group=group,
+                                   media=media, kind=kind)
 
     def provide_model(self, cap_id, provider_id, *, label, loader,
                       transform=None, available=None, reason="",
@@ -769,11 +915,21 @@ class Host:
                 folder = fn(folder, form)
         return folder
 
+    def upload_context(self):
+        """! @brief Who the upload being stored now came from: {"user": username, ...}
+        (plus what modules set in g.upload_ctx_extra while the upload was received).
+        Valid inside upload handlers (upload.check / upload.stored), in the request and
+        in the queue worker alike; {} elsewhere.
+        """
+        fn = getattr(self.core, "upload_context", None)
+        return fn() if fn else {}
+
     def register_gallery_filter(self, clause):
         """! @brief Hide matching rows from the flat gallery (a SQL condition on files)."""
         self.gallery_filters.append(clause)
 
-    def register_library_section(self, section_id, *, label, kinds, per_user=True, sidecars=()):
+    def register_library_section(self, section_id, *, label, kinds, per_user=True, sidecars=(),
+                                 gallery="files", gallery_default=False):
         """! @brief Declare a library section this module owns: a top-level folder with a
         fixed meaning, `<media>/<section_id>` and, with per_user, every account's
         `<media>/users/<name>/<section_id>`. Its files stay out of the plain gallery
@@ -787,13 +943,20 @@ class Host:
         @param kinds       media kinds the module indexes as its items, e.g. {"audio", "video"}.
         @param sidecars    non-media extensions beside the items (".nfo", ".srt", ".cue").
         @param per_user    also under each user's personal folder.
+        @param gallery     "files": a user who shows the section in the gallery sees its
+                           files; "module": they see the module's search-provider tiles
+                           (tracks, books) and the files stay out either way.
+        @param gallery_default  shown in the gallery unless the admin's default or the
+                           user's own "Libraries in the gallery" setting says otherwise.
         @return the section record {"id", "label", "kinds", "per_user", "sidecars"}.
         Read it back with host.core.library_section(rel) -> (id, username, inner_rel),
         host.core.section_folders(id) and host.core.section_clause(id, column).
         """
         rec = self.media.register_library_section(section_id, label=label, kinds=kinds,
-                                                  per_user=per_user, sidecars=sidecars)
-        rec = dict(rec, module_id=self._current_module)
+                                                  per_user=per_user, sidecars=sidecars,
+                                                  gallery=gallery, gallery_default=gallery_default)
+        rec["module_id"] = self._current_module   # its label's catalog key: <module>.library_sections.<id>
+        rec = dict(rec)
         self._refresh_section_filter()
         return rec
 
@@ -804,6 +967,22 @@ class Host:
         self._section_filter = self.media.section_hide_clause("rel_path") or None
         if self._section_filter:
             self.gallery_filters.append(self._section_filter)
+
+    def gallery_clauses(self):
+        """! @brief gallery_filters as they apply to the request's user: the sections they
+        show in the gallery with gallery="files" are let through (core: gallery_sections_shown)."""
+        shown = set()
+        if callable(self.gallery_sections_shown):
+            try:
+                shown = {s for s in (self.gallery_sections_shown() or ())
+                         if (self.media.library_sections().get(s) or {}).get("gallery") == "files"}
+            except Exception as e:
+                self.logger.warning(f"gallery sections: {e}")
+        if not shown:
+            return list(self.gallery_filters)
+        out = [f for f in self.gallery_filters if f != self._section_filter]
+        hide = self.media.section_hide_clause("rel_path", shown=shown)
+        return out + ([hide] if hide else [])
 
     def library_sections(self):
         """! @brief {id: {"id", "label", "kinds", "per_user"}} of every registered section."""

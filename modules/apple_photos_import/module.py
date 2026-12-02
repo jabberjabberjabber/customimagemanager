@@ -21,9 +21,9 @@ originals (icloudpd output) works too.
 import hashlib
 import os
 import threading
-import time
 
 from modules.fetch.importing import Importer, deliver, map_meta, resolve_in_root, run_export_folder
+from optional_deps import optional_import
 
 from . import icloud, icloud_sync
 
@@ -31,25 +31,30 @@ MANIFEST = {
     "id":          "apple_photos_import",
     "name":        "Apple Photos import",
     "version":     "1.1.0",
-    "description": "Import from iCloud Photos - live and periodic via the iCloud web API, with optional purge "
-                   "from iCloud once safely imported - or from Apple's data export.",
+    "description": "Import from iCloud Photos (live, periodic, optional purge) or from Apple's data"
+                   " export.",
     "core":        False,
     "requires":    ["fetch"],
     "pip":         ["pyicloud", "rich"],
 }
 
 
+PyiCloudService, _HAVE_PYICLOUD = optional_import("pyicloud", attr="PyiCloudService")
+_pyicloud_exc, _ = optional_import("pyicloud.exceptions")
+
+
 def _pyicloud():
-    try:
-        from pyicloud import PyiCloudService
-        from pyicloud import exceptions as E
-        return PyiCloudService, E
-    except Exception:
-        return None, None
+    """! @brief (PyiCloudService, pyicloud.exceptions), or (None, None) without pyicloud."""
+    return (PyiCloudService, _pyicloud_exc) if _HAVE_PYICLOUD else (None, None)
 
 
 def register(host):
     fetch = host.get_service("fetch")
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("apple_photos_import.<key>" in locales/)."""
+        return host.core.t("apple_photos_import." + key, None, **params)
+
     host.add_import_tab(
         "icloud_import", "iCloud Photos", fetcher="icloud", title="iCloud Photos",
         sources_label="Apple IDs", add_label="Sign in with an Apple ID",
@@ -99,42 +104,41 @@ def register(host):
     def _connect(apple_id, password=None):
         Service, E = _pyicloud()
         if Service is None:
-            raise ValueError("iCloud access needs pyicloud (pip install pyicloud rich)")
+            raise ValueError(tr("msg.no_pyicloud"))
         try:
             return Service(apple_id, password or None, cookie_directory=cookie_dir(apple_id))
         except E.PyiCloudFailedLoginException:
-            raise ValueError("Apple rejected the Apple ID or password")
+            raise ValueError(tr("msg.rejected"))
         except (E.PyiCloudNoStoredPasswordAvailableException, E.PyiCloudAuthRequiredException,
                 E.PyiCloudPasswordException):
-            raise ValueError("sign-in needed: enter your Apple ID password")
+            raise ValueError(tr("msg.need_password"))
         except E.PyiCloud2SARequiredException:
-            raise ValueError("this Apple ID uses the old two-step verification; switch it to two-factor authentication")
+            raise ValueError(tr("msg.old_2sa"))
         except E.PyiCloudServiceNotActivatedException:
-            raise ValueError("iCloud isn't set up on this Apple ID")
+            raise ValueError(tr("msg.no_icloud"))
         except E.PyiCloudAcceptTermsException:
-            raise ValueError("Apple wants new terms accepted: sign in at icloud.com once, then try again")
+            raise ValueError(tr("msg.terms"))
         except E.PyiCloudException as e:
-            raise ValueError(f"iCloud: {e} (with Advanced Data Protection, turn on "
-                             f"'Access iCloud Data on the Web' in Settings → Apple ID → iCloud)")
+            raise ValueError(tr("msg.icloud_error", error=e))
 
     # -- iCloud (live) ------------------------------------------------------
     def _validate_icloud(cfg, secrets, sid):
         apple_id = str(cfg.get("apple_id") or "").strip()
         if not apple_id:
-            raise ValueError("Apple ID is required")
+            raise ValueError(tr("msg.apple_id_required"))
         cfg["apple_id"] = apple_id
         password = secrets.pop("password", "")      # used to sign in, never stored
         if cfg.get("purge") and float(cfg.get("keep_days") or 0) < 1:
-            raise ValueError("with purge on, keep at least 1 day of photos in iCloud")
+            raise ValueError(tr("msg.purge_keep"))
         api = _connect(apple_id, password)
         prompt = None
         if getattr(api, "requires_2fa", False):
             with _lock:
                 _pending[apple_id.lower()] = api
-            prompt = {"action": "code", "field": "code", "label": "Verification code", "button": "Verify",
-                      "message": "Apple sent a 6-digit code to your trusted devices."}
+            prompt = {"action": "code", "field": "code", "label": tr("msg.code_label"), "button": tr("msg.code_button"),
+                      "message": tr("msg.code_sent")}
         elif getattr(api, "requires_2sa", False):
-            raise ValueError("this Apple ID uses the old two-step verification; switch it to two-factor authentication")
+            raise ValueError(tr("msg.old_2sa"))
         return cfg, secrets, f"iCloud: {apple_id}", prompt
 
     def _action_code(src, body):
@@ -142,15 +146,15 @@ def register(host):
         with _lock:
             api = _pending.get(apple_id.lower())
         if api is None:
-            raise ValueError("the sign-in timed out (or the server restarted): save again with your password")
+            raise ValueError(tr("msg.timed_out"))
         code = str(body.get("code") or "").strip()
         if not api.validate_2fa_code(code):
-            raise ValueError("Apple didn't accept that code")
+            raise ValueError(tr("msg.bad_code"))
         if not getattr(api, "is_trusted_session", True):
             api.trust_session()
         with _lock:
             _pending.pop(apple_id.lower(), None)
-        return {"signed_in": True, "message": "Signed in to iCloud. The session lasts about two months."}
+        return {"signed_in": True, "message": tr("msg.signed_in")}
 
     icloud_imp = Importer(host, "icloud", validate=_validate_icloud, actions={"code": _action_code},
                           default_folder="icloud/{year}")
@@ -184,14 +188,14 @@ def register(host):
             ctx.message(f"removed {n} photo(s) from iCloud that are safely here "
                         f"(in iCloud's Recently Deleted for 30 days)")
 
-    fetch.register({"id": "icloud", "label": "iCloud Photos", "available": lambda: _pyicloud()[0] is not None,
+    fetch.register({"id": "icloud", "url": False, "label": "iCloud Photos", "available": lambda: _pyicloud()[0] is not None,
                     "handles": lambda t: str(t).startswith("icloud:"), "target_key": lambda t: t,
                     "fetch": _fetch_icloud, "map_meta": map_meta})
 
     # -- Apple data export --------------------------------------------------
     def _validate_export(cfg, secrets, sid):
         if not cfg.get("path"):
-            raise ValueError("choose the export zip or the folder it's in")
+            raise ValueError(tr("msg.choose_export"))
         resolve_in_root(host, cfg["path"])
         return cfg, secrets, f"Apple export: {cfg['path']}", None
 
@@ -205,7 +209,7 @@ def register(host):
         ctx.scope = f"{src['id']}:export"
         yield from run_export_folder(ctx, export_imp, src, tmpdir, on_file, icloud.scan)
 
-    fetch.register({"id": "apple_export", "label": "Apple data export", "available": lambda: True,
+    fetch.register({"id": "apple_export", "url": False, "label": "Apple data export", "available": lambda: True,
                     "handles": lambda t: str(t).startswith("apple_export:"), "target_key": lambda t: t,
                     "fetch": _fetch_export, "map_meta": map_meta})
     host.provide_service("apple_photos_import", {"connect": _connect, "pending": _pending})

@@ -21,9 +21,7 @@ MANIFEST = {
     "id":          "barcodes",
     "name":        "Barcodes (scan + decode)",
     "version":     "1.0.0",
-    "description": "Detect barcodes/QR codes (optional YOLO model, built-in "
-                   "gradient detector fallback), decode them and mark each as "
-                   "an MWG BarCode region with its payload.",
+    "description": "Detect and decode barcodes and QR codes and save each as a BarCode region.",
     "core":        False,
     "requires":    [],
     "pip":         [],  # zxing-cpp decodes more formats; the OpenCV path always works
@@ -38,6 +36,10 @@ def register(host):
                           default="write")
 
     core = host.core
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("barcodes.<key>" in locales/) in the request's language."""
+        return core.t("barcodes." + key, None, **params)
 
     # Two 'detect.barcodes' providers (picked in the Models tab): a YOLO model
     # trained on barcodes/QR (weights in models/barcodes/detectbarcodes/ or a
@@ -115,10 +117,10 @@ def register(host):
         d = request.json or {}
         fp = host.safe_path(host.media_dir, d.get("filename", ""))
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         img = core.read_image(fp)
         if img is None:
-            return jsonify({"success": False, "error": "Decode failed."})
+            return jsonify({"success": False, "error": core.t("errors.decode_failed", None)})
         host.set_status("Scanning for barcodes...")
         res = run(core.to_bgr(img), deep=bool(d.get("deep", True)))
         host.set_status("Ready.")
@@ -126,8 +128,8 @@ def register(host):
         undec = res["detected"] - res["decoded"]
         return jsonify({"success": True, "regions": _scan.to_regions(res), "summary": summary, **res,
                         "description": ("Barcodes:\n" + summary) if summary else None,
-                        "message": (f"Barcodes: {res['detected']} found, {res['decoded']} decoded"
-                                    + (f" ({undec} not readable)" if undec else "")
+                        "message": (tr("msg.found", found=res['detected'], decoded=res['decoded'])
+                                    + (tr("msg.not_readable", n=undec) if undec else "")
                                     + (f" | {res['detector']}" if res.get("detector") else "") + ".")
                                    if res["detected"] else None})
 
@@ -135,6 +137,6 @@ def register(host):
     host.add_button("ai_tools", "barcodes", "Scan barcodes", url="/api/barcodes", feature="ai.barcodes",
                     variant="warn", busy="Scanning...", on_done="apply",
                     title="Detect barcodes and QR codes with the configured YOLO model, then decode each one. "
-                          "Codes that are found but can't be read are still marked, so you keep a note of where they are.")
+                          "Codes that can't be read are still marked.")
 
     host.logger.info("barcodes module: registered /api/barcodes")

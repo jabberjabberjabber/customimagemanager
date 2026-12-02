@@ -1,0 +1,42 @@
+{
+  "module": {
+    "name": "Library chat (KoboldCpp)",
+    "description": "Chat with the library at /chat and /chatk; the model can search, view and read files. Edits need approval."
+  },
+  "fields": {
+    "kobold_chat_rounds": {
+      "label": "Tool rounds per message",
+      "help": "1-20."
+    },
+    "kobold_chat_prompt": {
+      "label": "Extra instructions"
+    }
+  },
+  "ui": {
+    "shim": {
+      "badge_title": "Edits proposed by the chat, waiting for your approval",
+      "title": "Proposed changes",
+      "intro": "The chat only proposes edits. Nothing changes until you approve.",
+      "not_applied": "Not applied: {error}",
+      "unreachable": "Could not reach the server.",
+      "approve": "Approve",
+      "deny": "Deny",
+      "changes": {
+        "one": "{n} change to approve",
+        "other": "{n} changes to approve"
+      }
+    }
+  },
+  "down": {
+    "title": "Chat unavailable",
+    "heading": "The chat server is not running",
+    "back": "Back to the library",
+    "admin_can_start": "An admin can start it in Settings -> Kobold.",
+    "starting_or_stopped": "The model server is starting or stopped."
+  },
+  "msg": {
+    "invalid_json": "invalid JSON body",
+    "unreachable": "the model server is not reachable",
+    "no_proposal": "no such proposal"
+  }
+}

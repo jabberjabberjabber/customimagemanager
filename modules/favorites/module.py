@@ -42,9 +42,8 @@ MANIFEST = {
     "id":          "favorites",
     "name":        "Favorites",
     "version":     "1.0.0",
-    "description": "Per-user favorites: a heart on tiles and in the viewer, bulk "
-                   "favorite / unfavorite, a Favorites gallery view, the fav: "
-                   "search token and an optional tag mirror in the file.",
+    "description": "Per-user favorites: hearts on tiles and in the viewer, bulk favorite, a "
+                   "Favorites view and the fav: search token.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -74,6 +73,11 @@ def _sql_literal(s):
 def register(host):
     """! @brief Wire the favorites table, routes, enricher, search token, sort key and assets."""
     files_where = host.core.files_where
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("favorites.<key>" in locales/) in the request's language."""
+        return host.core.t("favorites." + key, None, **params)
+
     host.register_feature(FEATURE, "Favorites", section="library",
                           section_label="Library maintenance", default="write")
 
@@ -82,10 +86,7 @@ def register(host):
                         validate=lambda v: str(v or "").strip().lstrip("?"))
     host.add_settings_field(key="favorites_tag", label="Mirror favorites as tag", kind="text",
                             pane="module",
-                            help="A favorite also adds this tag to the file so it survives a "
-                                 "database rebuild; the importers write 'favorite' for Immich / "
-                                 "Google Photos favorites. Empty = keep favorites in the "
-                                 "database only.")
+                            help="Survives a database rebuild. Empty = off.")
 
     def _tag():
         """! @brief The mirror tag, or '' when the mirror is off."""
@@ -256,7 +257,7 @@ def register(host):
         q = (request.args.get("q") or "").strip()
         if q.lower().startswith("sem:") or q.startswith("~"):
             return jsonify({"success": False,
-                            "error": "Favorites can't show a semantic (sem:/~) search; switch to the grid."}), 400
+                            "error": tr("msg.no_semantic")}), 400
         where_sql, params, _text, _structured = files_where(
             q, (request.args.get("folder") or "").strip(), (request.args.get("album") or "").strip())
         params = list(params)

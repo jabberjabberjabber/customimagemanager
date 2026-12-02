@@ -34,8 +34,8 @@ MANIFEST = {
     "id":          "ftp",
     "name":        "FTP server",
     "version":     "1.0.0",
-    "description": "Browse, download and upload the library over FTP / FTPS with the app's accounts "
-                   "(cameras and scanners that upload over FTP included).",
+    "description": "Browse, download and upload the library over FTP / FTPS with the app's "
+                   "accounts.",
     "core":        False,
     "requires":    ["auth"],
     "pip":         ["pyftpdlib"],
@@ -241,7 +241,7 @@ def register(host):
     host.add_route("/api/ftp/status", api_status, feature="settings." + TAB)
     host.add_route("/api/ftp/restart", api_restart, methods=["POST"], feature="settings." + TAB, level="write")
     host.add_settings_section(TAB, "server", status_url="/api/ftp/status", poll=5,
-                              text="Changes take effect when saved. Accounts sign in with their password, or an API key "
+                              text="Accounts sign in with their password, or an API key "
                                    "as the password (needed for accounts with a second factor). Uploads go through the upload queue.",
                               actions=[{"id": "restart", "label": "Restart server", "url": "/api/ftp/restart",
                                         "title": "Restart the FTP server with the saved settings"}])

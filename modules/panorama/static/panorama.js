@@ -15,6 +15,7 @@
  */
 (function () {
   "use strict";
+  const T = (k, p) => _t("panorama.ui." + k, p);
   const FEATURE = "panorama";
   const MODE = "pano";
   const $ = id => document.getElementById(id);
@@ -80,10 +81,11 @@
       // texture v runs bottom-up: the crop's bottom edge measured from the full pano's bottom
       const bottom = pano.full_h - top - pano.crop_h;
       tex.offset.set(-left / pano.crop_w, -bottom / pano.crop_h);
-      $("pano_info").textContent = `partial sphere ${pano.crop_w}x${pano.crop_h} of ${pano.full_w}x${pano.full_h}`;
+      $("pano_info").textContent = T("partial", { w: pano.crop_w, h: pano.crop_h, fw: pano.full_w, fh: pano.full_h });
     } else {
       tex.repeat.set(1, 1); tex.offset.set(0, 0);
-      $("pano_info").textContent = pano && pano.source === "aspect" ? "wide picture shown as a sphere" : "photo sphere";
+      $("pano_info").textContent = T(pano && pano.source === "aspect" ? "info_aspect"
+        : pano && pano.source === "spherical" ? "info_video" : "info_sphere");
     }
     // the sphere seam sits at +x; shift so heading 0 (image centre) faces the camera
     tex.needsUpdate = true;
@@ -94,8 +96,8 @@
 
   function loadFile(file, pano, isVideo) {
     const t = initThree();
-    if (!t) { message("three.js is not loaded: run ./install.sh to fetch the vendored libraries."); return; }
-    message("Loading...");
+    if (!t) { message(T("no_three")); return; }
+    message(_t("common.loading"));
     const vid = $("pano_video");
     S.isVideo = !!isVideo;
     $("pano_videobar").classList.toggle("hidden", !isVideo);
@@ -105,9 +107,9 @@
       const tex = new t.T.VideoTexture(vid);
       tex.minFilter = t.T.LinearFilter; tex.magFilter = t.T.LinearFilter;
       placeTexture(tex, pano);
-      vid.play().then(() => message(null)).catch(() => message("Press play to start the video"));
-      $("pano_vplay").textContent = "Pause";
-      $("pano_vmute").textContent = vid.muted ? "Unmute" : "Mute";
+      vid.play().then(() => message(null)).catch(() => message(T("press_play")));
+      $("pano_vplay").textContent = T("pause");
+      $("pano_vmute").textContent = T(vid.muted ? "unmute" : "mute");
     } else {
       vid.pause(); vid.removeAttribute("src"); vid.load();
       new t.T.TextureLoader().load(fileUrl(file), tex => {
@@ -115,7 +117,7 @@
         tex.minFilter = t.T.LinearFilter;
         placeTexture(tex, pano);
         message(null);
-      }, undefined, () => message("Could not load the picture"));
+      }, undefined, () => message(T("load_failed")));
     }
     S.lon = (pano && pano.heading) || 0;
     S.lat = (pano && pano.pitch) || 0;
@@ -213,9 +215,9 @@
     try {
       if (window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission === "function") {
         const r = await window.DeviceOrientationEvent.requestPermission();
-        if (r !== "granted") { message("Motion access was refused"); return; }
+        if (r !== "granted") { message(T("motion_refused")); return; }
       }
-    } catch (e) { message("Motion access was refused"); return; }
+    } catch (e) { message(T("motion_refused")); return; }
     S.gyro = true; S.rotate = false;
     window.addEventListener("deviceorientation", onOrient);
     syncButtons();
@@ -231,8 +233,8 @@
     const r = $("pano_rotate"); if (r) r.classList.toggle("pano-on", S.rotate);
     const g = $("pano_gyro"); if (g) { g.classList.toggle("pano-on", S.gyro); g.classList.toggle("hidden", !("DeviceOrientationEvent" in window)); }
   }
-  function toggleVideo() { const v = $("pano_video"); if (v.paused) { v.play().catch(() => {}); $("pano_vplay").textContent = "Pause"; } else { v.pause(); $("pano_vplay").textContent = "Play"; } }
-  function toggleMute() { const v = $("pano_video"); v.muted = !v.muted; $("pano_vmute").textContent = v.muted ? "Unmute" : "Mute"; }
+  function toggleVideo() { const v = $("pano_video"); if (v.paused) { v.play().catch(() => {}); $("pano_vplay").textContent = T("pause"); } else { v.pause(); $("pano_vplay").textContent = T("play"); } }
+  function toggleMute() { const v = $("pano_video"); v.muted = !v.muted; $("pano_vmute").textContent = T(v.muted ? "unmute" : "mute"); }
   function syncSeek() { const v = $("pano_video"), s = $("pano_vseek"); if (v.duration && document.activeElement !== s) s.value = Math.round(1000 * v.currentTime / v.duration); }
 
   // -- mode -------------------------------------------------------------------------------
@@ -279,7 +281,7 @@
     S.meta = meta || null;
     const pano = isPano(meta);
     const btn = $("pano_btn");
-    if (btn) { btn.classList.toggle("pano-is", !!pano); btn.title = pano ? "This is a panorama: open it in the 360 viewer" : "Show this picture on a sphere anyway"; }
+    if (btn) { btn.classList.toggle("pano-is", !!pano); btn.title = T(pano ? "is_pano" : "show_anyway"); }
     if (S.open) {
       if (filename !== S.file) { S.file = filename; S.pano = pano; $("pano_title").textContent = filename.split("/").pop(); loadFile(filename, pano, videoFile(filename)); }
       return;
@@ -292,7 +294,8 @@
     const b = document.createElement("span");
     b.className = "pano-badge";
     b.textContent = "360";
-    b.title = item.pano.source === "aspect" ? "Wide picture: opens on a sphere" : "Photo sphere";
+    b.title = T(item.pano.source === "aspect" ? "tile_aspect"
+      : item.pano.source === "spherical" ? "tile_video" : "tile_sphere");
     tile.appendChild(b);
   }
 
@@ -307,7 +310,7 @@
       registerMediaMode({ id: MODE, centreId: "pano_viewer", controlsTab: "main", tabs: ["main", "exif", "iptc", "xmp"] });
     if (typeof registerControlButton === "function")
       registerControlButton("viewer_toggles", { label: "360", id: "pano_btn", variant: "tertiary", feature: FEATURE,
-        onclick: "CIMPanorama.open()", cls: "pano-btn", title: "Show this picture on a sphere" });
+        onclick: "CIMPanorama.open()", cls: "pano-btn", title: T("btn_title") });
     if (typeof registerFileMetaHook === "function") registerFileMetaHook(onMeta);
     if (typeof registerGalleryTileHook === "function") registerGalleryTileHook(tileHook);
     loadSettings();

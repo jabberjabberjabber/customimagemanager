@@ -325,3 +325,17 @@ def test_quoted_search_token_core(app):
     text, where, params, structured = app._parse_search('location:"north carolina" cat')
     assert text == "cat"
     assert ("metadata", 'location:"north carolina"') in structured
+
+
+def test_why_place_names_are_off(monkeypatch):
+    """"Not installed" only when the app's Python can't find it; an import failure (numpy /
+    scipy) says so with the error, so reinstalling reverse_geocode isn't the fix offered."""
+    import sys, importlib.util
+    import optional_deps
+    from modules.map import places
+    monkeypatch.setattr(places, "_HAVE_RGC", False)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None)
+    assert sys.executable in places.why_unavailable() and "not installed" in places.why_unavailable()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: object())
+    monkeypatch.setitem(optional_deps.ERRORS, "reverse_geocode", "ImportError: numpy.core.multiarray failed")
+    assert "fails to import: ImportError: numpy" in places.why_unavailable()

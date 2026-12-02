@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "MoveNet",
+    "description": "Google MoveNet (lightning / thunder, single or multi-pose) TFLite body pose, 17 COCO keypoints. Tiny and CPU-fast."
+  }
+}

@@ -35,9 +35,7 @@ MANIFEST = {
     "id":          "pose",
     "name":        "Pose (skeleton)",
     "version":     "1.0.0",
-    "description": "Estimate body-pose skeletons (YOLO) and wholebody (RTMPose) "
-                   "on images, draw them on the canvas, and run pose over a "
-                   "bulk selection. Uses the selected 'pose' capability provider.",
+    "description": "Body and whole-body pose estimation, drawn on the canvas and runnable in bulk.",
     "core":        False,          # ultralight ships without it
     "requires":    [],             # soft-needs a 'pose' provider; degrades if none
     "pip":         [],  # hosts the pose sweep; its own RTMPose provider needs rtmlib, other providers ship their deps
@@ -104,6 +102,8 @@ def register(host):
                 out.append(t)
         return out
     host.provide_service("pose.tokens", _tokens)
+    # a COCO-17 / 133 skeleton's learner tokens, for providers that convert to COCO first
+    host.provide_service("pose.coco_tokens", _pose_core.tokens)
 
     # T-pose aggregation for core's person estimator (fn(skeletons) -> dict|None).
     host.provide_service("pose.tpose", lambda skeletons: _pose_core.aggregate_tpose(
@@ -146,6 +146,11 @@ def register(host):
 
     core = host.core        # image decode + metadata IO handed over by the app
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("pose.<key>" in locales/) in the request's
+        language."""
+        return core.t("pose." + key, None, **params)
+
     # Pose itself lives in the sidecar (update_file set pose); this marker is
     # what lets the background sweep find images not yet posed by a model
     # without opening every XMP.
@@ -172,13 +177,26 @@ def register(host):
                          set={"model": model, "people": len((pose_data or {}).get("people") or []),
                               "updated": time.time()})
 
+    ## @brief Pose for an image another scan already decoded (the person pipeline's Body
+    # pose step): estimate with the picked provider, store it linked to the body regions,
+    # and mark the file so the background sweep below does not estimate it again.
+    def _run_image(rel, fp, img_bgr):
+        pose_data = _estimate(host, img_bgr)
+        if pose_data.get("note") and not pose_data.get("people"):
+            raise RuntimeError(pose_data["note"])
+        _store(fp, pose_data)
+        _mark(rel, pose_data)
+        return len(pose_data.get("people") or [])
+    host.provide_service("pose.run_image", _run_image)
+
     ## @brief Background sweep (Models -> Pose -> "Run in background").
-    def _bg_pending(db, n):
+    def _bg_pending(db, n, after=""):
         model = host.broker.selected_id("pose", "bg") or ""
         return [r["rel_path"] for r in db.execute(
             "SELECT f.rel_path FROM files f LEFT JOIN pose_runs p ON p.rel_path=f.rel_path AND p.model=? "
             "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='') "
-            "AND p.rel_path IS NULL ORDER BY f.rel_path LIMIT ?", (model, n)).fetchall()]
+            "AND p.rel_path IS NULL AND f.rel_path > ? ORDER BY f.rel_path LIMIT ?",
+            (model, after, n)).fetchall()]
 
     def _bg_run(rel, fp, handle):
         img = core.read_image(fp)
@@ -189,17 +207,25 @@ def register(host):
             raise RuntimeError(pose_data["note"])
         _store(fp, pose_data)
         _mark(rel, pose_data, host.broker.selected_id("pose", "bg"))
-    host.add_background_sweep("pose", _bg_pending, _bg_run)
+    def _bg_progress(db):
+        model = host.broker.selected_id("pose", "bg") or ""
+        total = db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image' "
+                           "AND (comic_folder IS NULL OR comic_folder='')").fetchone()[0]
+        done = db.execute(
+            "SELECT COUNT(DISTINCT f.rel_path) FROM files f JOIN pose_runs p ON p.rel_path=f.rel_path AND p.model=? "
+            "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='')", (model,)).fetchone()[0]
+        return {"done": done, "total": total}
+    host.add_background_sweep("pose", _bg_pending, _bg_run, progress=_bg_progress)
 
     # -- POST /api/pose ---------------------------------------------------
     def api_pose():
         fn = (request.json or {}).get("filename", "")
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         img = core.read_image(fp)
         if img is None:
-            return jsonify({"success": False, "error": "Decode failed."})
+            return jsonify({"success": False, "error": core.t("errors.decode_failed", None)})
         host.set_status("Estimating pose...")
         pose_data = _estimate(host, core.to_bgr(img))
         _store(fp, pose_data)
@@ -208,7 +234,7 @@ def register(host):
         if not pose_data.get("people"):
             return jsonify({"success": True, "pose": pose_data,
                             "note": pose_data.get("note",
-                                    "No people detected (or pose model unavailable).")})
+                                    tr("msg.no_people"))})
         return jsonify({"success": True, "pose": pose_data})
 
     # -- POST /api/bulk_pose ----------------------------------------------
@@ -244,7 +270,7 @@ def register(host):
         fn = d.get("filename", "")
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         meta = core.read_metadata(fp)
         ri = d.get("region_index", None)
         if ri is None:

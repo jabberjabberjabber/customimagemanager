@@ -198,6 +198,10 @@ def register(host):
     lock = threading.Lock()
     git_cache = {}
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("version.<key>" in locales/) in the request's language."""
+        return host.core.t("version." + key, None, **params)
+
     host.register_feature(FEATURE, "Version & updates", section="admin", section_label="Admin",
                           default="read")
     host.add_config_key("version_check_enabled", default=True, validate=lambda v: bool(v))
@@ -296,28 +300,28 @@ def register(host):
     def _info_section():
         """! @brief The "About" section: version, commit, build date, latest release, last check."""
         p = payload()
-        rows = [{"label": "Version", "value": p["version"]}]
+        rows = [{"label": tr("info.version"), "value": p["version"]}]
         if p["commit"]:
-            rows.append({"label": "Commit", "value": p["commit"]})
+            rows.append({"label": tr("info.commit"), "value": p["commit"]})
         if p["date"]:
-            rows.append({"label": "Built", "value": p["date"]})
+            rows.append({"label": tr("info.built"), "value": p["date"]})
         latest = p["latest"]
         if latest["version"] or latest["sha"]:
             what = latest["version"] or latest["sha"][:7]
             if latest["date"]:
                 what += " (%s)" % latest["date"][:10]
-            what += " - update available" if p["update_available"] else " - up to date"
-            row = {"label": "Latest release" if latest["version"] else "Latest commit", "value": what}
+            what += tr("info.update_available") if p["update_available"] else tr("info.up_to_date")
+            row = {"label": tr("info.latest_release") if latest["version"] else tr("info.latest_commit"), "value": what}
             if latest["url"]:
                 row["url"] = latest["url"]
             rows.append(row)
         elif p["error"]:
-            rows.append({"label": "Latest release", "value": "check failed: %s" % p["error"]})
+            rows.append({"label": tr("info.latest_release"), "value": tr("info.check_failed", error=p["error"])})
         else:
-            rows.append({"label": "Latest release", "value": "not checked yet"})
-        rows.append({"label": "Last checked", "value": p["checked_at"] or "never"})
-        rows.append({"label": "Changelog", "value": "%d releases" % len(parse_changelog(read_changelog()))})
-        return {"id": "about", "title": "About", "rows": rows}
+            rows.append({"label": tr("info.latest_release"), "value": tr("info.not_checked")})
+        rows.append({"label": tr("info.last_checked"), "value": p["checked_at"] or tr("info.never")})
+        rows.append({"label": tr("info.changelog"), "value": tr("info.n_releases", n=len(parse_changelog(read_changelog())))})
+        return {"id": "about", "title": tr("info.about"), "rows": rows}
     host.on("info.sections", _info_section)
 
     # -- the `about` service --------------------------------------------------------

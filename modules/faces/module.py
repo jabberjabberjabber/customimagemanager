@@ -1,36 +1,41 @@
 """! @file
 @brief Faces module - face detection, identity embedding (ArcFace/insightface),
-3D face shape, and the drawn-face gate.
+and 3D face shape.
 ======================================================================
 Model picks (Settings -> Models):
   detect.faces   YOLO face weights from the face registry (sizes n/s/m/l,
-                 custom .pt), fetched into models/face/yolo on first use.
-                 The handle applies this module's post-filter (min 32 px,
-                 optional drawn-face rejection).
+                 custom .pt; run by the yolo module), plus two providers
+                 here that also give 5 landmarks per face: SCRFD (the
+                 recognition pack's own detector) and YuNet (OpenCV). Every handle
+                 applies this module's post-filter (min 32 px).
+  detect.persons cheetah: insightface 2.x person packages run on the app's own
+                 runtime (onnxruntime providers or torch): body boxes with their
+                 ReID vector and the face bound to each
+                 (the bodies module serves embed.bodies 'cheetah' from it)
   embed.faces    identity vectors: insightface packs (buffalo_* / antelope)
                  as types of one provider, plus the cv2 appearance fallback.
   face.shape     3D face-shape estimators (deep3d / insight3d / landmarks3d).
 
-Everything the people machinery in the core still needs (embedding, drawn
-scoring, clustering, shape aggregation, model errors) is exposed as the
+Everything the people machinery in the core still needs (embedding,
+clustering, shape aggregation, model errors) is exposed as the
 "faces" service so the core never imports this package.
 """
 from flask import jsonify
 
 from modules.model_broker import NoProviderError
-from . import facelib, registry, mesh
+from . import facelib, registry, mesh, yunet, cheetah
 import common
+import model_registry
 
 MANIFEST = {
     "id":          "faces",
     "name":        "Faces (detect, identify, shape)",
     "version":     "1.0.0",
-    "description": "Face detection (YOLO-face), ArcFace identity embeddings via "
-                   "insightface, 3D face shape and the drawn-face filter.",
+    "description": "Face detection, identity embeddings, gender / age and 3D face shape.",
     "core":        False,
     "requires":    [],
     "pip":         ["insightface"],  # recognition is insightface; YOLO face detectors need ultralytics
-    "pip_optional": ["ultralytics", "scipy"],
+    "pip_optional": ["ultralytics", "scipy", "onnx", "onnx2torch"],
     "assets":      [],
 }
 
@@ -41,26 +46,21 @@ def register(host):
     core = host.core
 
     # -- settings this module owns -----------------------------------------
-    host.add_config_key("face_reject_drawn", default=True, validate=bool)
-    host.add_config_key("face_drawn_thresh", default=facelib.DRAWN_THRESH,
-                        validate=lambda v: max(0.0, min(1.0, float(v))))
+    # (the drawn / cartoon pixel check is gone: it judged flat colours, so dolls,
+    # statues, stuffed toys and 3D renders passed and flat-lit real faces didn't.
+    # A cluster marked "Not a real person" in People keeps its look-alikes out.)
     host.add_config_key("face_weights", default="")
-    host.add_settings_field(key="face_reject_drawn", label="Reject drawn/cartoon faces",
-                            kind="toggle", pane="module",
-                            help="Illustrated faces never cluster to a stable identity.")
-    host.add_settings_field(key="face_drawn_thresh", label="Drawn-face threshold (0-1)",
-                            kind="number", pane="module")
 
     # -- capabilities ------------------------------------------------------
     host.declare_capability(
-        "embed.faces", label="Face identity",
+        "embed.faces", label="Face identity", group="people",
         summary="Identity embedding per face box (ArcFace-style); vectors in one "
                 "space cluster by person.",
         input="embed(img_bgr, boxes, want_shape=False) - normalized center-form boxes",
         output="(vectors: list[np.ndarray|None], mode: 'arcface'|'appearance', "
                "shapes: list[np.ndarray|None] when want_shape)")
     host.declare_capability(
-        "face.shape", label="Face 3D shape",
+        "face.shape", label="Face 3D shape", group="people",
         summary="Aggregate a person's face crops into a neutral 3D face mesh.",
         input="estimate_shape(crops: list[(img_bgr, box)]) - several views",
         output="{vertices, faces, ...} mesh dict or None when too few clean fits")
@@ -76,33 +76,120 @@ def register(host):
     def _detector_path():
         return facelib.ensure_face_detector(registry.resolve_detector_id(_detector_id()))
 
-    _FRAME = {"cx": 0.5, "cy": 0.5, "w": 1.0, "h": 1.0}
 
     def _filter(img_bgr, boxes):
-        """! @brief Drop sub-32px boxes and (optionally) drawn faces; label the rest.
-        Every kept box carries `_drawn` = max(crop score, whole-frame score):
-        an illustration is far easier to recognise at frame level than inside
-        a small face crop, and the people module stores the score so the tab
-        can hide / retune without a rescan."""
+        """! @brief Drop sub-32px boxes; label the rest."""
         H, W = img_bgr.shape[:2]
-        reject = bool(host.config.get("face_reject_drawn"))
-        thresh = float(host.config.get("face_drawn_thresh") or facelib.DRAWN_THRESH)
-        out, frame = [], None
+        out = []
         for b in boxes:
             if b["w"] * W < 32 or b["h"] * H < 32:
-                continue
-            if frame is None:
-                frame = facelib.drawn_score(img_bgr, _FRAME)
-            b["_drawn"] = max(facelib.drawn_score(img_bgr, b), frame)
-            if reject and thresh < 1.0 and b["_drawn"] >= thresh:
                 continue
             b["class_name"] = "face"
             out.append(b)
         return out
 
-    # The detect.faces provider itself is the yolo module's (it is the
+    # The YOLO detect.faces provider is the yolo module's (it is the
     # ultralytics runtime); it takes the weights and the filter from the
     # service below. face_weights (custom .pt) is the picker setting it shows.
+    # The landmark-giving detectors live here: their boxes carry `kps`, so
+    # recognition aligns on them without detecting the face a second time.
+    host.add_config_key("cheetah_pack", default="cheetah_s",
+                        validate=lambda v: v if v in cheetah.PACKS else "cheetah_s")
+    host.add_config_key("cheetah_runtime", default="auto",
+                        validate=lambda v: v if v in cheetah.RUNTIMES else "auto")
+    # Cheetah's package and runtime are the provider's own settings (Models -> People
+    # detection -> Cheetah), not this module's: they pick a model
+    _cheetah_settings = [
+        {"key": "cheetah_pack", "label": "Package", "kind": "select",
+         "options": [{"value": "cheetah_s", "label": "cheetah_s (small, ~29 MB)"},
+                     {"value": "cheetah_l", "label": "cheetah_l (large)"}],
+         "help": "Person detector + body ReID behind the cheetah providers and the "
+                 "person pipeline's cheetah backend."},
+        {"key": "cheetah_runtime", "label": "Runtime", "kind": "select",
+         "options": [{"value": "auto", "label": "Auto (torch on AMD / ROCm, else onnxruntime)"},
+                     {"value": "onnx", "label": "onnxruntime (the app's providers: MIGraphX / CUDA / CPU)"},
+                     {"value": "torch", "label": "torch (needs onnx2torch; the app's torch device)"}],
+         "help": "Use the app's runtime instead of insightface's (CPU / CUDA only)."},
+    ]
+
+    def _cheetah_faces(img):
+        """! @brief Faces for cheetah's face-body binding when no face list is handed in:
+        the recognition pack's SCRFD ([] without a pack)."""
+        try:
+            return facelib.scrfd_detect(img)
+        except RuntimeError:
+            return []
+
+    def _cheetah_ready():
+        """! @brief Point the cheetah runner at the picked package / runtime and load it;
+        raises with the reason."""
+        cheetah.configure(host.config.get("cheetah_pack") or "cheetah_s",
+                          host.config.get("cheetah_runtime") or "auto", _cheetah_faces)
+        if cheetah._load() is None:
+            raise RuntimeError(cheetah.error() or cheetah.reason() or "cheetah unavailable")
+
+    def _scrfd_loader():
+        """! @brief detect.faces 'scrfd' handle: the recognition pack's own detector."""
+        if not facelib.have_identity_embedder():
+            raise RuntimeError(facelib.face_model_error() or "insightface pack unavailable")
+
+        def run(img_bgr, *a, conf=0.5, **k):
+            """! @brief Boxes for one image, through this module's face filter."""
+            c = common.coerce_bgr(img_bgr)
+            return _filter(c, facelib.scrfd_detect(c, conf=conf)) if c is not None else []
+        run.registry_key = facelib.INSIGHT_KEY
+        return run
+
+    def _yunet_loader():
+        """! @brief detect.faces 'yunet' handle (fetches the weights once)."""
+        if not yunet.weights_path():
+            raise RuntimeError(yunet.error() or "YuNet weights unavailable")
+
+        def run(img_bgr, *a, conf=0.6, **k):
+            """! @brief Boxes for one image, through this module's face filter."""
+            c = common.coerce_bgr(img_bgr)
+            return _filter(c, yunet.detect(c, conf=max(0.3, float(conf or 0.6)))) if c is not None else []
+        return run
+
+    host.provide_model(
+        "detect.faces", "scrfd", label="SCRFD (insightface pack)", family="insightface",
+        speed="accurate", supports_conf=True,
+        note="The recognition pack's own detector (det_10g in buffalo_l, det_500m in s/sc): "
+             "boxes + 5 landmarks, best recall on small / profile faces, and no extra model "
+             "to load since recognition already holds it. Non-commercial weights.",
+        loader=_scrfd_loader, transform=None,
+        available=registry._have_insightface, reason="pip install insightface onnxruntime",
+        cost_mb=0, gpu=model_registry.on_gpu())
+    host.provide_model(
+        "detect.faces", "yunet", label="YuNet (OpenCV)", family="OpenCV",
+        speed="fast", supports_conf=True,
+        note="230 KB OpenCV-zoo detector run by cv2 itself: boxes + 5 landmarks, quick on "
+             "CPU, MIT-licensed weights. Weaker than SCRFD on tiny faces.",
+        loader=_yunet_loader, transform=None,
+        available=yunet.available, reason="needs OpenCV >= 4.5.4 (cv2.FaceDetectorYN)",
+        cost_mb=5, gpu=False)
+    def _cheetah_persons_loader():
+        """! @brief detect.persons 'cheetah' handle; boxes carry their body vector."""
+        _cheetah_ready()
+
+        def run(img_bgr, *a, conf=0.4, **k):
+            """! @brief Person boxes for one image."""
+            c = common.coerce_bgr(img_bgr)
+            if c is None:
+                return []
+            return [p for p in cheetah.analyze(c)["persons"] if p.get("conf", 1) >= (conf or 0)]
+        run.registry_key = cheetah.KEY
+        return run
+
+    host.provide_model(
+        "detect.persons", "cheetah", label="Cheetah people (insightface 2.x)", family="insightface",
+        speed="balanced", settings=_cheetah_settings,
+        note="Person boxes from insightface's cheetah package (run on the app's own runtime); "
+             "each box carries its body ReID vector and the face bound to it, so body "
+             "identity needs no second model.",
+        loader=_cheetah_persons_loader, transform=None,
+        available=cheetah.available, reason=cheetah.reason, cost_mb=400, gpu=model_registry.on_gpu())
+
 
     # -- embed.faces: insightface packs + appearance fallback --------------
     def _pack():
@@ -147,10 +234,10 @@ def register(host):
         ("deep3d", "Deep3DFaceRecon", lambda: mesh._load_deep3d() is not None,
          "Full 3DMM regression (BFM basis). Not implemented yet - " + mesh.DEEP3D_REASON + ".",
          mesh.DEEP3D_REASON),
-        ("insight3d", "insightface 3D", lambda: mesh._load_insight3d() is not None,
+        ("insight3d", "insightface 3D", mesh.have_insight3d,
          "Morphable-model fit via insightface's face3d; needs its cython mesh extension "
-         "built and BFM.mat in models/face3d.",
-         mesh.insight3d_reason),
+         "built and BFM.mat in models/face3d (fetched on first use).",
+         mesh.insight3d_static_reason),
         ("landmarks3d", "Landmarks (fast)", mesh._have_landmarks3d,
          "Similarity-aligned 3D landmarks only. Always available with a buffalo pack.",
          "needs a loadable insightface buffalo pack"),
@@ -184,14 +271,23 @@ def register(host):
         "detector_options": lambda: [{"value": "", "label": "Stock (size)"}] +
                                     [{"value": d["id"], "label": d["label"]}
                                      for d in registry.list_detectors() if d.get("custom")],
+        "analyze_faces": facelib.analyze_faces,
+        "face_attributes": facelib.face_attributes,
+        "have_attributes": facelib.have_attributes,
+        "refine_kps": facelib.refine_kps,
+        "scrfd_detect": facelib.scrfd_detect,
+        "yunet_detect": yunet.detect,
+        "cheetah_available": cheetah.available,
+        "cheetah_ready": _cheetah_ready,
+        "cheetah_analyze": cheetah.analyze,
+        "cheetah_runtime": cheetah.resolved_runtime,
+        "cheetah_reid": cheetah.reid,
+        "cheetah_registry_key": lambda: cheetah.KEY,
         "insight_registry_key": facelib.insight_registry_key,
         "have_identity_embedder": facelib.have_identity_embedder,
         "recognition_model": facelib.recognition_model,
         "face_model_error": facelib.face_model_error,
         "device_desc": facelib.device_desc,
-        "is_drawn": facelib.is_drawn,
-        "drawn_score": facelib.drawn_score,
-        "DRAWN_THRESH": facelib.DRAWN_THRESH,
         "DEFAULT_EPS": facelib.DEFAULT_EPS,
         "cluster": facelib.cluster,
         "face_shape": facelib.face_shape,

@@ -75,11 +75,11 @@
   async function sha256(file) {
     const subtle = window.crypto && window.crypto.subtle;
     if (!subtle || typeof file.arrayBuffer !== 'function') {
-      batch.notes.add('Validation skipped: this browser offers no sha256 here (it needs https).');
+      batch.notes.add(_t('upload.no_sha256'));
       return null;
     }
     if (file.size > HASH_MAX) {
-      batch.notes.add('Validation skipped for files over 1 GB.');
+      batch.notes.add(_t('upload.too_big_to_hash'));
       return null;
     }
     const buf = await subtle.digest('SHA-256', await file.arrayBuffer());
@@ -188,7 +188,7 @@
         try { j = await (big ? sendChunked(it) : sendSmall(it)); break; }
         catch (e) {
           if (e.status !== 507) throw e;
-          const note = `Waiting for storage: ${e.message}. Uploads carry on by themselves when space is freed.`;
+          const note = _t('upload.waiting_storage', { reason: e.message });
           batch.notes.add(note); progress();
           await sleep(Math.max(15000, (e.retryAfter || 0) * 1000) || STORAGE_WAIT_MS);
           batch.notes.delete(note);
@@ -206,7 +206,7 @@
       it.error = e && e.message || String(e);
       it.sent = 0;
       failed.push(it);
-      toast(`Upload failed: ${it.file.name}: ${it.error}`);
+      toast(_t('upload.failed_file', { name: it.file.name, error: it.error }));
     }
     progress();
   }
@@ -227,14 +227,14 @@
     const n = batch.items.length;
     if (!n) return;
     const errs = batch.items.filter(it => it.error);
-    let msg = `Uploaded ${batch.done} of ${n} file${n === 1 ? '' : 's'}`;
-    if (batch.dup) msg += `, ${batch.dup} already there`;
-    if (batch.queued) msg += `, ${batch.queued} queued`;
+    let msg = _tn('upload.summary', n, { done: batch.done });
+    if (batch.dup) msg += ', ' + _t('upload.summary_dup', { n: batch.dup });
+    if (batch.queued) msg += ', ' + _t('upload.summary_queued', { n: batch.queued });
     if (batch.unpacked || batch.skipped)
-      msg += `, archives unpacked: ${batch.unpacked} file${batch.unpacked === 1 ? '' : 's'} queued` +
-             (batch.skipped ? `, ${batch.skipped} skipped (not a type the library takes)` : '');
+      msg += ', ' + _t('upload.summary_unpacked', { n: batch.unpacked }) +
+             (batch.skipped ? ', ' + _t('upload.summary_skipped', { n: batch.skipped }) : '');
     // the summary replaces the per-file toast: keep the first reason in it
-    if (errs.length) msg += `, ${errs.length} failed (${errs[0].file.name}: ${errs[0].error})`;
+    if (errs.length) msg += ', ' + _t('upload.summary_failed', { n: errs.length, name: errs[0].file.name, error: errs[0].error });
     toast(msg);
     batch.items = []; batch.done = batch.dup = batch.queued = batch.unpacked = batch.skipped = 0;
     progress();
@@ -327,21 +327,21 @@
     let html = '';
     if (busy) {
       html += `<div class="flex justify-between text-[11px] text-gray-400"><span id="upload_progress_text">`
-        + `Uploading ${finished}/${items.length} - ${human(sent)} of ${human(total)}</span><span>${pct}%</span></div>`
+        + _t('upload.progress', { done: finished, total: items.length, sent: human(sent), size: human(total) }) + `</span><span>${pct}%</span></div>`
         + `<div class="h-1.5 bg-gray-700 rounded overflow-hidden"><div id="upload_progress_bar" `
         + `class="h-full bg-blue-500" style="width:${pct}%"></div></div>`;
     }
     for (const n of batch.notes) html += `<div class="text-[11px] text-amber-400 mt-1">${esc(n)}</div>`;
     if (failed.length) {
       html += `<div id="upload_failures" class="mt-1 text-[11px]">`
-        + `<div class="flex items-center gap-2 text-red-400"><span>${failed.length} failed</span>`
-        + `<button class="ml-auto underline" onclick="CIMUpload.retryAll()">Retry all</button>`
-        + `<button class="underline text-gray-400" onclick="CIMUpload.dismiss()">Dismiss</button></div>`;
+        + `<div class="flex items-center gap-2 text-red-400"><span>${_t('upload.failed_count', { n: failed.length })}</span>`
+        + `<button class="ml-auto underline" onclick="CIMUpload.retryAll()">${_t('upload.retry_all')}</button>`
+        + `<button class="underline text-gray-400" onclick="CIMUpload.dismiss()">${_t('upload.dismiss')}</button></div>`;
       failed.forEach((it, i) => {
         html += `<div class="upload-failed flex items-center gap-2" title="${esc(it.error)}">`
           + `<span class="truncate flex-1 text-gray-300">${esc(joinFolder(it.folder, it.file.name))}</span>`
           + `<span class="truncate text-red-400 max-w-[50%]">${esc(it.error)}</span>`
-          + `<button class="underline text-blue-400" onclick="CIMUpload.retry(${i})">Retry</button></div>`;
+          + `<button class="underline text-blue-400" onclick="CIMUpload.retry(${i})">${_t('common.retry')}</button></div>`;
       });
       html += '</div>';
     }
@@ -376,7 +376,7 @@
       dz.addEventListener('drop', async e => {
         if (!e.dataTransfer) return;
         try { await enqueue(await itemsFromDrop(e.dataTransfer)); }
-        catch (err) { toast(`Upload failed: ${err && err.message || err}`); }
+        catch (err) { toast(_t('upload.failed', { error: err && err.message || err })); }
       }, false);
     }
     for (const id of ['file_input', 'folder_input']) {

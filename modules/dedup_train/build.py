@@ -40,9 +40,14 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
+import imagecodecs
 import numpy as np
 
+from optional_deps import optional_import
+
 from . import synth
+
+cv2, _HAVE_CV2 = optional_import("cv2")
 from modules.dedup_cnn import dup_cnn as dc
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".jxl", ".avif"}
@@ -91,12 +96,9 @@ def _decode_worker(args):
     than a crop are used whole, upscaled. None when unusable. Standalone on
     purpose: no app state crosses the process boundary."""
     path, side = args
-    import cv2
-    import numpy as np
     try:
         low = path.lower()
         if low.endswith((".jxl", ".avif")):
-            import imagecodecs
             with open(path, "rb") as f:
                 data = f.read()
             img = imagecodecs.jpegxl_decode(data) if low.endswith(".jxl") else imagecodecs.avif_decode(data)

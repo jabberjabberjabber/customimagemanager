@@ -237,3 +237,102 @@ def test_about_negative_terms_cap_and_auto(app, client, host, about_lib):
     finally:
         prov.embed_text = orig
     assert calls == []                                      # served from the cache above
+
+
+def test_progress_route(client, ungated):
+    j = client.get("/api/embedding/progress").get_json()
+    assert j["success"], j
+    assert j["done"] <= j["total"] and j["left"] == j["total"] - j["done"], j
+    assert {"space", "background", "failed", "pct"} <= set(j), j
+
+
+def test_sweep_pending_passes_over_failed_files(app, monkeypatch):
+    """! @brief Failures at the head of the order must not hide the work after them
+    (the claim window used to fill with them and the sweep idled for good)."""
+    import types
+    h = app.module_host
+    sw = h.background_sweeps.get("embed")
+    assert sw and sw["takes_skip"]
+    db = app._db()
+    rows = [f"zz_sweep_skip/{i}.jxl" for i in range(3)]
+    db.executemany("INSERT OR IGNORE INTO files(rel_path, media_kind) VALUES(?, 'image')", [(r,) for r in rows])
+    db.commit()
+    fake = types.SimpleNamespace(model=types.SimpleNamespace(space="sweep-test-space"))
+    monkeypatch.setattr(h, "request_model", lambda *a, **k: fake)
+    allp = sw["pending"](db, 10 ** 6)
+    assert len(allp) >= 3
+    assert sw["pending"](db, 1, skip=set(allp[:-1])) == allp[-1:]
+    assert sw["pending"](db, 2, skip=set(allp)) == []
+    db.executemany("DELETE FROM files WHERE rel_path=?", [(r,) for r in rows])
+    db.commit()
+
+
+def test_sweep_batch_embeds_in_one_call_and_skips_only_failures(app, monkeypatch):
+    """! @brief The background sweep sends a batch through .batch once, stores every
+    vector, and reports only the files that failed (not the whole batch)."""
+    import os
+    import types
+    import numpy as np
+    from cimtest import png_bytes
+    h = app.module_host
+    sw = h.background_sweeps["embed"]
+    assert sw["batch"] > 1
+    db = app._db()
+    folder = os.path.join(app.MEDIA_DIR, "zz_sweep_batch")
+    os.makedirs(folder, exist_ok=True)
+    good = []
+    for i in range(3):
+        rel = f"zz_sweep_batch/{i}.png"
+        with open(os.path.join(app.MEDIA_DIR, rel), "wb") as f:
+            f.write(png_bytes(seed=7400 + i))
+        good.append(rel)
+    bad = "zz_sweep_batch/missing.png"
+    db.executemany("INSERT OR IGNORE INTO files(rel_path, media_kind) VALUES(?, 'image')",
+                   [(r,) for r in good + [bad]])
+    db.commit()
+    calls = []
+
+    def single(img):
+        raise AssertionError("batch path not used")
+
+    def batch(imgs):
+        calls.append(len(imgs))
+        return [np.ones(8, np.float32) * (k + 1) for k in range(len(imgs))]
+    single.batch = batch
+    single.model = types.SimpleNamespace(space="sweep-batch-space")
+    try:
+        try:
+            import threading
+            box = {}
+            def go():
+                try:
+                    sw["run"](good + [bad], [None] * 4, single)
+                except Exception as e:
+                    box["e"] = e
+            t = threading.Thread(target=go); t.start(); t.join()   # like a worker thread
+            if "e" in box:
+                raise box["e"]
+            raised = None
+        except Exception as e:
+            raised = e
+        assert calls == [3], repr(raised)
+        assert raised is not None and list(getattr(raised, "failed", [])) == [bad]
+        n = db.execute("SELECT COUNT(*) FROM image_embeddings WHERE model='sweep-batch-space'").fetchone()[0]
+        assert n == 3
+    finally:
+        db.execute("DELETE FROM image_embeddings WHERE model='sweep-batch-space'")
+        db.executemany("DELETE FROM files WHERE rel_path=?", [(r,) for r in good + [bad]])
+        db.commit()
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+
+def test_library_scan_pages_by_key_without_a_sort(app):
+    """! @brief The library scan (search, about:, clustering) pages (model, dim, rel_path)
+    straight off an index. With OFFSET paging and only a (model, dim) index every page
+    sorted the whole space, vector blobs included, in an in-memory temp b-tree:
+    quadratic over the library and peaking near the size of all its vectors."""
+    db = app._db()
+    plan = " ".join(r[3] for r in db.execute(
+        "EXPLAIN QUERY PLAN SELECT rel_path, vec FROM image_embeddings WHERE model=? AND dim=? "
+        "AND rel_path>? ORDER BY rel_path LIMIT ?", ("m", 8, "", 4)))
+    assert "idx_emb_model_path" in plan and "TEMP B-TREE" not in plan, plan

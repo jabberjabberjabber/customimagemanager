@@ -1,0 +1,53 @@
+{
+  "module": {
+    "name": "Revision history",
+    "description": "Versions of documents and media: upload a new version of a file, see who changed it when, download or restore any earlier version."
+  },
+  "ui": {
+    "not_available": "Not available.",
+    "upload_heading": "Upload a new version",
+    "comment_ph": "What changed (optional)",
+    "upload": "Upload",
+    "upload_note": "Must be a {ext} file. It replaces the current content; earlier versions stay here.",
+    "versions": "Versions",
+    "only_current": "Only the current version ({size}). History starts with the first new version.",
+    "current": "current",
+    "download_tip": "Download this version",
+    "gone": "gone",
+    "restore_tip": "Make this the current version",
+    "restore": "Restore",
+    "delete_tip": "Delete this version",
+    "changed_since": "The file changed since its last version; the next change records it first.",
+    "pick_file": "Pick a file first.",
+    "uploading": "Uploading...",
+    "upload_failed": "Upload failed.",
+    "saved": "New version saved.",
+    "restore_confirm": "Make this version the current one? The current content stays in the history.",
+    "restore_failed": "Restore failed.",
+    "delete_confirm": "Delete this version for good?",
+    "open_file": "Open a file to see its versions."
+  },
+  "fields": {
+    "revisions_keep": {
+      "label": "Versions kept per file (0 = all)",
+      "help": "Older versions beyond this are deleted when a new one is added."
+    }
+  },
+  "msg": {
+    "no_file": "no such file",
+    "no_version": "no such version",
+    "gone": "this version's content is gone",
+    "no_file_or_access": "no such file, or you may not change it",
+    "file_required": "multipart field 'file' required",
+    "empty": "the file is empty",
+    "same": "that is the same as the current version",
+    "is_current": "that version is the current one",
+    "needs_delete": "Deleting a version needs the delete right on the file.",
+    "current_undeletable": "the current version can not be deleted",
+    "wrong_ext": "a new version must be a {ext} file, like the current one",
+    "extensionless": "extension-less"
+  },
+  "controls_tabs": {
+    "versions": "Versions"
+  }
+}

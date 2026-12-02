@@ -12,6 +12,8 @@
   let _rec = null;                 // {site, fields, hidden, mapping, opts, auth}
   let _showHidden = false;
   const $ = (id) => document.getElementById(id);
+  const T = (k, p) => _t("gallerydl.ui." + k, p);
+  const H = (k, p) => _esc(T(k, p));
   const inp = "w-full p-2 bg-gray-700 rounded border border-gray-600 text-xs text-white";
 
   async function post(url, body) {
@@ -35,13 +37,13 @@
 <div id="gs_root" class="flex gap-3 h-full min-h-[420px]">
   <div class="w-44 flex-shrink-0 flex flex-col border-r border-gray-700 pr-2">
     <div class="flex items-center justify-between mb-2">
-      <span class="text-xs font-bold text-gray-400">Sites</span>
-      <button id="gs_add" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold">+ Add</button>
+      <span class="text-xs font-bold text-gray-400">${H("sites")}</span>
+      <button id="gs_add" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold">${H("add")}</button>
     </div>
     <div id="gs_list" class="flex-1 overflow-y-auto space-y-0.5 text-xs"></div>
   </div>
   <div id="gs_detail" class="flex-1 min-w-0 overflow-y-auto pr-1">
-    <p class="text-xs text-gray-500">Pick a site on the left, or add one by URL.</p>
+    <p class="text-xs text-gray-500">${H("pick")}</p>
   </div>
 </div>`);
     $("gs_add").addEventListener("click", addSite);
@@ -55,7 +57,7 @@
     if (!list) return;
     const sites = (r && r.sites) || [];
     if (!sites.length) {
-      list.innerHTML = '<div class="text-gray-600 text-[10px]">No sites yet.</div>';
+      list.innerHTML = `<div class="text-gray-600 text-[10px]">${H("no_sites")}</div>`;
       return;
     }
     list.innerHTML = sites.map((s) => `
@@ -69,12 +71,12 @@
   }
 
   async function addSite() {
-    const v = (window.prompt("Site URL (any gallery-dl-supported page), or a gallery-dl site name:") || "").trim();
+    const v = (window.prompt(T("add_prompt")) || "").trim();
     if (!v) return;
     let site = v;
     if (/^https?:\/\//i.test(v)) {
       const r = await post("/api/gdl/site", { url: v });
-      if (!r || !r.success) { status(r?.error || "Unknown site.", "err"); return; }
+      if (!r || !r.success) { status(r?.error || T("unknown_site"), "err"); return; }
       site = r.site;
     } else {
       await post("/api/gdl/config", { site, mapping: {} });
@@ -91,7 +93,7 @@
   async function select(site) {
     _site = site;
     const r = await post("/api/gdl/sites", { site });
-    if (!r || !r.success) { status("Could not load site.", "err"); return; }
+    if (!r || !r.success) { status(T("load_failed"), "err"); return; }
     _rec = r;
     await loadList();
     await renderDetail();
@@ -105,26 +107,26 @@
   <span class="text-sm font-bold text-green-400 font-mono">${_esc(_site)}</span>
   <div class="flex items-center gap-3">
     <span id="gs_status" class="text-xs text-gray-400"></span>
-    <button id="gs_forget" class="text-[10px] text-red-400 hover:text-red-300">forget site</button>
+    <button id="gs_forget" class="text-[10px] text-red-400 hover:text-red-300">${H("forget")}</button>
   </div>
 </div>
 
 <div class="border border-gray-700 rounded p-2 mb-3">
-  <label class="text-xs text-gray-400 font-bold block mb-1">Login</label>
+  <label class="text-xs text-gray-400 font-bold block mb-1">${H("login")}</label>
   <select id="gs_auth_method" class="${inp} mb-2">
-    <option value="none">None (public)</option>
-    <option value="userpass">Username &amp; password</option>
-    <option value="cookies_text">Cookies (paste)</option>
-    <option value="cookies_browser">Cookies from a browser</option>
+    <option value="none">${H("auth_none")}</option>
+    <option value="userpass">${H("auth_userpass")}</option>
+    <option value="cookies_text">${H("auth_cookies_text")}</option>
+    <option value="cookies_browser">${H("auth_cookies_browser")}</option>
   </select>
   <div id="gs_auth_userpass" class="hidden space-y-2 mb-2">
-    <input id="gs_auth_user" type="text" placeholder="username" class="${inp}" value="${_esc(a.username || "")}">
+    <input id="gs_auth_user" type="text" placeholder="${H("username")}" class="${inp}" value="${_esc(a.username || "")}">
     <input id="gs_auth_pass" type="password" class="${inp}"
-      placeholder="${a.has_password ? "password (on file - leave blank to keep)" : "password"}">
+      placeholder="${H(a.has_password ? "password_on_file" : "password")}">
   </div>
   <div id="gs_auth_cookies" class="hidden mb-2">
     <textarea id="gs_auth_cookies_text" rows="3" class="${inp} font-mono text-[11px]"
-      placeholder="${a.has_cookies ? "Cookies on file - paste again to replace" : "Paste cookies.txt (Netscape) or name=value; name2=value2"}"></textarea>
+      placeholder="${H(a.has_cookies ? "cookies_on_file" : "cookies_ph")}"></textarea>
   </div>
   <div id="gs_auth_browser" class="hidden mb-2">
     <select id="gs_auth_browser_sel" class="${inp}">
@@ -136,31 +138,30 @@
 
 <div class="border border-gray-700 rounded p-2 mb-3">
   <div class="flex items-center justify-between mb-1">
-    <label class="text-xs text-gray-400 font-bold">Fields
-      <span class="text-gray-600 font-normal">(${_rec.fields.length} known, ${_rec.hidden.length} hidden)</span></label>
+    <label class="text-xs text-gray-400 font-bold">${H("fields")}
+      <span class="text-gray-600 font-normal">${H("fields_counts", { n: _rec.fields.length, hidden: _rec.hidden.length })}</span></label>
     <label class="text-[10px] text-gray-500 flex items-center gap-1">
-      <input id="gs_show_hidden" type="checkbox" ${_showHidden ? "checked" : ""}> show hidden</label>
+      <input id="gs_show_hidden" type="checkbox" ${_showHidden ? "checked" : ""}> ${H("show_hidden")}</label>
   </div>
   <div class="flex gap-2 mb-2">
-    <input id="gs_url" type="text" placeholder="Sample post/gallery URL to (re)discover fields" class="${inp} flex-1">
-    <button id="gs_discover" class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1 rounded font-bold whitespace-nowrap">Check fields</button>
+    <input id="gs_url" type="text" placeholder="${H("sample_ph")}" class="${inp} flex-1">
+    <button id="gs_discover" class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1 rounded font-bold whitespace-nowrap">${H("check_fields")}</button>
   </div>
-  <p class="text-[10px] text-gray-600 mb-1">New fields are added to this list; nothing is ever removed.
-    Use 👁 to hide a field you don't care about.</p>
+  <p class="text-[10px] text-gray-600 mb-1">${H("fields_help")}</p>
   <div class="flex items-center gap-2 pb-1 mb-1 border-b border-gray-700 text-[10px] uppercase tracking-wide text-gray-500">
-    <span class="w-6"></span><span class="flex-1">gallery-dl field</span><span class="w-52">maps to</span>
+    <span class="w-6"></span><span class="flex-1">${H("gdl_field")}</span><span class="w-52">${H("maps_to")}</span>
   </div>
   <div id="gs_rows" class="max-h-72 overflow-y-auto pr-1"></div>
 </div>
 
 <details class="mb-3">
-  <summary class="text-[10px] text-gray-500 cursor-pointer">Advanced: raw gallery-dl options</summary>
+  <summary class="text-[10px] text-gray-500 cursor-pointer">${H("advanced")}</summary>
   <textarea id="gs_opts" rows="2" class="${inp} mt-1 font-mono"
     placeholder="danbooru.api-key=...&#10;extractor.timeout=30">${_esc((_rec.opts || []).join("\n"))}</textarea>
 </details>
 
 <div class="flex justify-end">
-  <button id="gs_save" class="text-sm bg-green-700 hover:bg-green-600 px-4 py-1.5 rounded font-bold">Save site</button>
+  <button id="gs_save" class="text-sm bg-green-700 hover:bg-green-600 px-4 py-1.5 rounded font-bold">${H("save")}</button>
 </div>`;
 
     $("gs_auth_method").value = a.method || "none";
@@ -190,7 +191,7 @@
       row.dataset.hidden = hidden.has(f) ? "1" : "";
       const eye = document.createElement("button");
       eye.className = "gs-eye w-6 text-xs text-gray-500 hover:text-white";
-      eye.title = "hide / show this field";
+      eye.title = T("eye_title");
       eye.addEventListener("click", () => {
         row.dataset.hidden = row.dataset.hidden ? "" : "1";
         applyHidden();
@@ -231,31 +232,31 @@
     const r = await post("/api/gdl/config", {
       site: _site, auth, mapping: _gdlCurrentMapping($("gs_rows")),
       hidden: hiddenList(), opts: $("gs_opts").value });
-    status(r?.success ? "Saved." : "Save failed.", r?.success ? "ok" : "err");
+    status(r?.success ? _t("common.saved") : _t("errors.save_failed"), r?.success ? "ok" : "err");
     if (r?.success) select(_site);
   }
 
   async function discover() {
     const url = $("gs_url").value.trim();
-    if (!url) { status("Enter a sample URL first.", "err"); return; }
-    status("Checking fields...");
+    if (!url) { status(T("enter_sample"), "err"); return; }
+    status(T("checking"));
     // persist current edits first so discovery doesn't overwrite them on reload
     await post("/api/gdl/config", { site: _site, mapping: _gdlCurrentMapping($("gs_rows")),
       hidden: hiddenList() });
     const r = await post("/api/gdl/fields", { url });
-    if (!r || !r.success) { status(r?.error || "Could not read fields.", "err"); return; }
+    if (!r || !r.success) { status(r?.error || T("fields_failed"), "err"); return; }
     if (r.site && r.site !== _site) { status(`That URL is ${r.site}, not ${_site}.`, "err"); await loadList(); return; }
     const before = _rec.fields.length;
     await select(_site);
-    status(`${_rec.fields.length - before} new field(s); ${_rec.fields.length} known.`, "ok");
+    status(T("new_fields", { n: _rec.fields.length - before, total: _rec.fields.length }), "ok");
     $("gs_url").value = url;
   }
 
   async function forget() {
-    if (!window.confirm(`Forget everything about ${_site} (fields, mapping, login, options)?`)) return;
+    if (!window.confirm(T("forget_confirm", { site: _site }))) return;
     await post("/api/gdl/config", { site: _site, forget: true });
     _site = ""; _rec = null;
-    $("gs_detail").innerHTML = '<p class="text-xs text-gray-500">Pick a site on the left, or add one by URL.</p>';
+    $("gs_detail").innerHTML = `<p class="text-xs text-gray-500">${H("pick")}</p>`;
     loadList();
   }
 

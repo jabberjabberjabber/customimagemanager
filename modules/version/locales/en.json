@@ -1,0 +1,50 @@
+{
+  "module": {
+    "name": "Version & updates",
+    "description": "Shows the installed version and changelog, publishes the `about` service and checks GitHub for a newer release."
+  },
+  "fields": {
+    "version_check_enabled": {
+      "label": "Check for updates",
+      "help": "Ask GitHub for a newer release in the background."
+    },
+    "version_check_hours": {
+      "label": "Check every (hours)"
+    },
+    "version_repo": {
+      "label": "GitHub repository",
+      "help": "owner/name of the repository to check."
+    }
+  },
+  "ui": {
+    "release_notes": "release notes",
+    "update_available_long": "Update available: {what} (installed {version}).",
+    "run_update": "Run <code>update.sh</code> to update.",
+    "check_failed": "Update check failed: {error}",
+    "up_to_date_v": "Up to date ({version}).",
+    "no_entries": "No entries.",
+    "check": "Check for updates",
+    "changelog": "Changelog",
+    "no_changelog": "No CHANGELOG.md found.",
+    "error": "error",
+    "update_available": "Update available",
+    "check_failed_short": "Update check failed",
+    "up_to_date": "Up to date"
+  },
+  "info": {
+    "version": "Version",
+    "commit": "Commit",
+    "built": "Built",
+    "update_available": " - update available",
+    "up_to_date": " - up to date",
+    "latest_release": "Latest release",
+    "latest_commit": "Latest commit",
+    "check_failed": "check failed: {error}",
+    "not_checked": "not checked yet",
+    "last_checked": "Last checked",
+    "never": "never",
+    "changelog": "Changelog",
+    "n_releases": "{n} releases",
+    "about": "About"
+  }
+}

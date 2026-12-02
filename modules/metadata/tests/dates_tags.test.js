@@ -57,3 +57,18 @@ test("the Tags view lists the tree and a click searches tagpath:", { skip }, asy
   assert.equal(b.document.getElementById("search_input").value, "tagpath:places/usa");
   assert.equal(b.run("currentSearch"), "tagpath:places/usa");
 });
+
+test("a name with a slash searches as one level", { skip }, async () => {
+  const b = page({ modules: ["metadata"] });
+  b.api.on("/api/tags/tree", { success: true, files: 1, tree: [
+    { name: "Music", path: "Music", count: 1, children: [{ name: "AC/DC", path: "Music/AC\\/DC", count: 1, children: [] }] }] });
+  await b.tick(10);
+  b.run(`setGalleryView("tags")`);
+  await b.tick(20);
+  const host = b.document.getElementById("gallery_view_host");
+  host.querySelector('[data-tb-toggle="Music"]').click();
+  await b.tick(5);
+  host.querySelector('[data-tb-open="Music/AC\\\\/DC"]').click();
+  await b.tick(20);
+  assert.equal(b.document.getElementById("search_input").value, 'tagpath:"Music|AC/DC"');
+});

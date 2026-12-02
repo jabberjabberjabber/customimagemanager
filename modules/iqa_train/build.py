@@ -28,9 +28,16 @@ import threading
 import time
 import zlib
 
+import json
 import numpy as np
 
+import common
+import model_registry
+from optional_deps import optional_import
+
 from . import scores as sc
+
+torch, _HAVE_TORCH = optional_import("torch")
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".jxl", ".avif"}
 VAL_PCT = 10
@@ -123,7 +130,7 @@ def read_labels(folder, labels_path):
     div = 100.0 if mx > 10 else 10.0 if mx > 1 else 1.0    # ponytail: scale guessed from the max
     out = []
     for name, s in rows:
-        direct = os.path.join(folder, name)             # relative path first: LIVE etc. reuse basenames per subfolder
+        direct = os.path.join(folder, os.path.normpath(name))   # relative path first: LIVE etc. reuse basenames per subfolder
         p = (direct if os.path.isfile(direct) else None) or idx.get(name) or idx.get(os.path.basename(name)) \
             or idx.get(os.path.splitext(os.path.basename(name))[0])
         if p:
@@ -143,7 +150,8 @@ def bench(svc, sizes, embed_dim=512, batch=64):
     for name, sp in sizes.items():
         row = {"d": sp["d"], "depth": sp["depth"], "params": svc["count_params"](dims, sp["d"], sp["depth"])}
         try:
-            import torch, model_registry
+            if not _HAVE_TORCH:
+                raise ImportError("torch is not installed")
             sample = {k: [[0.1] * n] for k, n in dims.items()}
             sample.update(tile=[[0.1] * embed_dim] * 9, tags=[1, 2, 3] + [0] * 29)
             for dev, key in (("cpu", "ms_per_image_cpu"), (model_registry.device(), "ms_per_image_gpu")):
@@ -172,8 +180,6 @@ def scored_from_tags(db):
     """! @brief Library files whose tags carry score_up / score_down / views (/ source)
     -> [(rel_path, rating)] via scores.estimate. Rated files are left to the
     ratings table."""
-    import json
-    import common
     ers = []
     for r in db.execute("SELECT f.rel_path, f.tags FROM files f LEFT JOIN ratings r USING(rel_path) "
                         "WHERE f.tags LIKE '%score_up%' AND r.user_stars IS NULL").fetchall():
@@ -266,7 +272,8 @@ def pack(host, datasets, use_ratings=False, max_images=100_000, holdout=VAL_PCT,
                "sizes": {}}
     db = host.db()
     try:
-        import torch
+        if not _HAVE_TORCH:
+            raise ImportError("torch is not installed")
         train, val = collect(host, db, svc, datasets, use_ratings, max_images, summary, use_scores)
         if not train:
             raise RuntimeError(f"no complete images; skipped for missing {summary['skipped']}")

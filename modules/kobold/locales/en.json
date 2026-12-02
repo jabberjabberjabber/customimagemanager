@@ -1,0 +1,26 @@
+{
+  "module": {
+    "name": "KoboldCpp",
+    "description": "Run a local koboldcpp server (GGUF, HuggingFace auto-download) and feed it to the vision-LLM module as its endpoint."
+  },
+  "tabs": {
+    "kobold": "Kobold"
+  },
+  "sections": {
+    "server": {
+      "actions": {
+        "start": {
+          "label": "▶ Start"
+        },
+        "stop": {
+          "label": "■ Stop"
+        },
+        "download": {
+          "label": "⬇ Download build",
+          "title": "Fetch the latest release build for this OS",
+          "lead": "No koboldcpp?"
+        }
+      }
+    }
+  }
+}

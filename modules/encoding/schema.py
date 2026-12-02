@@ -63,25 +63,25 @@ def _opt(value, label, hint="", needs=None, show=()):
 
 def _f(key, group, label, kind, default, hint, *, options=None, lo=None, hi=None, step=None,
        expert=True, show=(), needs=None, long_hint=None, store="config", warn_above=None,
-       warn=None):
+       warn=None, notice=None):
     """! @brief One field descriptor."""
     d = {"key": key, "group": group, "label": label, "kind": kind, "default": default,
          "hint": hint, "expert": bool(expert), "show": [list(c) for c in show],
          "store": store}
     for k, v in (("options", options), ("min", lo), ("max", hi), ("step", step),
                  ("needs", needs), ("long_hint", long_hint), ("warn_above", warn_above),
-                 ("warn", warn)):
+                 ("warn", warn), ("notice", notice)):
         if v is not None:
             d[k] = v
     return d
 
 
-def _mode_opts(what):
+def _mode_opts(what, unsafe=("Convert only what browsers can't show",
+                             "Formats most browsers can display are kept; the rest are converted.")):
     """! @brief The keep / convert / convert-unsafe choice of a kind."""
     return [_opt("none", "Keep original", f"Store {what} exactly as uploaded."),
             _opt("all", "Convert to", f"Convert all {what} to the format below."),
-            _opt("unsafe", "Convert only what browsers can't show",
-                 "Formats most browsers can display are kept; the rest are converted.")]
+            _opt("unsafe", *unsafe)]
 
 
 _LOSSY_FMTS = [".jxl", ".webp", ".avif"]
@@ -257,6 +257,24 @@ FIELDS = [
     _f("enc_video_metadata", "video", "Keep metadata", "toggle", True,
        "Carry title / date / location tags over. The XMP sidecar is always written.",
        show=[_conv("video")]),
+    _f("enc_video_demux", "video", "Store as separate streams", "checks", [],
+       "Split new videos in these libraries into their raw streams: the picture, one file per "
+       "audio and subtitle track named by its language, chapters and attachments, beside an "
+       ".m3u8 manifest. Manage tracks one by one from the viewer (Tracks).",
+       options=[_opt("music", "Music", "Music videos, lyric videos, concerts in music folders."),
+                _opt("tv", "TV", "Series and anime: dubs and subtitle tracks per language."),
+                _opt("movies", "Movies", "Movie folders (private ones)."),
+                _opt("other", "Other folders", "Everything outside a library section: family "
+                                               "videos, phone clips.")],
+       long_hint="The picture stays as Movie.avc (.hevc / .ivf / .obu / .m2v); tracks become "
+                 "Movie - english.aac, Movie - english.srt, ... A video is only split when the "
+                 "parts rebuild it exactly; otherwise it stays one file. Playing, downloading and "
+                 "publishing use a file rebuilt from the parts. Public movies / tv / music "
+                 "folders are never split. Needs mkvtoolnix.",
+       notice="Other players can't use split videos: Plex, Jellyfin, Kodi or a file manager "
+              "find a picture without sound and loose track files. Only for folders this app "
+              "serves; public library folders stay single files.",
+       expert=False, needs="mkvtoolnix"),
 
     # -- audio --------------------------------------------------------------
     _f("media_storage.audio.mode", "audio", "Output", "select", "none",
@@ -289,7 +307,7 @@ FIELDS = [
        expert=False),
     _f("keep_raws", "raw", "Keep the original raw", "toggle", False,
        "Keep the raw file in the hidden raw store next to the developed image.",
-       expert=False, store="keep_raws"),
+       expert=False),  # a declared key like the rest (saved with the pane, kept in the config)
     _f("enc_raw_wb", "raw", "White balance", "select", "camera",
        "Use the camera's white balance or estimate one.",
        options=[_opt("camera", "As shot (camera)"), _opt("auto", "Automatic")]),
@@ -302,10 +320,18 @@ FIELDS = [
     # -- books --------------------------------------------------------------
     _f("media_storage.book.mode", "book", "Output", "select", "none",
        "Keep uploads as they are, or convert them.",
-       options=_mode_opts("books"), expert=False, store="media_storage"),
+       options=_mode_opts("books", ("Convert only what the reader can't open",
+                                    "EPUB, DOCX, FB2, PDF, TXT and HTML are kept (the reader opens "
+                                    "them without calibre); the rest are converted.")),
+       expert=False, store="media_storage"),
     _f("media_storage.book.target", "book", "Format", "select", ".epub",
-       "Books convert with calibre; comic archives repack to CBZ.",
-       options=[_opt(".epub", "EPUB", needs="ebook_convert"), _opt(".pdf", "PDF", needs="ebook_convert"),
+       "Books convert with calibre. DOCX uploads are stored as they are when DOCX is "
+       "chosen (no calibre wait). Comic archives (cbz/cbr/cb7) are read as they are; "
+       "they repack only when CBZ is chosen.",
+       options=[_opt(".epub", "EPUB", needs="ebook_convert"),
+                _opt(".docx", "DOCX", "Word documents. The reader opens them directly.",
+                     needs="ebook_convert"),
+                _opt(".pdf", "PDF", needs="ebook_convert"),
                 _opt(".cbz", "CBZ (comics only)")],
        expert=False, show=[_conv("book")], store="media_storage"),
 
@@ -362,6 +388,17 @@ def clean(key, value):
             if str(o["value"]) == str(value):
                 return o["value"]
         raise ValueError(f"{key}: unknown option {value!r}")
+    if f["kind"] == "checks":
+        allowed = [o["value"] for o in f["options"]]
+        if value is True or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes", "on")):
+            return list(allowed)              # an early on / off value: on = everywhere
+        if not value or value is False:
+            return []
+        vals = [value] if isinstance(value, str) else list(value)
+        bad = [v for v in vals if v not in allowed]
+        if bad:
+            raise ValueError(f"{key}: unknown option {bad[0]!r}")
+        return [v for v in allowed if v in vals]
     return value
 
 

@@ -117,6 +117,11 @@ def _row_dict(row):
 def register(host):
     """! @brief Wire the trash bin into the host: settings, table, event hook, routes, sweep."""
     core = host.core
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("trash.<key>" in locales/) in the request's language."""
+        return core.t("trash." + key, None, **params)
+
     trash_dir = os.path.join(host.media_dir, TRASH_DIRNAME)
 
     host.add_table(_DDL, kind="state")
@@ -143,8 +148,7 @@ def register(host):
         key="trash_backend", label="Trash backend", kind="select", pane="module",
         options=[{"value": "internal", "label": "Internal bin (media/.trash)"},
                  {"value": "os", "label": "OS recycle bin (send2trash)"}],
-        help="Where deleted files go. The OS bin needs the send2trash package; "
-             "without it the internal bin is used.")
+        help="The OS bin needs send2trash.")
     host.add_settings_field(
         key="trash_retention_days", label="Keep deleted files for (days)", kind="number",
         pane="module", help="0 keeps them until purged by hand.")
@@ -253,7 +257,7 @@ def register(host):
         @return (new rel_path, None) or (None, error).
         """
         if not row["restorable"] or row["backend"] == "os":
-            return None, "not restorable (sent to the OS bin)"
+            return None, tr("msg.not_restorable")
         item_dir = os.path.join(trash_dir, row["id"])
         try:
             names = json.loads(row["members"] or "[]")
@@ -261,7 +265,7 @@ def register(host):
             names = []
         names = [n for n in names if os.path.exists(os.path.join(item_dir, n))]
         if not names:
-            return None, "files are gone from the bin"
+            return None, tr("msg.gone")
         rel = row["rel_path"]
         primary = os.path.basename(rel)
         if primary not in names:
@@ -269,14 +273,14 @@ def register(host):
         base = os.path.splitext(primary)[0]
         target = host.safe_path(host.media_dir, rel)
         if not target:
-            return None, "unsafe original path"
+            return None, tr("msg.unsafe_path")
         dest_dir = os.path.dirname(target)
         os.makedirs(dest_dir, exist_ok=True)
         new_base = base
         while any(os.path.exists(os.path.join(dest_dir, new_base + n[len(base):])) for n in names):
             new_base += " (restored)"
         if not host.check_path(core.rel(os.path.join(dest_dir, new_base + primary[len(base):])), write=True):
-            return None, "no write access to the original folder"
+            return None, tr("msg.no_write")
         new_rel = ""
         for n in names:
             new_name = new_base + n[len(base):]
@@ -345,7 +349,7 @@ def register(host):
             offset = max(0, int(request.args.get("offset", 0)))
             limit = max(1, min(500, int(request.args.get("limit", 200))))
         except ValueError:
-            return jsonify({"success": False, "error": "bad offset/limit"}), 400
+            return jsonify({"success": False, "error": tr("msg.bad_offset")}), 400
         sql, params = scope_clause()
         cols = ", ".join(_LIST_COLS)
         rows = host.db().execute(

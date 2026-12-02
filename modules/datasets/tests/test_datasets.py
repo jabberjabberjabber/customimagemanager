@@ -123,7 +123,7 @@ def test_fetcher_end_to_end(tmp_path, monkeypatch):
         dest = str(media / ".datasets" / "my")                    # name= stops at the first space
         assert sorted(os.listdir(dest)) == [".fetched_pack.zip.done", "a.jpg", "b.jpg", "labels.csv", "mos.csv"]
         assert host.config["dedup_train_folders"] == f"/old\n{dest}"
-        assert host.config["iqa_train_datasets"] == f"{dest} {dest}/labels.csv"
+        assert host.config["iqa_train_datasets"] == f"{dest} {os.path.join(dest, 'labels.csv')}"
         list(reg["fetch"](target, str(tmp_path), on_file=None))  # rerun: no re-download, no duplicate lines
         assert host.config["dedup_train_folders"] == f"/old\n{dest}"
     finally:

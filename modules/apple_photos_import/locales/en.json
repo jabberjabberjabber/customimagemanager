@@ -1,0 +1,85 @@
+{
+  "module": {
+    "name": "Apple Photos import",
+    "description": "Import from iCloud Photos (live, periodic, optional purge) or from Apple's data export."
+  },
+  "tabs": {
+    "icloud_import": "iCloud Photos",
+    "apple_export_import": "Apple export import"
+  },
+  "msg": {
+    "no_pyicloud": "iCloud access needs pyicloud (pip install pyicloud rich)",
+    "rejected": "Apple rejected the Apple ID or password",
+    "need_password": "sign-in needed: enter your Apple ID password",
+    "old_2sa": "this Apple ID uses the old two-step verification; switch it to two-factor authentication",
+    "no_icloud": "iCloud isn't set up on this Apple ID",
+    "terms": "Apple wants new terms accepted: sign in at icloud.com once, then try again",
+    "icloud_error": "iCloud: {error} (with Advanced Data Protection, turn on 'Access iCloud Data on the Web' in Settings → Apple ID → iCloud)",
+    "apple_id_required": "Apple ID is required",
+    "purge_keep": "with purge on, keep at least 1 day of photos in iCloud",
+    "code_label": "Verification code",
+    "code_button": "Verify",
+    "code_sent": "Apple sent a 6-digit code to your trusted devices.",
+    "timed_out": "the sign-in timed out (or the server restarted): save again with your password",
+    "bad_code": "Apple didn't accept that code",
+    "signed_in": "Signed in to iCloud. The session lasts about two months.",
+    "choose_export": "choose the export zip or the folder it's in"
+  },
+  "import_tabs": {
+    "icloud_import": {
+      "title": "iCloud Photos",
+      "intro": "Pulls your iCloud Photos library straight from iCloud - no Mac or iPhone app needed - and, with a check interval, keeps pulling new photos. Needs two-factor authentication, and <i>Access iCloud Data on the Web</i> switched on (iPhone: Settings → your name → iCloud). Your password is only used to sign in and is not stored; the session lasts about two months, then this tab asks you to sign in again.<br><b>Purge</b> removes photos from iCloud once they are safely in this library (imported, file present, live-photo video included) and older than the days you keep - so the phone can shoot, CIM keeps everything, and iCloud stays small. Removed photos wait in iCloud's <i>Recently Deleted</i> for 30 days.",
+      "sources": "Apple IDs",
+      "add": "Sign in with an Apple ID",
+      "fields": {
+        "apple_id": {
+          "label": "Apple ID",
+          "placeholder": "you@icloud.com"
+        },
+        "password": {
+          "label": "Password (only to sign in)"
+        },
+        "folder": {
+          "label": "Put files in",
+          "help": "keys: {year} {month}"
+        },
+        "albums": {
+          "label": "Import album membership"
+        },
+        "include_hidden": {
+          "label": "Include the Hidden album"
+        },
+        "include_videos": {
+          "label": "Include videos"
+        },
+        "include_live": {
+          "label": "Include the video part of live photos"
+        },
+        "purge": {
+          "label": "Remove from iCloud once safely imported"
+        },
+        "keep_days": {
+          "label": "...but keep the last (days) in iCloud"
+        },
+        "keep_favorites": {
+          "label": "...and never remove favourites"
+        }
+      }
+    },
+    "apple_export_import": {
+      "title": "Import Apple's data export",
+      "intro": "Imports Apple's data export: privacy.apple.com → <i>Request a copy of your data</i> → <b>iCloud Photos</b>. Put all the zips (no need to unzip) in the import folder. Favourites, hidden, albums, shared albums, live photos and creation dates come along; Recently Deleted is skipped. A plain folder of originals (for example from icloudpd) works too. For ongoing sync, use the iCloud Photos tab instead.",
+      "sources": "Exports",
+      "add": "Add an export (or a folder exports arrive in)",
+      "fields": {
+        "path": {
+          "label": "Export zip or folder"
+        },
+        "folder": {
+          "label": "Put files in",
+          "help": "keys: {year} {month} {folder}"
+        }
+      }
+    }
+  }
+}

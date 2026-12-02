@@ -8,7 +8,8 @@ place. This module owns:
     without knowing what it is;
   - the `music` library section (<media>/music and users/<name>/music, laid
     out Artist/Album/01 - Track.flac as Plex expects): audio counts as music
-    only inside it, a video never does; an image in an album folder is the
+    only inside it, and so does a video (a music video: listed and played as a
+    track, its frame as the cover); an image in an album folder is the
     album art, one in the artist folder the artist picture, a book-kind file
     (txt / md / pdf / epub ...) in either its description;
   - the `music` / `music_clusters` tables;
@@ -18,8 +19,14 @@ place. This module owns:
   - the 'music' centre-pane media mode (music_player.html: cover, visualizer,
     scrub bar, transport, up-next) and the Track controls tab
     (music_editor.html), the same split books and comics use;
-  - gallery search results for tracks (one tile per track, like books).
+  - gallery search results for tracks (one tile per track, like books);
+  - song identity (music_lib.song_key): the versions of one song across albums
+    (studio / live / remaster / best-of / accidental copies) count as one song,
+    so radio, shuffle-by and auto-similar never play them back to back;
+  - music videos: a video beside a track with the same name plays in place of
+    the visualizer when the track does; a video track shows itself.
 """
+import hashlib
 import io
 import json
 import os
@@ -27,43 +34,55 @@ import threading
 import time
 
 import random
-import re
 
 import numpy as np
-from flask import request, jsonify, send_file, has_request_context
+from urllib.parse import quote
+
+from flask import g, request, jsonify, send_file, has_request_context, redirect
 
 from modules.model_broker import NoProviderError
 from . import music_lib as ml
+from . import music_import
+from . import seasons as seas
 
 MANIFEST = {
     "id":          "music",
     "name":        "Music",
-    "version":     "2.0.0",
+    "version":     "2.1.0",
     "description": "Music library: artists/albums/songs, player, tag editor, audio "
                    "similarity (embeddings, clustering, shuffle-by).",
     "core":        False,
     "requires":    [],
     "pip":         ["mutagen", "librosa"],
     "pip_optional": ["scikit-learn:sklearn"],
-    "assets":      ["music.js"],
+    "assets":      ["music.js", "music_lyrics.js"],
 }
 
-# Containers that overlap with video (.mp4/.m4a) stay video so a real video
-# is never misfiled as a track.
-AUDIO_EXTS = sorted(ml.MUSIC_EXTS - {".mp4", ".m4a"})
+# .mp4 overlaps with video and stays video so a real video is never misfiled as
+# a track; .m4a / .m4p (iTunes AAC, FairPlay) are audio-only by definition.
+AUDIO_EXTS = sorted(ml.MUSIC_EXTS - {".mp4"})
 _MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".aac": "audio/aac",
          ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/opus",
          ".wav": "audio/wav", ".wma": "audio/x-ms-wma", ".aiff": "audio/aiff",
-         ".aif": "audio/aiff"}
+         ".aif": "audio/aiff", ".m4a": "audio/mp4", ".m4p": "audio/mp4"}
+## @brief Non-media files a ripped / downloaded album carries: cue sheets, rip logs,
+# AccurateRip / checksum reports, playlists. Stored as sent beside the tracks.
+MUSIC_SIDECARS = {".cue", ".lrc", ".log", ".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".nfo",
+                  ".accurip", ".ffp", ".toc", ".md5", ".sfv", ".st5", ".crc", ".sha1", ".sha256"}
 
 
 def register(host):
     db = host.db
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("music.<key>" in locales/) in the request's language."""
+        return host.core.t("music." + key, None, **params)
+
     log = host.logger
     host.register_media_type("audio", exts=AUDIO_EXTS, mime_map=_MIME)
     # the folders that hold music: tracks, their art and descriptions
     host.register_library_section("music", label="Music", kinds={"audio", "video", "image", "book"},
-                                  sidecars={".cue", ".log", ".m3u", ".m3u8", ".nfo"})
+                                  sidecars=MUSIC_SIDECARS, gallery="module", gallery_default=True)
     def _migrate(conn):
         # has_cover: 1 / 0 once known, NULL until the track is (re)indexed
         try:
@@ -75,6 +94,7 @@ def register(host):
     host.register_feature("tab.music", "Music tab (read=listen, write=edit tags)",
                           section="gallery_tabs", section_label="Gallery tabs", default="read")
     host.add_asset("music.js")
+    host.add_asset("music_lyrics.js")
     host.register_left_pane("music_pane.html", tab_id="music", label="Music", feature="tab.music")
     # Same layout as books / comics: the browser on the left, the player in the
     # centre (swapped in by the media-mode registry), the tag editor as a
@@ -94,10 +114,17 @@ def register(host):
         """! @brief True inside a music section (public or a user's)."""
         return host.core.library_section(rel_path)[0] == "music"
 
+    def _is_video(path):
+        return bool(host.media.is_video(path))
+
+    def _is_track_file(path):
+        """! @brief Audio, or a video: what a music section lists as a track."""
+        return _is_audio(path) or _is_video(path)
+
     def _is_music(rel_path):
-        """! @brief A track: an audio file inside a music section. Audio elsewhere is
-        not music, and a video never is (AUDIO_EXTS leaves the video containers out)."""
-        return _is_audio(rel_path) and _in_section(rel_path)
+        """! @brief A track: an audio file or a music video inside a music section. Audio
+        elsewhere is not music, nor is a video outside the sections."""
+        return _is_track_file(rel_path) and _in_section(rel_path)
 
     def _book_exts():
         """! @brief The book kind's extensions (empty without the books module)."""
@@ -129,7 +156,21 @@ def register(host):
         m = getattr(h, "model", None)
         space = str(getattr(m, "space", None) or host.broker.selected_id("embed.audio") or "")
         et = getattr(m, "embed_text", None)
+        note = (host.get_service("embedding") or {}).get("note_loaded")
+        if note:
+            note("embed.audio", h)        # so status can answer later without loading it
         return h, space, (et if callable(et) else None)
+
+    def _quick_audio():
+        """! @brief (space, text_search) of the audio pick without loading a model: the
+        loaded one's own answer, else what it said when last loaded, else its name (text
+        search then reads as on: the search loads the model when it runs)."""
+        svc = host.get_service("embedding") or {}
+        space = svc["peek_space"]("embed.audio") if svc.get("peek_space") else ""
+        text = bool(svc["peek_text"]("embed.audio")) if svc.get("peek_text") else False
+        prov = host.broker.provider_for("embed.audio")
+        ok = prov is not None and prov.available()
+        return (space or (host.broker.selected_id("embed.audio") or "") if ok else ""), (text and ok)
 
     def _try_audio_handle():
         try:
@@ -157,7 +198,8 @@ def register(host):
             if row and abs(row["mtime"] - mtime) < 1e-6:
                 return False
         m = ml.read_audio_metadata(abs_path)
-        has_cover = 1 if ml.read_cover(abs_path, any_image=_in_section(rel_path)) else 0
+        # a music video always has a picture: its own frame when nothing else
+        has_cover = 1 if _is_video(abs_path) or ml.read_cover(abs_path, any_image=_in_section(rel_path)) else 0
         # Index row read from the file: DB only (the tags are already in it).
         host.update_file(rel_path, table="music", dont_write=True, commit=False,
                          defaults={"tags": "[]", "created": time.time()},
@@ -172,6 +214,181 @@ def register(host):
                               "has_cover": has_cover})
         db().commit()
         return True
+
+    # -- song pictures -----------------------------------------------------
+    # Like book covers: made once, when a song is indexed, and kept. A song shows its
+    # cover art; one with none gets a waveform (the encoding module draws it) written
+    # into its own cover slot, so the file stays the source and other players show it
+    # too. The gallery picture - the art at the thumbnail settings - is kept in
+    # <media>/.musiccache and recorded in music_art; /api/music/art only sends it.
+    # Every song has one: tracks in a music section and audio elsewhere alike.
+    host.add_table("""
+        CREATE TABLE IF NOT EXISTS music_art (
+            rel_path TEXT PRIMARY KEY,
+            mtime    REAL,               -- the file's, when its picture was made
+            art      TEXT DEFAULT '',    -- file name under .musiccache/ ('' = no picture)
+            width    INTEGER,
+            height   INTEGER,
+            ours     INTEGER DEFAULT 0,  -- the art is a waveform this app made
+            style    INTEGER DEFAULT 0   -- ART_STYLE it was made in
+        )""", kind="cache")
+    ## @brief Bumped when the waveform drawing changes: ours made in an older style are redrawn.
+    ART_STYLE = 1
+    _art_lock = threading.Lock()
+
+    def _gen_covers():
+        return str(host.config.get("music_generate_covers", True)).strip().lower() \
+            not in ("0", "false", "no", "off", "")
+    def _covers_turned_on(new, old):
+        """! @brief Turned on: songs already in the library without art get a waveform now."""
+        if new and not old:
+            threading.Thread(target=backfill_art, name="song-covers", daemon=True).start()
+    host.add_config_key("music_generate_covers", default=True, on_change=_covers_turned_on,
+                        validate=lambda v: str(v).strip().lower() not in ("0", "false", "no", "off", ""))
+    host.add_settings_field(key="music_generate_covers", label="Make a waveform cover for songs without art",
+                            kind="toggle", pane="media", section="audio",
+                            help="Written into the file. Existing art is kept.")
+
+    def _enc():
+        return host.get_service("encoding")
+
+    def _art_dir():
+        d = os.path.join(host.media_dir, ".musiccache")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _art_name(rel_path, mime):
+        h = hashlib.sha1(rel_path.encode("utf-8")).hexdigest()
+        return h + (".webp" if mime == "image/webp" else ".jpg")
+
+    def _drop_art(rel_path):
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (rel_path,)).fetchone()
+        if r and r["art"]:
+            try:
+                os.remove(os.path.join(_art_dir(), r["art"]))
+            except OSError:
+                pass
+        db().execute("DELETE FROM music_art WHERE rel_path=?", (rel_path,))
+        db().commit()
+
+    def make_art(rel_path, abs_path, force=False, redraw=True):
+        """! @brief A song's picture, made if new, changed or (force) asked for: its cover
+        art, else a waveform written into the file (music_generate_covers); kept at the
+        thumbnail settings. @param redraw  False keeps a waveform already in the file
+        (only its thumbnail is redone). @return True when it was (re)made."""
+        enc = _enc()
+        if enc is None or not hasattr(enc, "song_thumbnail"):
+            return False
+        try:
+            mtime = os.path.getmtime(abs_path)
+        except OSError:
+            return False
+        with _art_lock:
+            row = db().execute("SELECT mtime, ours, style FROM music_art WHERE rel_path=?",
+                               (rel_path,)).fetchone()
+            stale = bool(row and row["ours"] and (row["style"] or 0) < ART_STYLE)
+            if not force and not stale and row and row["mtime"] is not None \
+                    and abs(row["mtime"] - mtime) < 1e-6:
+                return False
+            got = ml.read_cover(abs_path, any_image=_in_section(rel_path))
+            ours = bool(got) and ml.generated_cover(abs_path)
+            data = got[0] if got else None
+            if _gen_covers() and (not got or (ours and stale and redraw)):
+                wave = enc.song_waveform(abs_path)
+                if wave:
+                    if ml.write_cover(abs_path, wave, replace_generated=ours):
+                        mtime = os.path.getmtime(abs_path)     # we changed it: not "changed" again
+                    data, ours = wave, True
+            name, w, h = "", None, None
+            t = enc.song_thumbnail(data) if data else None
+            if t:
+                pic, mime, w, h = t
+                name = _art_name(rel_path, mime)
+                try:
+                    with open(os.path.join(_art_dir(), name), "wb") as f:
+                        f.write(pic)
+                except OSError as e:
+                    log.warning(f"music: picture of {rel_path}: {e}")
+                    name, w, h = "", None, None
+            old = db().execute("SELECT art FROM music_art WHERE rel_path=?", (rel_path,)).fetchone()
+            if old and old["art"] and old["art"] != name:
+                try:
+                    os.remove(os.path.join(_art_dir(), old["art"]))
+                except OSError:
+                    pass
+            db().execute("INSERT OR REPLACE INTO music_art (rel_path, mtime, art, width, height, ours, style) "
+                         "VALUES (?,?,?,?,?,?,?)", (rel_path, mtime, name, w, h, 1 if ours else 0, ART_STYLE))
+            db().commit()
+            return True
+
+    def _art_safe(rel_path, abs_path, **kw):
+        try:
+            return make_art(rel_path, abs_path, **kw)
+        except Exception as e:
+            log.warning(f"music: picture of {rel_path}: {e}")
+            return False
+
+    def art_dims(paths):
+        """! @brief {rel_path: {"w", "h"}} of the songs among `paths` that have a picture."""
+        out = {}
+        paths = [p for p in paths if p and _is_track_file(p) and not _is_video(p)]
+        for i in range(0, len(paths), 500):
+            chunk = paths[i:i + 500]
+            q = ",".join("?" * len(chunk))
+            for r in db().execute(f"SELECT rel_path, width, height FROM music_art WHERE art<>'' "
+                                  f"AND rel_path IN ({q})", chunk).fetchall():
+                out[r["rel_path"]] = {"w": r["width"], "h": r["height"]}
+        return out
+    # the gallery lists audio outside the sections as files: their tiles get the picture's size
+    host.register_file_enricher(lambda _db, paths: {p: {"song_art": d} for p, d in art_dims(paths).items()})
+
+    _backfill_busy = threading.Event()
+
+    def backfill_art():
+        """! @brief Pictures for songs indexed before they were made (or that changed
+        while nothing indexed them), ours drawn in an older style, and - with waveform
+        covers on - songs recorded without any picture (indexed while it was off): the
+        music sections' tracks and the audio the core indexes elsewhere."""
+        if _backfill_busy.is_set():
+            return
+        _backfill_busy.set()
+        try:
+            rels = [r["rel_path"] for r in db().execute("SELECT rel_path FROM music").fetchall()
+                    if not _is_video(r["rel_path"])]
+            try:
+                rels += [r["rel_path"] for r in db().execute(
+                    "SELECT rel_path FROM files WHERE media_kind='audio'").fetchall()]
+            except Exception:
+                pass
+            have = {r["rel_path"]: r for r in db().execute(
+                "SELECT rel_path, mtime, art, ours, style FROM music_art").fetchall()}
+            gen = _gen_covers()
+            for rp in dict.fromkeys(rels):
+                h = have.get(rp)
+                bare = h is not None and gen and not h["art"]
+                if h is not None and not bare and not (h["ours"] and (h["style"] or 0) < ART_STYLE):
+                    continue       # changed files reach make_art through file.index
+                ap = host.safe_path(host.media_dir, rp)
+                if ap and os.path.exists(ap):
+                    # a song with no picture yet is looked at again even though unchanged
+                    _art_safe(rp, ap, force=bare)
+            # pictures of songs that are gone
+            known = set(rels)
+            for rp in [r for r in have if r not in known]:
+                _drop_art(rp)
+        finally:
+            _backfill_busy.clear()
+    host.on("library.reconcile", lambda: threading.Thread(target=backfill_art, daemon=True).start())
+
+    def song_thumbs():
+        """! @brief Songs with a picture (the encoding module's Regenerate thumbnails)."""
+        return [r["rel_path"] for r in db().execute(
+            "SELECT rel_path FROM music_art WHERE art<>''").fetchall()]
+
+    def rebuild_thumb(rel_path):
+        """! @brief A song's picture again at the current thumbnail settings."""
+        ap = host.safe_path(host.media_dir, rel_path)
+        return bool(ap and os.path.exists(ap) and make_art(rel_path, ap, force=True, redraw=False))
 
     def _drop_outside():
         """! @brief Forget rows of files that are not in a music section any more
@@ -191,12 +408,14 @@ def register(host):
                 for root, dirs, files in os.walk(os.path.join(host.media_dir, folder)):
                     dirs[:] = [d for d in dirs if not d.startswith('.')]
                     for f in files:
-                        if _is_audio(f):
+                        if _is_track_file(f):
                             ap = os.path.join(root, f)
                             paths.append((host.core.rel(ap), ap))
             _drop_outside()
             state.update(total=len(paths), indexed=0)
             for rp, ap in paths:
+                if not _is_video(ap):
+                    _art_safe(rp, ap)       # first: writing a waveform cover changes the file
                 try:
                     upsert(rp, ap, force=force)
                 except Exception as e:
@@ -205,6 +424,7 @@ def register(host):
             state["status"] = "idle"
         finally:
             state["indexing"] = False
+            _videos_dirty()
 
     def embed_all(force=False):
         if state["embedding"]:
@@ -236,6 +456,37 @@ def register(host):
             log.error(f"music embed: {e}")
         finally:
             state["embedding"] = False
+
+    # -- Settings > Models > Audio embedding > "Run in the background" -------------
+    # The same work as embed_all, one track at a time on the host's background worker,
+    # with its progress bar: tracks whose vector is missing or from another model.
+    def _sweep_sig():
+        return _quick_audio()[0]
+
+    def _sweep_pending(_db, n, after=""):
+        sig = _sweep_sig()
+        if not sig:
+            return []
+        return [r[0] for r in db().execute(
+            "SELECT rel_path FROM music WHERE (emb IS NULL OR emb_sig IS NULL OR emb_sig!=?) "
+            "AND rel_path > ? ORDER BY rel_path LIMIT ?", (sig, after or "", n)).fetchall()]
+
+    def _sweep_run(rel_path, abs_path, _handle):
+        embed, sig, _ = _audio_handle()
+        vec = embed(abs_path)
+        if vec is None:
+            raise RuntimeError("no embedding for this track")
+        host.update_file(rel_path, table="music", dont_write=True,
+                         set={"emb": ml._pack_emb(vec), "emb_sig": sig})
+
+    def _sweep_progress(_db):
+        sig = _sweep_sig()
+        total = db().execute("SELECT COUNT(*) FROM music").fetchone()[0]
+        done = db().execute("SELECT COUNT(*) FROM music WHERE emb IS NOT NULL AND emb_sig=?",
+                            (sig,)).fetchone()[0] if sig else 0
+        return {"done": done, "total": total}
+
+    host.add_background_sweep("embed.audio", _sweep_pending, _sweep_run, progress=_sweep_progress)
 
     def where(clauses=(), params=(), column="rel_path"):
         """! @brief " WHERE ..." of the clauses plus the access policies' (another account's
@@ -289,13 +540,28 @@ def register(host):
 
     # -- core events -------------------------------------------------------
     def _file_index(rel_path, abs_path, force=False):
+        if _is_video(abs_path):
+            # a music video: a track inside a section, and still a video for the core
+            # (its poster, playback); outside a section only a stale row goes
+            if _in_section(rel_path):
+                try:
+                    upsert(rel_path, abs_path, force=force)
+                except Exception as e:
+                    log.error(f"music index {rel_path}: {e}")
+                _videos_dirty()
+            elif host.db().execute("SELECT 1 FROM music WHERE rel_path=?", (rel_path,)).fetchone():
+                host.update_file(rel_path, table="music", remove=True, dont_write=True)
+            return None
         if not _is_audio(abs_path):
             return None
+        # its picture first: writing a waveform cover changes the file
+        _art_safe(rel_path, abs_path, force=force)
         if not _in_section(rel_path):
             # audio outside a music section is not a track: a stale row goes and the
             # core indexes the file like any other (a stub row, so it is still a
             # library file: in the gallery, playable, taggable)
-            host.update_file(rel_path, table="music", remove=True, dont_write=True)
+            if host.db().execute("SELECT 1 FROM music WHERE rel_path=?", (rel_path,)).fetchone():
+                host.update_file(rel_path, table="music", remove=True, dont_write=True)
             return None
         try:
             upsert(rel_path, abs_path, force=force)
@@ -303,14 +569,40 @@ def register(host):
             log.error(f"music index {rel_path}: {e}")
         return True                      # handled: core skips the image path
     host.on("file.index", _file_index)
-    host.on("upload.stored", lambda rel_path, filename:
-            threading.Thread(target=index_all, daemon=True).start() if _is_music(rel_path) else None)
+    def _embed_one(rel_path, abs_path):
+        """! @brief One track's audio embedding (the import pipeline's last step)."""
+        embed, sig, _ = _audio_handle()
+        vec = embed(abs_path)
+        if vec is not None:
+            host.update_file(rel_path, table="music", dont_write=True,
+                             set={"emb": ml._pack_emb(vec), "emb_sig": sig})
+
+    music_import.register(host, file_index=_file_index, embed_one=_embed_one, is_video=_is_video, tr=tr)
+
+    def _upload_stored(rel_path, filename):
+        """! @brief A song arrived: the import pipeline (tags, lyrics, organize, index,
+        embedding), or just the index when the pipeline is off. Audio outside the music
+        library only goes through it when it may be organized into it."""
+        if not _is_track_file(rel_path):
+            return None
+        hint = music_import.upload_hint()
+        organize = hint if hint is not None else bool(host.config.get("music_organize_on_upload", False))
+        if host.config.get("music_import_on_upload", True) and (_is_music(rel_path) or
+                                                                (organize and _is_audio(rel_path))):
+            music_import.enqueue(rel_path, organize=hint)
+        elif _is_music(rel_path):
+            threading.Thread(target=index_all, daemon=True).start()
+        return None
+    host.on("upload.stored", _upload_stored)
 
     def _file_renamed(old_rel, new_rel):
         """! @brief A track keeps its row inside the sections; moved out it stops being
         music, moved in it becomes one."""
-        if not _is_audio(old_rel) and not _is_audio(new_rel):
+        if _is_video(old_rel) or _is_video(new_rel):
+            _videos_dirty()
+        if not _is_track_file(old_rel) and not _is_track_file(new_rel):
             return None
+        _rename_art(old_rel, new_rel)
         if _is_music(new_rel):
             if _is_music(old_rel):
                 host.update_file(table="music", where=("rel_path=?", (old_rel,)),
@@ -324,7 +616,27 @@ def register(host):
         return None
     host.on("file.renamed", _file_renamed)
 
+    def _rename_art(old_rel, new_rel):
+        """! @brief A song's picture follows it (its cache file is named after the path)."""
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (old_rel,)).fetchone()
+        if r is None:
+            return
+        art = r["art"]
+        if art:
+            new_art = _art_name(new_rel, "image/webp" if art.endswith(".webp") else "image/jpeg")
+            try:
+                os.replace(os.path.join(_art_dir(), art), os.path.join(_art_dir(), new_art))
+                art = new_art
+            except OSError:
+                art = ""
+        db().execute("DELETE FROM music_art WHERE rel_path=?", (new_rel,))
+        db().execute("UPDATE music_art SET rel_path=?, art=? WHERE rel_path=?", (new_rel, art, old_rel))
+        db().commit()
+
     def _file_deleted(rel_path):
+        if _is_video(rel_path):
+            _videos_dirty()
+        _drop_art(rel_path)
         host.update_file(rel_path, table="music", remove=True, dont_write=True)
     host.on("file.deleted", _file_deleted)
 
@@ -346,7 +658,20 @@ def register(host):
                 "samplerate": r["samplerate"], "channels": r["channels"],
                 "cluster": r["cluster"], "tags": json.loads(r["tags"] or "[]"),
                 "has_emb": r["emb"] is not None,
-                "has_cover": _has_cover(r), "size": r["size"], "created": r["created"]}
+                "has_cover": _has_cover(r), "size": r["size"], "created": r["created"],
+                "song_key": _row_key(r), "video": _video_for(r["rel_path"])}
+
+    def _row_key(r):
+        """! @brief The track's song key (music_lib.song_key), "" when its title folds to
+        nothing (then it is a song of its own)."""
+        try:
+            if _is_video(r["rel_path"]):     # a track's own video: the same song as the track
+                k = _video_pairs()["key_of_video"].get(r["rel_path"])
+                if k is not None:
+                    return k
+            return ml.song_key(r["title"], r["artist"], r["albumartist"])
+        except (IndexError, KeyError):
+            return ""
 
     def _has_cover(r):
         try:
@@ -441,7 +766,7 @@ def register(host):
         return clauses, params
 
     def status():
-        _, space, embed_text = _try_audio_handle()
+        space, text_ok = _quick_audio()          # a status poll never loads a model
         w, wp = where()
         c = db().execute(f"SELECT COUNT(*) tot, COUNT(DISTINCT {_NAME}) artists, "
                          f"COUNT(DISTINCT {_ALB} || char(0) || {_NAME}) albums, "
@@ -456,7 +781,7 @@ def register(host):
                         "albums": c["albums"] or 0, "genres": c["genres"] or 0,
                         "hours": round((c["secs"] or 0) / 3600.0, 1), "clusters": n,
                         "provider": host.broker.selected_id("embed.audio"), "space": space,
-                        "can_embed": bool(space), "text_search": embed_text is not None,
+                        "can_embed": bool(space), "text_search": text_ok,
                         "can_cluster": bool(ml.HAVE_SKLEARN)})
 
     def reindex():
@@ -475,12 +800,12 @@ def register(host):
 
     def cluster():
         if state["clustering"]:
-            return jsonify({"success": False, "error": "already clustering"})
+            return jsonify({"success": False, "error": tr("msg.already_clustering")})
         k = (request.json or {}).get("k")
         paths, embs = load_embeddings(everyone=True)
         if len(paths) < 2:
             return jsonify({"success": False,
-                            "error": "Need at least 2 embedded tracks. Run 'Generate embeddings' first."})
+                            "error": tr("msg.need_two_embedded")})
         state["clustering"] = True
         try:
             labels, kk = ml.cluster_embeddings(paths, embs, k=int(k) if k else None, zscore=_zscore())
@@ -573,6 +898,60 @@ def register(host):
         return {"folder": artist_dir, "picture_rel": info["image"],
                 "description_rel": info["description_rel"], "description": info["description"]}
 
+    # -- music videos ------------------------------------------------------------
+    # A video beside a track with the same name (Artist/Album/Song.flac +
+    # Artist/Album/Song.mp4) is that track's music video: the track plays it in
+    # place of the visualizer, and the video's own row counts as the same song.
+    # Any other video in the section (Artist/Singles/Song.mp4) is a track of its
+    # own and nothing else. The pairs come from the music table's rows, again
+    # whenever a video is indexed, moved or deleted, and at most every _VIDEO_TTL s.
+    _VIDEO_TTL = 600.0
+    _VIDEOS = {"built": 0.0, "dirty": True, "video_of": {}, "key_of_video": {}}
+    _video_lock = threading.Lock()
+
+    def _videos_dirty():
+        _VIDEOS["dirty"] = True
+
+    def _video_pairs():
+        """! @brief {"video_of": {audio rel: video rel}, "key_of_video": {video rel: the
+        audio track's song key}}, rebuilt when stale."""
+        now = time.time()
+        if not _VIDEOS["dirty"] and now - _VIDEOS["built"] < _VIDEO_TTL:
+            return _VIDEOS
+        with _video_lock:
+            if not _VIDEOS["dirty"] and now - _VIDEOS["built"] < _VIDEO_TTL:
+                return _VIDEOS
+            _VIDEOS["dirty"] = False
+            exts = sorted(getattr(host.media, "VIDEO_EXTS", ()) or ())
+            video_of, key_of_video = {}, {}
+            if exts:
+                like = " OR ".join("lower(rel_path) LIKE ?" for _ in exts)
+                videos = [r["rel_path"] for r in db().execute(
+                    f"SELECT rel_path FROM music WHERE {like}", [f"%{e}" for e in exts])]
+                for v in videos:
+                    stem = os.path.splitext(v)[0]
+                    pat = stem.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + ".%"
+                    for r in db().execute("SELECT rel_path, title, artist, albumartist FROM music "
+                                          "WHERE rel_path LIKE ? ESCAPE '\\'", (pat,)):
+                        a = r["rel_path"]
+                        if _is_audio(a) and os.path.splitext(a)[0] == stem:
+                            video_of[a] = v
+                            key_of_video[v] = ml.song_key(r["title"], r["artist"], r["albumartist"])
+                            break
+            _VIDEOS.update(video_of=video_of, key_of_video=key_of_video, built=time.time())
+        return _VIDEOS
+
+    def _video_for(rel_path):
+        """! @brief The video a track plays (rel path), or None: a video track is its own;
+        an audio track has the one beside it with the same name, if any."""
+        if _is_video(rel_path):
+            return rel_path
+        try:
+            return _video_pairs()["video_of"].get(rel_path)
+        except Exception as e:
+            log.error(f"music videos: {e}")
+            return None
+
     def artists():
         a = request.args
         cl, cp = _filters(a, skip=("artist",))
@@ -622,7 +1001,7 @@ def register(host):
         Returns (songs, error)."""
         _, space, embed_text = _try_audio_handle()
         if not space:
-            return [], "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], tr("msg.no_model")
         if embed_text is None:
             return [], ("The picked audio model has no text space; pick CLAP or "
                         "MuQ-MuLan for text search over music.")
@@ -630,10 +1009,10 @@ def register(host):
         for w in query.split():
             (neg if w.startswith("-") and len(w) > 1 else pos).append(w.lstrip("-"))
         if not pos:
-            return [], "Semantic search needs at least one positive term."
+            return [], tr("msg.sem_needs_term")
         qv = embed_text(" ".join(pos))
         if qv is None:
-            return [], "Failed to embed the query."
+            return [], tr("msg.embed_query_failed")
         hits = rank_by_vector(qv, limit=limit)
         if not hits:
             return [], f"No tracks embedded in '{space}' - press Embed first."
@@ -692,14 +1071,51 @@ def register(host):
             return jsonify({"success": False, "error": "not found"}), 404
         w, wp = where(["rel_path=?"], [rp])
         r = db().execute(f"SELECT * FROM music{w}", wp).fetchone()
+        ap = None
         if r is None:
             ap = host.safe_path(host.media_dir, rp)
             if ap and os.path.exists(ap) and _is_music(rp):
                 upsert(rp, ap)
                 r = db().execute(f"SELECT * FROM music{w}", wp).fetchone()
         if r is None:
+            if ap and os.path.exists(ap) and _is_audio(ap):
+                # a song outside the sections: playable from the gallery, but not a
+                # track of the library (no row, no embedding, not in the Music tab)
+                return jsonify({"success": True, "song": _loose_song(rp, ap)})
             return jsonify({"success": False, "error": "not found"}), 404
         return jsonify({"success": True, "song": row_dict(r)})
+
+    def _loose_song(rp, ap):
+        """! @brief row_dict's shape for an audio file outside the music sections, read
+        from the file itself (its tags from the core's files row)."""
+        m = ml.read_audio_metadata(ap)
+        f = host.db().execute("SELECT tags FROM files WHERE rel_path=?", (rp,)).fetchone()
+        try:
+            size, created = os.path.getsize(ap), os.path.getmtime(ap)
+        except OSError:
+            size, created = 0, None
+        return {"rel_path": rp,
+                "title": m["title"] or os.path.splitext(os.path.basename(rp))[0],
+                **{k: m[k] for k in ("artist", "album", "albumartist", "track", "disc", "year",
+                                     "genre", "composer", "comment", "duration", "bitrate",
+                                     "samplerate", "channels")},
+                "cluster": None, "tags": json.loads((f["tags"] if f else None) or "[]"),
+                "has_emb": False, "has_cover": bool(ml.read_cover(ap)),
+                "size": size, "created": created, "song_key": "", "video": None}
+
+    def art(filename):
+        """! @brief A song's gallery picture, as made when it was indexed (make_art); never
+        drawn here. 404 when it has none (yet): the tile shows a note instead."""
+        if not host.check_path(filename):
+            return jsonify({"success": False, "error": "not found"}), 404
+        r = db().execute("SELECT art FROM music_art WHERE rel_path=?", (filename,)).fetchone()
+        if not r or not r["art"]:
+            return jsonify({"success": False, "error": "no picture"}), 404
+        p = os.path.join(_art_dir(), r["art"])
+        if not os.path.exists(p):
+            return jsonify({"success": False, "error": "no picture"}), 404
+        return send_file(os.path.abspath(p), conditional=True, max_age=3600,
+                         mimetype="image/webp" if p.endswith(".webp") else "image/jpeg")
 
     _NO_COVER = {}     # rel_path -> mtime known to have no art (spares re-reading the file)
 
@@ -711,9 +1127,12 @@ def register(host):
         if _NO_COVER.get(filename) == mt:
             return jsonify({"success": False, "error": "no cover"}), 404
         got = ml.read_cover(fp, any_image=_in_section(filename))
+        has = 1 if got or _is_video(fp) else 0
         known = db().execute("SELECT has_cover FROM music WHERE rel_path=?", (filename,)).fetchone()
-        if known is not None and known["has_cover"] != (1 if got else 0):
-            host.update_file(filename, table="music", dont_write=True, set={"has_cover": 1 if got else 0})
+        if known is not None and known["has_cover"] != has:
+            host.update_file(filename, table="music", dont_write=True, set={"has_cover": has})
+        if not got and _is_video(fp):
+            return redirect(f"/api/thumb/{quote(filename)}")    # a music video's own frame
         if not got:
             _NO_COVER[filename] = mt
             return jsonify({"success": False, "error": "no cover"}), 404
@@ -750,13 +1169,15 @@ def register(host):
                                 f"has_cover FROM music{w} ORDER BY rel_path", wp).fetchall()
         except Exception:
             return []
+        dims = art_dims([r["rel_path"] for r in rows])
         return [{"kind": "audio", "filename": r["rel_path"], "rel_path": r["rel_path"],
+                 "art": dims.get(r["rel_path"]),
                  "title": r["title"] or r["rel_path"].rsplit("/", 1)[-1],
                  "artist": r["albumartist"] or r["artist"] or "", "album": r["album"] or "",
                  "duration": r["duration"] or 0, "has_cover": r["has_cover"] != 0,
                  "tags": json.loads(r["tags"] or "[]"), "iqa_score": None,
                  "width": 1, "height": 1} for r in rows]
-    host.register_search_provider(query_music)
+    host.register_search_provider(query_music, feature="tab.music")
 
     _TAG_KEYS = ("title", "artist", "album", "albumartist", "track", "disc",
                  "year", "genre", "composer", "comment")
@@ -804,35 +1225,59 @@ def register(host):
         seed_vecs = [v for v in (ml.unpack_emb(r["emb"]) for r in db().execute(
             f"SELECT emb FROM music{w}", wp).fetchall()) if v is not None]
         if not seed_vecs:
-            return jsonify({"success": False, "error": "Seed has no embedding. Generate embeddings first."})
+            return jsonify({"success": False, "error": tr("msg.seed_no_embedding")})
         paths, embs = load_embeddings()
-        order = ml.shuffle_by(seed_vecs, paths, embs, temperature=temp, zscore=_zscore())
-        return jsonify({"success": True, "songs": songs_for(order)})
+        order = ml.shuffle_by(seed_vecs, paths, embs, temperature=temp, zscore=_zscore(), limit=len(paths))
+        # versions of one song sit side by side in embedding space: keep the first
+        # (best-scored) of each, so the list is songs, not 15 takes of one
+        out = one_per_song(songs_for(order))[:500]
+        return jsonify({"success": True, "songs": out})
 
-    def similar_tracks(rel_path, top_k=60):
+    def one_per_song(songs, skip_keys=()):
+        """! @brief The first of each song (by song_key) in a list of song dicts,
+        leaving out the songs in `skip_keys`."""
+        seen, out = set(skip_keys), []
+        for s_ in songs:
+            k = s_.get("song_key") or ("path:" + s_["rel_path"])
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(s_)
+        return out
+
+    def similar_tracks(rel_path, top_k=60, distinct=True):
         """! @brief (hits, songs, error): the tracks nearest to one track in the current
-        space - the editor's Similar button and the player's next-track pick."""
+        space - the editor's Similar button and the player's next-track pick.
+        @param distinct  other versions of the same song (and repeats of a song among
+                         the hits) are left out: the nearest neighbours of a song are
+                         otherwise its own live / remaster / compilation copies."""
         if not host.check_path(rel_path):
             return [], [], "not found"
-        row = db().execute("SELECT emb, emb_sig FROM music WHERE rel_path=?", (rel_path,)).fetchone()
+        row = db().execute("SELECT rel_path, emb, emb_sig, title, artist, albumartist FROM music WHERE rel_path=?",
+                           (rel_path,)).fetchone()
         space = _audio_space()
         if not space:
-            return [], [], "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], [], tr("msg.no_model")
         v = ml.unpack_emb(row["emb"]) if row and row["emb_sig"] == space else None
         if v is None:
             embed, _, _ = _try_audio_handle()
             ap = host.safe_path(host.media_dir, rel_path)
             if embed is None or not ap or not os.path.exists(ap):
-                return [], [], "Track has no embedding in the current space - press Embed."
+                return [], [], tr("msg.track_no_embedding")
             v = embed(ap)
             if v is None:
-                return [], [], "Could not embed the track."
+                return [], [], tr("msg.embed_track_failed")
             host.update_file(rel_path, table="music", dont_write=True,
                              set={"emb": ml._pack_emb(v), "emb_sig": space})
-        hits = rank_by_vector(v, exclude=rel_path, limit=top_k)
+        hits = rank_by_vector(v, exclude=rel_path, limit=top_k * 6 if distinct else top_k)
         if not hits:
             return [], [], f"No other tracks embedded in '{space}' - press Embed first."
         out = songs_for([p for p, _ in hits])
+        if distinct:
+            seed_key = _row_key(row) if row else ""
+            out = one_per_song(out, skip_keys=(seed_key,) if seed_key else ())[:top_k]
+            keep = {s_["rel_path"] for s_ in out}
+            hits = [h for h in hits if h[0] in keep]
         score = dict(hits)
         for s_ in out:
             s_["score"] = round(score.get(s_["rel_path"], 0.0), 4)
@@ -840,29 +1285,48 @@ def register(host):
 
     # -- radio: a route through the whole library, round after round -------
     # One round = every eligible track once, ordered as a smooth walk through
-    # embedding space (music_lib.route_playlist). Seasonal tracks stay out;
+    # embedding space (music_lib.route_playlist). Seasonal tracks play only in their
+    # season (seasons.py), or in their season's own radio;
     # low-rated tracks sit some rounds out; loved tracks may come round twice,
     # never within `music_radio_min_gap_hours` of playback. Each round starts
     # where the last one ended, so the walk keeps going instead of jumping.
     host.add_config_key("music_radio_min_gap_hours", default=4.0,
                         validate=lambda v: max(0.0, min(72.0, float(v if v not in (None, "") else 4.0))))
-    host.add_config_key("music_radio_seasonal_terms",
-                        default="christmas, xmas, noel, holiday, halloween, easter, hanukkah, "
-                                "valentine, new year, thanksgiving, carol, jingle",
+    # the one list of seasonal terms from before seasons: read once, into a season
+    host.add_config_key("music_radio_seasonal_terms", default=seas.OLD_TERMS_DEFAULT,
                         validate=lambda v: str(v or ""))
+    host.add_config_key("music_radio_seasons", default=[dict(x) for x in seas.DEFAULT_SEASONS],
+                        validate=seas.clean)
     host.add_config_key("music_radio_seasonal_cutoff", default=0.0,
                         validate=lambda v: max(0.0, min(1.0, float(v if v not in (None, "") else 0.0))))
     host.add_config_key("music_radio_min_stars", default=0,
                         validate=lambda v: max(0, min(5, int(v or 0))))
     host.add_settings_field(key="music_radio_min_gap_hours", label="Radio: hours of playback before a track may repeat",
                             kind="number", pane="module", help="Applies to repeats within and across rounds.")
-    host.add_settings_field(key="music_radio_seasonal_terms", label="Radio: seasonal terms to leave out",
-                            kind="text", pane="module",
-                            help="Comma-separated. Matched against title / album / genre / tags / comment.")
+    host.add_settings_field(key="music_radio_seasons", label="Radio: seasons", kind="rows", pane="module",
+                            columns=[{"key": "name", "label": "Season", "placeholder": "Winter"},
+                                     {"key": "terms", "label": "Songs with these words", "placeholder": "snow, winter"},
+                                     {"key": "start", "label": "From (MM-DD)", "placeholder": "12-01", "optional": True},
+                                     {"key": "end", "label": "To (MM-DD)", "placeholder": "02-28", "optional": True}],
+                            help="A season's songs play in the radio only between its dates (and in its own "
+                                 "radio any time). Words match the title, album, genre, tags or comment. Seasons "
+                                 "may overlap: a song in several plays only while all of them are on. No dates = "
+                                 "only in its own radio.")
+
+    def _migrate_seasonal_terms():
+        """! @brief A changed "seasonal terms" list (before seasons) becomes a season of its
+        own without dates: those songs stayed out of the radio, and still do."""
+        old = (host.config.get("music_radio_seasonal_terms") or "").strip()
+        cur = list(host.config.get("music_radio_seasons") or [])
+        if not old or old == seas.OLD_TERMS_DEFAULT or any(x.get("id") == "legacy" for x in cur):
+            return
+        cur.append({"id": "legacy", "name": "Seasonal (the old list)", "terms": old, "start": "", "end": ""})
+        host.set_config("music_radio_seasons", cur)
+        host.set_config("music_radio_seasonal_terms", seas.OLD_TERMS_DEFAULT)
+    host.on_startup(_migrate_seasonal_terms)
     host.add_settings_field(key="music_radio_seasonal_cutoff", label="Radio: semantic seasonal cutoff",
                             kind="number", pane="module",
-                            help="0 = off. With a text-capable audio model, tracks whose similarity to any "
-                                 "seasonal term is above this are left out too (model-specific; try 0.3).")
+                            help="0 = off (try 0.3).")
     host.add_settings_field(key="music_radio_min_stars", label="Radio: never play tracks rated below",
                             kind="number", pane="module", help="0 = play everything (unrated tracks always play).")
     host.add_table("""
@@ -895,29 +1359,26 @@ def register(host):
         except Exception:
             return {}
 
+    def _seasons():
+        return list(host.config.get("music_radio_seasons") or [])
+
     def _seasonal(rows, embs_by_path, embed_text):
-        """! @brief rel_paths to leave out: term match on the tags, plus (opt-in) the
+        """! @brief {rel_path: {season id}}: word match on the tags, plus (opt-in) the
         audio model's own text tower."""
-        terms = [t.strip().lower() for t in (host.config.get("music_radio_seasonal_terms") or "").split(",") if t.strip()]
-        out = set()
-        if terms:
-            rx = re.compile("|".join(re.escape(t) for t in terms))
-            for r in rows:
-                hay = " ".join(str(r[k] or "") for k in ("title", "album", "genre", "tags", "comment")).lower()
-                if rx.search(hay):
-                    out.add(r["rel_path"])
+        semantic_fn = None
         cutoff = float(host.config.get("music_radio_seasonal_cutoff") or 0)
-        if cutoff > 0 and embed_text is not None and terms and embs_by_path:
+        if cutoff > 0 and embed_text is not None and embs_by_path:
             paths = list(embs_by_path)
             M = ml.normalize_matrix(np.vstack([embs_by_path[p] for p in paths]), zscore=_zscore())
-            for t in terms:
+
+            def semantic(t):
                 q = embed_text(t)
                 if q is None or q.shape[0] != M.shape[1]:
-                    continue
+                    return ()
                 q = q / (np.linalg.norm(q) + 1e-9)
-                for i in np.flatnonzero(M @ q >= cutoff):
-                    out.add(paths[int(i)])
-        return out
+                return [paths[int(i)] for i in np.flatnonzero(M @ q >= cutoff)]
+            semantic_fn = semantic
+        return seas.classify([dict(r) for r in rows], _seasons(), semantic_fn)
 
     def _place_after_gap(order, dur, item, min_gap, after_idx, embs_by_path):
         """! @brief Insert `item` into `order` at the smoothest spot at least `min_gap`
@@ -944,23 +1405,32 @@ def register(host):
         order.insert(j + 1, item)
         return j + 1
 
-    def radio_round(seed=None):
-        """! @brief Build the next round. Returns (songs, info, error)."""
+    def radio_round(seed=None, season=None):
+        """! @brief Build the next round: the normal radio (a seasonal song only in its
+        season), or `season`'s own radio (only its songs). Returns (songs, info, error)."""
         _, space, embed_text = _try_audio_handle()
         if not space:
-            return [], {}, "No audio embedding model (Settings → Models → Audio embedding)."
+            return [], {}, tr("msg.no_model")
         paths, embs = load_embeddings()
         if len(paths) < 2:
             return [], {}, f"Fewer than 2 tracks embedded in '{space}' - press Embed first."
         w, wp = where(["emb_sig=?"], [space])
         rows = {r["rel_path"]: r for r in db().execute(
-            f"SELECT rel_path, title, album, genre, tags, comment, duration FROM music{w}", wp)}
+            f"SELECT rel_path, title, artist, albumartist, album, genre, tags, comment, duration "
+            f"FROM music{w}", wp)}
         embs_by_path = dict(zip(paths, embs))
         dur = {p: float(rows[p]["duration"] or 240.0) for p in paths if p in rows}
         rng = random.Random(seed)
         stars = _stars()
         min_stars = int(host.config.get("music_radio_min_stars") or 0)
-        skip = _seasonal(list(rows.values()), embs_by_path, embed_text)
+        tagged = _seasonal(list(rows.values()), embs_by_path, embed_text)
+        if season:
+            if not any(x["id"] == season for x in _seasons()):
+                return [], {}, tr("msg.no_season")
+            skip = {p for p in paths if season not in tagged.get(p, ())}
+        else:
+            on = {x["id"] for x in _seasons() if seas.active(x)}
+            skip = {p for p, ids in tagged.items() if not seas.in_normal_radio(ids, on)}
         keep, twice = [], []
         for p in paths:
             if p in skip:
@@ -975,26 +1445,53 @@ def register(host):
                 if rng.random() < _TWICE.get(int(st), 0.0):
                     twice.append(p)
         if len(keep) < 2:
-            return [], {}, "Nothing left to play after the seasonal / rating filters."
-        last = _radio_get("last_vec")
-        order = ml.route_playlist(keep, [embs_by_path[p] for p in keep],
-                                  start_vec=np.asarray(last, np.float32) if last else None,
-                                  zscore=_zscore(space), seed=rng.randrange(1 << 30))
+            return [], {}, tr("msg.nothing_left")
         gap = float(host.config.get("music_radio_min_gap_hours") or 0) * 3600.0
-        # recently played tracks: not before `gap` of playback has gone by
         now = time.time()
         recent = {r["rel_path"]: r["t"] for r in db().execute(
             "SELECT rel_path, MAX(played_at) t FROM music_plays WHERE played_at>? GROUP BY rel_path",
             (now - gap,))} if gap > 0 else {}
-        if recent:
+        # one version of each song per round: the versions of a song (live, remaster,
+        # best-of, a stray copy) sit next to each other in embedding space, so the
+        # walk would otherwise play them back to back. A version not played lately
+        # is picked first; the others get their turn in later rounds.
+        def skey(p):
+            r = rows.get(p)
+            k = _row_key(r) if r is not None else ""
+            return k or ("path:" + p)
+        groups = {}
+        for p in keep:
+            groups.setdefault(skey(p), []).append(p)
+        chosen = set()
+        for grp in groups.values():
+            fresh = [p for p in grp if p not in recent] or grp
+            chosen.add(fresh[rng.randrange(len(fresh))] if len(fresh) > 1 else fresh[0])
+        n_rated = len(keep)
+        versions_skipped = n_rated - len(chosen)
+        keep = [p for p in keep if p in chosen]
+        twice = [p for p in twice if p in chosen]
+        # a song counts as recently played whichever version played
+        recent_song = {}
+        for p, t in recent.items():
+            k = skey(p)
+            recent_song[k] = max(t, recent_song.get(k, 0.0))
+        if len(keep) < 2:
+            return [], {}, tr("msg.nothing_left")
+        last = _radio_get("last_vec")
+        order = ml.route_playlist(keep, [embs_by_path[p] for p in keep],
+                                  start_vec=np.asarray(last, np.float32) if last else None,
+                                  zscore=_zscore(space), seed=rng.randrange(1 << 30))
+        # recently played songs: not before `gap` of playback has gone by
+        if recent_song:
             cum, moved = 0.0, []
             for p in list(order):
-                if p in recent and cum < gap - (now - recent[p]):
+                t = recent_song.get(skey(p))
+                if t is not None and cum < gap - (now - t):
                     moved.append(p); order.remove(p)
                 else:
                     cum += dur.get(p, 240.0)
             for p in moved:
-                need = gap - (now - recent[p])
+                need = gap - (now - recent_song[skey(p)])
                 if _place_after_gap(order, dur, p, need, -1, embs_by_path) is None:
                     order.append(p)
         # loved tracks a second time, a gap of playback later
@@ -1012,8 +1509,10 @@ def register(host):
         _radio_set("current", order)
         total = sum(dur.get(p, 240.0) for p in order)
         info = {"round": n_round, "tracks": len(order), "hours": round(total / 3600.0, 1),
-                "seasonal_skipped": len(skip & set(paths)), "rating_skipped": len(paths) - len(skip & set(paths)) - len(keep),
-                "repeats": repeats, "space": space}
+                "season": next((x["name"] for x in _seasons() if x["id"] == season), "") if season else "",
+                "seasonal_skipped": 0 if season else len(skip & set(paths)),
+                "rating_skipped": len(paths) - len(skip & set(paths)) - n_rated,
+                "repeats": repeats, "versions_skipped": versions_skipped, "space": space}
         return songs_for_ordered(order), info, None
 
     def songs_for_ordered(order):
@@ -1022,9 +1521,21 @@ def register(host):
         by = {s_["rel_path"]: s_ for s_ in songs_for(list(dict.fromkeys(order)))}
         return [dict(by[p]) for p in order if p in by]
 
+    def radio_seasons():
+        """! @brief The seasons for the radio picker: {id, name, start, end, on (today), songs}
+        (songs counted by their words only: no model is loaded for this)."""
+        w, wp = where()
+        rows = [dict(r) for r in db().execute(
+            f"SELECT rel_path, title, album, genre, tags, comment FROM music{w}", wp)]
+        tagged = seas.classify(rows, _seasons())
+        out = []
+        for x in _seasons():
+            out.append({**x, "on": seas.active(x), "songs": sum(1 for ids in tagged.values() if x["id"] in ids)})
+        return jsonify({"success": True, "seasons": out})
+
     def radio_next():
         d = request.json or {}
-        songs, info, err = radio_round(seed=d.get("seed"))
+        songs, info, err = radio_round(seed=d.get("seed"), season=(d.get("season") or None))
         if err:
             return jsonify({"success": False, "error": err})
         return jsonify({"success": True, "songs": songs, "info": info})
@@ -1047,23 +1558,141 @@ def register(host):
 
     def similar():
         d = request.json or {}
-        hits, out, err = similar_tracks(d.get("rel_path", ""), min(200, int(d.get("top_k", 60))))
+        hits, out, err = similar_tracks(d.get("rel_path", ""), min(200, int(d.get("top_k", 60))),
+                                        distinct=d.get("distinct", True) not in (False, 0, "0", "false"))
         if err:
             return jsonify({"success": False, "error": err})
         return jsonify({"success": True, "songs": out})
 
+    # -- playlists: per account, ordered, duplicates allowed ------------------
+    host.add_table("""
+        CREATE TABLE IF NOT EXISTS music_playlists (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner      TEXT NOT NULL DEFAULT '',
+            name       TEXT NOT NULL,
+            created    REAL,
+            updated_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_music_playlists_owner ON music_playlists(owner);
+        CREATE TABLE IF NOT EXISTS music_playlist_items (
+            playlist_id INTEGER NOT NULL,
+            pos         INTEGER NOT NULL,
+            rel_path    TEXT NOT NULL,
+            PRIMARY KEY (playlist_id, pos)
+        );
+        CREATE INDEX IF NOT EXISTS idx_music_playlist_items_path ON music_playlist_items(rel_path);
+    """, kind="state")  # user-made lists, nowhere else
+    _PL_MAX_ITEMS = 20000
+
+    def _owner():
+        """! @brief Whose playlists: the signed-in username, '' with sign-in off."""
+        u = (getattr(g, "user", None) or {}) if has_request_context() else {}
+        return "" if u.get("source") == "disabled" else (u.get("username") or "")
+
+    def _pl_row(pid):
+        try:
+            pid = int(pid)
+        except (TypeError, ValueError):
+            return None
+        return db().execute("SELECT * FROM music_playlists WHERE id=? AND owner=?", (pid, _owner())).fetchone()
+
+    def _pl_paths(pid):
+        return [r["rel_path"] for r in db().execute(
+            "SELECT rel_path FROM music_playlist_items WHERE playlist_id=? ORDER BY pos", (pid,))]
+
+    def playlists():
+        rows = db().execute("SELECT * FROM music_playlists WHERE owner=? ORDER BY name COLLATE NOCASE, id",
+                            (_owner(),)).fetchall()
+        out = []
+        for r in rows:
+            # count / seconds over what /api/music/playlist would list for this account
+            songs_ = songs_for_ordered(_pl_paths(r["id"]))
+            out.append({"id": r["id"], "name": r["name"], "count": len(songs_),
+                        "seconds": round(sum(s_["duration"] or 0 for s_ in songs_), 1),
+                        "updated_at": r["updated_at"]})
+        return jsonify({"success": True, "playlists": out})
+
+    def playlist():
+        r = _pl_row(request.args.get("id"))
+        if r is None:
+            return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
+        return jsonify({"success": True, "playlist": {"id": r["id"], "name": r["name"], "updated_at": r["updated_at"]},
+                        "songs": songs_for_ordered(_pl_paths(r["id"]))})
+
+    def playlist_save():
+        d = request.get_json(silent=True) or {}
+        name = str(d.get("name") or "").strip()[:200]
+        items = d.get("items")
+        if not name:
+            return jsonify({"success": False, "error": tr("msg.name_required")}), 400
+        if items is not None and not isinstance(items, list):
+            return jsonify({"success": False, "error": tr("msg.items_list")}), 400
+        if items is not None and len(items) > _PL_MAX_ITEMS:
+            return jsonify({"success": False, "error": tr("msg.too_many_items", n=_PL_MAX_ITEMS)}), 400
+        now = time.time()
+        conn = db()
+        if d.get("id") not in (None, ""):
+            r = _pl_row(d.get("id"))
+            if r is None:
+                return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
+            pid = r["id"]
+            conn.execute("UPDATE music_playlists SET name=?, updated_at=? WHERE id=?", (name, now, pid))
+        else:
+            pid = conn.execute("INSERT INTO music_playlists(owner, name, created, updated_at) VALUES(?,?,?,?)",
+                               (_owner(), name, now, now)).lastrowid
+        if items is not None:
+            # a path this account can't see is dropped, not stored
+            paths = [p for p in (str(x or "").strip() for x in items) if p and host.check_path(p)]
+            conn.execute("DELETE FROM music_playlist_items WHERE playlist_id=?", (pid,))
+            conn.executemany("INSERT INTO music_playlist_items(playlist_id, pos, rel_path) VALUES(?,?,?)",
+                             [(pid, i, p) for i, p in enumerate(paths)])
+        conn.commit()
+        return jsonify({"success": True, "id": pid})
+
+    def playlist_delete():
+        r = _pl_row((request.get_json(silent=True) or {}).get("id"))
+        if r is None:
+            return jsonify({"success": False, "error": tr("msg.no_playlist")}), 404
+        db().execute("DELETE FROM music_playlist_items WHERE playlist_id=?", (r["id"],))
+        db().execute("DELETE FROM music_playlists WHERE id=?", (r["id"],))
+        db().commit()
+        return jsonify({"success": True})
+
+    def _pl_renamed(old_rel, new_rel):
+        try:
+            db().execute("UPDATE music_playlist_items SET rel_path=? WHERE rel_path=?", (new_rel, old_rel))
+            db().commit()
+        except Exception as e:
+            log.error(f"music playlists: rename {old_rel}: {e}")
+    host.on("file.renamed", _pl_renamed)
+
+    def _pl_deleted(rel_path):
+        try:
+            db().execute("DELETE FROM music_playlist_items WHERE rel_path=?", (rel_path,))
+            db().commit()
+        except Exception as e:
+            log.error(f"music playlists: delete {rel_path}: {e}")
+    host.on("file.deleted", _pl_deleted)
+
     R, W = "read", "write"
     for rule, fn, methods, level in (
+        # playlists are the account's own lists, like radio plays: read on tab.music
+        # (write on it means editing the library's tags)
+        ("/api/music/playlists", playlists, ["GET"], R), ("/api/music/playlist", playlist, ["GET"], R),
+        ("/api/music/playlists/save", playlist_save, ["POST"], R),
+        ("/api/music/playlists/delete", playlist_delete, ["POST"], R),
         ("/api/music/status", status, ["GET"], R), ("/api/music/reindex", reindex, ["POST"], W),
         ("/api/music/embed", embed, ["POST"], W), ("/api/music/cluster", cluster, ["POST"], W),
         ("/api/music/clusterlist", clusterlist, ["GET"], R), ("/api/music/artists", artists, ["GET"], R),
         ("/api/music/albums", albums, ["GET"], R), ("/api/music/songs", songs, ["GET"], R),
         ("/api/music/genres", genres, ["GET"], R), ("/api/music/track", track, ["GET"], R),
         ("/api/music/cover/<path:filename>", cover, ["GET"], R),
+        ("/api/music/art/<path:filename>", art, ["GET"], R),
         ("/api/music/meta", meta, ["POST"], W), ("/api/music/stream/<path:filename>", stream, ["GET"], R),
         ("/api/music/shuffle", shuffle, ["POST"], R), ("/api/music/similar", similar, ["POST"], R),
         ("/api/music/radio/next", radio_next, ["POST"], R), ("/api/music/radio/played", radio_played, ["POST"], R),
         ("/api/music/radio/status", radio_status, ["GET"], R),
+        ("/api/music/radio/seasons", radio_seasons, ["GET"], R),
     ):
         host.add_route(rule, fn, methods=methods, feature="tab.music", level=level)
 
@@ -1072,7 +1701,9 @@ def register(host):
                                        rp, set={k: d[k] for k in _TAG_KEYS + ("tags",) if k in d}
                                    ).get("success", False),
                                    "similar_tracks": similar_tracks, "semantic_songs": semantic_songs,
-                                   "radio_round": radio_round})
+                                   "radio_round": radio_round,
+                                   # song pictures (the encoding module's Regenerate thumbnails)
+                                   "song_thumbs": song_thumbs, "rebuild_thumb": rebuild_thumb})
 
     ## @brief The editor's Similar button routes audio here (embedding module hosts
     # it). The embedding module may load after us, so register lazily.

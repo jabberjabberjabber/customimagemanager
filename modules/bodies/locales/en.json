@@ -1,0 +1,37 @@
+{
+  "module": {
+    "name": "Bodies (re-id, face↔body, shape)",
+    "description": "Body embeddings (DINOv2/v3) that extend a person to photos without a usable face; optional SMPL body shape."
+  },
+  "fields": {
+    "body_cluster_eps": {
+      "label": "Body cluster distance (0 = auto)"
+    }
+  },
+  "capabilities": {
+    "embed_bodies": {
+      "label": "Body identity",
+      "summary": "Identity embedding per person box, robust to outfit and viewpoint; binds to the face found inside the same box."
+    },
+    "body_shape": {
+      "label": "Body 3D shape",
+      "summary": "Fuse a person's crops into a neutral-pose body mesh (ANNY, SHAPY, ATLAS, SMPLest-X modules provide; this module owns the fusion)."
+    },
+    "body_mesh": {
+      "label": "Body mesh (from parameters)",
+      "summary": "Parametric body model: shape parameters -> neutral-pose mesh (SMPL-X, ANNY)."
+    }
+  },
+  "models": {
+    "embed_bodies": {
+      "appearance": {
+        "label": "Appearance (cv2)",
+        "note": "Colour/shape fallback: groups by outfit, not identity. Used automatically when no backbone loads."
+      },
+      "cheetah": {
+        "label": "Cheetah body ReID (insightface 2.x)",
+        "note": "256-d person re-identification from the cheetah package (Faces settings pick s / l). Faces decide identity."
+      }
+    }
+  }
+}

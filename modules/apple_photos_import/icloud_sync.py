@@ -19,7 +19,7 @@ blocks web access unless that switch is on.
 
 import os
 import time
-from datetime import datetime, timezone
+from datetime import timezone
 
 from modules.fetch.importing import Item, is_video, safe_name
 

@@ -1,8 +1,9 @@
 /* stats.js - the Stats & jobs settings tab (modules/stats).
- * Two panels side by side: Jobs (per-source table with Pause / Resume, running
- * jobs summed up per source with the files folded away, upload queue, memory /
- * VRAM bars; refreshed every 3 s while the tab is visible) and Server (counts,
- * storage bars, DB size, users, models, uptime, version). */
+ * Two panels side by side: Jobs (memory / VRAM / slot bars, a one-line summary,
+ * then a fixed-height box with three tabs - Sources with Pause / Resume, Running
+ * jobs, Recent jobs - whose lists scroll inside the box so nothing below or beside
+ * it gets pushed; refreshed every 3 s while the tab is visible) and Server
+ * (counts, storage bars, DB size, users, models, uptime, version). */
 (function () {
   "use strict";
   const TAB = "stats";
@@ -11,10 +12,13 @@
   const $ = id => document.getElementById(id);
   const esc = s => (typeof _esc === "function") ? _esc(s) : String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const T = (k, p) => _t("stats.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const btn = o => (typeof cimButton === "function") ? cimButton(o)
     : `<button type="button" id="${esc(o.id || "")}" class="px-2 py-0.5 rounded bg-blue-600 text-white text-xs">${esc(o.label)}</button>`;
   let timer = null;
   let paused = {};
+  let activeTab = "sources";
 
   /** @brief Bytes as a short human string. */
   function fmtBytes(b) {
@@ -56,31 +60,56 @@
     root.innerHTML = `
       <section class="min-w-0">
         <div class="flex flex-wrap items-center gap-2 mb-2">
-          <h3 class="text-sm font-bold">Jobs</h3>
-          ${btn({ id: "stats_refresh", label: "Refresh", variant: "neutral", size: "xs", attrs: { "data-gate-keep": "1" } })}
+          <h3 class="text-sm font-bold">${H("jobs")}</h3>
+          ${btn({ id: "stats_refresh", label: _t("common.refresh"), variant: "neutral", size: "xs", attrs: { "data-gate-keep": "1" } })}
           <span id="stats_msg" class="text-xs text-gray-400"></span>
         </div>
         <div id="stats_budgets" class="mb-2"></div>
-        <div id="stats_sources" class="mb-2 text-xs"></div>
-        <div id="stats_running" class="mb-2 text-xs"></div>
-        <div id="stats_queue" class="mb-2 text-xs text-gray-300"></div>
-        <div id="stats_history" class="text-xs"></div>
+        <div id="stats_summary" class="mb-2 text-xs text-gray-300"></div>
+        <div class="flex gap-1 border-b border-gray-700 text-xs" role="tablist">
+          <button type="button" data-stats-tab="sources" class="px-2 py-1 rounded-t">${H("tab_sources")} <span id="stats_n_sources" class="text-gray-500"></span></button>
+          <button type="button" data-stats-tab="running" class="px-2 py-1 rounded-t">${H("tab_running")} <span id="stats_n_running" class="text-gray-500"></span></button>
+          <button type="button" data-stats-tab="history" class="px-2 py-1 rounded-t">${H("tab_recent")} <span id="stats_n_history" class="text-gray-500"></span></button>
+        </div>
+        <div class="h-80 overflow-y-auto text-xs border border-t-0 border-gray-700 rounded-b">
+          <div id="stats_sources" data-stats-panel="sources"></div>
+          <div id="stats_running" data-stats-panel="running"></div>
+          <div id="stats_history" data-stats-panel="history"></div>
+        </div>
       </section>
       <section class="min-w-0 xl:border-l xl:border-gray-700 xl:pl-6">
-        <h3 class="text-sm font-bold mb-2">Server</h3>
+        <h3 class="text-sm font-bold mb-2">${H("server")}</h3>
         <div id="stats_server" class="text-xs text-gray-300"></div>
       </section>`;
     pane.appendChild(root);
     $("stats_refresh").addEventListener("click", () => { refreshJobs(); refreshServer(); });
     root.addEventListener("click", ev => {
+      const t = ev.target.closest("[data-stats-tab]");
+      if (t) { showTab(t.getAttribute("data-stats-tab")); return; }
       const b = ev.target.closest("[data-stats-toggle]");
       if (!b) return;
       toggle(b.getAttribute("data-stats-toggle"), b.getAttribute("data-stats-paused") === "1");
     });
+    showTab(activeTab);
     if (window.CIMFeatures && CIMFeatures.apply) CIMFeatures.apply(root);
     return pane;
   }
   function msg(t) { const m = $("stats_msg"); if (m) m.textContent = t || ""; }
+
+  /** @brief Show one of the Jobs box's panels (sources / running / history); the box
+   *  keeps a fixed height so a long list scrolls inside it instead of pushing the page. */
+  function showTab(name) {
+    activeTab = name;
+    document.querySelectorAll("#stats_root [data-stats-panel]").forEach(p => {
+      p.style.display = p.getAttribute("data-stats-panel") === name ? "" : "none";
+    });
+    document.querySelectorAll("#stats_root [data-stats-tab]").forEach(b => {
+      const on = b.getAttribute("data-stats-tab") === name;
+      b.classList.toggle("bg-gray-700", on);
+      b.classList.toggle("text-white", on);
+      b.classList.toggle("text-gray-400", !on);
+    });
+  }
 
   /** @brief Pause or resume a worker source. */
   async function toggle(name, isPaused) {
@@ -88,8 +117,8 @@
       const d = await fetch("/api/stats/jobs/" + (isPaused ? "resume" : "pause"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ source: name }) }).then(r => r.json());
-      msg(d.success ? (isPaused ? "Resumed " : "Paused ") + name : "Failed: " + (d.error || ""));
-    } catch (e) { msg("Failed: " + e); }
+      msg(d.success ? T(isPaused ? "resumed" : "paused_src", { name }) : _t("errors.failed_with", { error: d.error || "" }));
+    } catch (e) { msg(_t("errors.failed_with", { error: e })); }
     refreshJobs();
   }
 
@@ -99,74 +128,80 @@
     const st = d.status || {};
     const budgets = [];
     if (st.mem_budget_mb > 0) {
-      budgets.push(bar("Memory", st.rss_mb + st.committed_mb, st.mem_budget_mb,
-        Math.round(st.rss_mb) + " MB used + " + Math.round(st.committed_mb) + " MB committed of " + st.mem_budget_mb + " MB (headroom " + Math.round(st.mem_headroom_mb) + " MB)"));
+      budgets.push(bar(T("memory"), st.rss_mb + st.committed_mb, st.mem_budget_mb,
+        T("mem_text", { used: Math.round(st.rss_mb), committed: Math.round(st.committed_mb), budget: st.mem_budget_mb, headroom: Math.round(st.mem_headroom_mb) })));
     } else {
-      budgets.push(bar("Memory", 0, 0, Math.round(st.rss_mb || 0) + " MB used, no budget"));
+      budgets.push(bar(T("memory"), 0, 0, T("mem_no_budget", { used: Math.round(st.rss_mb || 0) })));
     }
     if (st.vram_budget_mb > 0) {
-      budgets.push(bar("VRAM", st.committed_vram_mb, st.vram_budget_mb,
-        Math.round(st.committed_vram_mb) + " MB of " + st.vram_budget_mb + " MB (headroom " + Math.round(st.vram_headroom_mb) + " MB)"));
+      budgets.push(bar(T("vram"), st.committed_vram_mb, st.vram_budget_mb,
+        T("vram_text", { used: Math.round(st.committed_vram_mb), budget: st.vram_budget_mb, headroom: Math.round(st.vram_headroom_mb) })));
     }
     const p = d.pressure || {};
-    budgets.push(bar("Pool slots", p.busy || 0, p.spare || 0,
-      (p.busy || 0) + " busy of " + (p.spare || 0) + " spare (" + (st.max_slots || 0) + " total, " + (st.reserved || 0) + " reserved)" + (p.saturated ? ", saturated" : "")));
+    budgets.push(bar(T("pool"), p.busy || 0, p.spare || 0,
+      T("pool_text", { busy: p.busy || 0, spare: p.spare || 0, total: st.max_slots || 0, reserved: st.reserved || 0 }) + (p.saturated ? T("saturated") : "")));
     $("stats_budgets").innerHTML = budgets.join("") +
-      '<div class="text-[11px] text-gray-500">GPU: ' + esc(st.gpu_kind || "none") + "; " + (st.idle ? "idle" : "active") +
-      ", last activity " + Math.round(st.seconds_since_activity || 0) + " s ago" +
-      (st.held_keys && st.held_keys.length ? "; keys held: " + esc(st.held_keys.join(", ")) : "") + "</div>";
+      '<div class="text-[11px] text-gray-500">' + H("gpu_line", { gpu: st.gpu_kind || T("none"), state: T(st.idle ? "idle" : "active"),
+        s: Math.round(st.seconds_since_activity || 0) }) + "</div>";
 
     paused = {};
-    const names = Object.keys(d.sources || {}).sort();
+    const sources = d.sources || {};
+    // stable order (a Pause button never moves under the pointer); idle rows are dimmed
+    const names = Object.keys(sources).sort();
     const rows = names.map(n => {
-      const s = d.sources[n];
+      const s = sources[n];
       paused[n] = !!s.paused;
-      const b = btn({ label: s.paused ? "Resume" : "Pause", variant: s.paused ? "ok" : "warn", size: "xs",
+      const b = btn({ label: T(s.paused ? "resume" : "pause"), variant: s.paused ? "ok" : "warn", size: "xs",
         attrs: { "data-stats-toggle": n, "data-stats-paused": s.paused ? "1" : "0" } });
-      return `<tr class="${s.paused ? "text-amber-300" : ""}">
-        <td class="pr-2">${esc(n)}</td><td class="text-right pr-2">${s.running}</td>
-        <td class="text-right pr-2">${s.done}</td><td class="text-right pr-2 ${s.failed ? "text-red-400" : ""}">${s.failed}</td>
-        <td class="text-right pr-2">${fmtSecs(s.avg_seconds)}</td><td class="text-right pr-2">${fmtSecs(s.last_seconds)}</td>
-        <td class="text-right pr-2">${fmtSecs(s.max_seconds)}</td><td class="pr-2">${s.paused ? "paused" : ""}</td>
-        <td>${b}</td></tr>` +
-        (s.last_error ? `<tr><td colspan="9" class="text-[10px] text-red-400 pl-2">last error: ${esc(s.last_error)}</td></tr>` : "");
+      const err = s.last_error ? `<span class="text-red-400" title="${esc(s.last_error)}">${H("error")}</span>` : "";
+      const dim = !s.running && !s.paused ? " text-gray-400" : "";
+      return `<tr class="${s.paused ? "text-amber-300" : dim}">
+        <td class="nowrap" title="${esc(n)}">${esc(n)}</td><td class="num">${s.running || ""}</td>
+        <td class="num">${s.done}</td><td class="num ${s.failed ? "text-red-400" : ""}">${s.failed}</td>
+        <td class="num">${fmtSecs(s.avg_seconds)}</td><td class="num">${fmtSecs(s.last_seconds)}</td>
+        <td class="num">${fmtSecs(s.max_seconds)}</td><td class="nowrap">${s.paused ? H("paused") : err}</td>
+        <td class="nowrap">${b}</td></tr>`;
     }).join("");
     $("stats_sources").innerHTML = names.length
-      ? `<table class="w-full"><thead class="text-gray-500"><tr><th class="text-left">source</th><th class="text-right">running</th><th class="text-right">done</th><th class="text-right">failed</th><th class="text-right">avg</th><th class="text-right">last</th><th class="text-right">max</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-      : '<div class="text-gray-500">No worker sources registered.</div>';
+      ? `<table class="cim-table"><thead><tr><th>${H("col.source")}</th><th class="num">${H("col.running")}</th><th class="num">${H("col.done")}</th><th class="num">${H("col.failed")}</th><th class="num">${H("col.avg")}</th><th class="num">${H("col.last")}</th><th class="num">${H("col.max")}</th><th>${H("col.state")}</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<div class="text-gray-500 p-2">${H("no_sources")}</div>`;
     if (window.CIMFeatures && CIMFeatures.apply) CIMFeatures.apply($("stats_sources"));
 
-    // Running now: one line per source (count, longest); the per-file list is
-    // folded away so a busy pool doesn't push everything else off screen.
     const running = [];
-    names.forEach(n => (d.sources[n].running_jobs || []).forEach(j => running.push({ source: n, ...j })));
+    names.forEach(n => (sources[n].running_jobs || []).forEach(j => running.push({ source: n, ...j })));
     running.sort((a, b) => b.seconds - a.seconds);
     const bySource = {};
     for (const j of running) {
       const g = bySource[j.source] || (bySource[j.source] = { n: 0, longest: 0 });
       g.n++; g.longest = Math.max(g.longest, j.seconds || 0);
     }
-    const openRun = !!($("stats_running_list") && $("stats_running_list").open);
     $("stats_running").innerHTML = running.length
-      ? `<div><span class="text-gray-500">Running now (${running.length}):</span> ` +
-        Object.keys(bySource).sort().map(s => `${esc(s)} <b>${bySource[s].n}</b> <span class="text-gray-500">(longest ${fmtSecs(bySource[s].longest)})</span>`).join(", ") +
-        `</div><details id="stats_running_list" class="mt-0.5"${openRun ? " open" : ""}><summary class="text-[11px] text-gray-500 cursor-pointer">files</summary>
-          <div class="max-h-32 overflow-y-auto"><table class="w-full text-[11px]"><tbody>` +
-        running.map(j => `<tr><td class="pr-2 whitespace-nowrap">${esc(j.source)}</td><td class="pr-2 text-gray-500 truncate max-w-0 w-full">${esc(j.key || "")}</td><td class="text-right whitespace-nowrap">${fmtSecs(j.seconds)}</td></tr>`).join("") +
-        "</tbody></table></div></details>"
-      : '<div class="text-gray-500">Running now: nothing</div>';
-
-    const q = d.upload_queue || {};
-    const qk = Object.keys(q);
-    $("stats_queue").innerHTML = "Upload queue: " + (qk.length ? qk.map(k => esc(k) + " " + q[k]).join(", ") : "empty");
+      ? `<table class="cim-table"><thead><tr><th>${H("col.source")}</th><th>${H("col.key")}</th><th class="num">${H("col.elapsed")}</th></tr></thead><tbody>` +
+        running.map(j => `<tr><td class="nowrap">${esc(j.source)}</td><td class="clip text-gray-400" title="${esc(j.key || "")}">${esc(j.key || "")}</td><td class="num nowrap">${fmtSecs(j.seconds)}</td></tr>`).join("") +
+        "</tbody></table>"
+      : `<div class="text-gray-500 p-1">${H("nothing_running")}</div>`;
 
     const h = d.history || [];
     const failed = h.filter(j => !j.ok).length;
-    const openHist = !!($("stats_history_list") && $("stats_history_list").open);
     $("stats_history").innerHTML = h.length
-      ? `<details id="stats_history_list"${openHist ? " open" : ""}><summary class="text-gray-500 cursor-pointer">Recent jobs (${Math.min(h.length, 20)}${failed ? `, <span class="text-red-400">${failed} failed</span>` : ""})</summary>
-          <div class="max-h-48 overflow-y-auto"><table class="w-full text-[11px]"><tbody>${h.slice(0, 20).map(j => `<tr class="${j.ok ? "" : "text-red-400"}"><td class="pr-2 whitespace-nowrap">${when(j.started)}</td><td class="pr-2 whitespace-nowrap">${esc(j.source)}</td><td class="pr-2 text-gray-500 truncate max-w-0 w-full">${esc(j.key || "")}</td><td class="text-right pr-2 whitespace-nowrap">${fmtSecs(j.seconds)}</td><td class="whitespace-nowrap">${j.ok ? "ok" : esc(j.error)}</td></tr>`).join("")}</tbody></table></div></details>`
-      : '<div class="text-gray-500">Recent jobs: nothing finished yet</div>';
+      ? `<table class="cim-table"><thead><tr><th>${H("col.started")}</th><th>${H("col.source")}</th><th>${H("col.key")}</th><th class="num">${H("col.time")}</th><th>${H("col.result")}</th></tr></thead><tbody>` +
+        h.map(j => `<tr class="${j.ok ? "" : "text-red-400"}"><td class="nowrap">${when(j.started)}</td><td class="nowrap">${esc(j.source)}</td><td class="clip text-gray-400" title="${esc(j.key || "")}">${esc(j.key || "")}</td><td class="num nowrap">${fmtSecs(j.seconds)}</td><td class="nowrap" title="${esc(j.ok ? "" : j.error)}">${j.ok ? H("ok") : esc((j.error || "").slice(0, 60))}</td></tr>`).join("") +
+        "</tbody></table>"
+      : `<div class="text-gray-500 p-1">${H("nothing_finished")}</div>`;
+
+    // one-line summary above the box: counts never move the box itself
+    const active = names.filter(n => sources[n].running).length;
+    const pausedN = names.filter(n => sources[n].paused).length;
+    const q = d.upload_queue || {};
+    const qk = Object.keys(q);
+    $("stats_summary").innerHTML =
+      T("sum_running", { n: `<b>${running.length}</b>` }) +
+      (running.length ? ` <span class="text-gray-500">(${Object.keys(bySource).sort().map(s => esc(s) + " " + bySource[s].n).join(", ")})</span>` : "") +
+      ` &middot; ${H("sum_busy", { n: active, total: names.length })}` + (pausedN ? `, <span class="text-amber-300">${H("n_paused", { n: pausedN })}</span>` : "") +
+      ` &middot; ${H("sum_queue")} ${qk.length ? qk.map(k => esc(k) + " " + q[k]).join(", ") : H("empty")}`;
+    $("stats_n_sources").textContent = names.length ? "(" + names.length + ")" : "";
+    $("stats_n_running").textContent = running.length ? "(" + running.length + ")" : "";
+    $("stats_n_history").innerHTML = h.length ? `(${h.length}${failed ? `, <span class="text-red-400">${H("n_failed", { n: failed })}</span>` : ""})` : "";
   }
 
   /** @brief Draw the Server panel from /api/stats/server. */
@@ -174,23 +209,23 @@
     if (!d || !d.success) return;
     const lib = d.library || {}, disk = d.disk || {}, db = d.db || {}, users = d.users || {}, models = d.models || {};
     const parts = [];
-    parts.push(`<div>Files: <b>${lib.files || 0}</b> (${lib.images || 0} images, ${lib.videos || 0} videos, ${lib.audio || 0} audio, ${lib.books || 0} books)</div>`);
+    parts.push(`<div>${T("files", { n: `<b>${lib.files || 0}</b>`, images: lib.images || 0, videos: lib.videos || 0, audio: lib.audio || 0, books: lib.books || 0 })}</div>`);
     // the drive counts everything on it, other programs included; "This app" is what the
     // storage limit counts (Settings -> Storage)
-    parts.push(bar("Drive (all of it)", disk.used || 0, disk.total || 0, fmtBytes(disk.used) + " used, " + fmtBytes(disk.free) + " free of " + fmtBytes(disk.total)));
-    if (d.app) parts.push(bar("This app", d.app.total || 0, disk.total || 0,
-      fmtBytes(d.app.total) + " (library, database, thumbnails, copies, trash); " + fmtBytes(d.app.outside) + " of the drive is other data"));
-    const libText = lib.bytes == null ? "measuring..." : fmtBytes(lib.bytes) + " (" + esc(lib.source) + (lib.updated ? ", " + new Date(lib.updated * 1000).toLocaleString() : "") + ")";
-    parts.push(bar("Library", lib.bytes || 0, disk.total || 0, libText));
-    parts.push(`<div>DB: ${fmtBytes(db.bytes)} <span class="text-gray-500">${esc(db.path || "")}</span>; thumbnails: ${fmtBytes(db.thumbs_bytes)}</div>`);
-    parts.push(`<div>Users: ${users.count == null ? "-" : users.count}; modules enabled: ${(d.modules || {}).enabled || 0} of ${(d.modules || {}).total || 0}; models loaded: ${models.loaded || 0} of ${models.registered || 0} (${models.loaded_mb || 0} MB)</div>`);
+    parts.push(bar(T("drive"), disk.used || 0, disk.total || 0, T("drive_text", { used: fmtBytes(disk.used), free: fmtBytes(disk.free), total: fmtBytes(disk.total) })));
+    if (d.app) parts.push(bar(T("app"), d.app.total || 0, disk.total || 0,
+      T("app_text", { total: fmtBytes(d.app.total), outside: fmtBytes(d.app.outside) })));
+    const libText = lib.bytes == null ? T("measuring") : fmtBytes(lib.bytes) + " (" + esc(lib.source) + (lib.updated ? ", " + new Date(lib.updated * 1000).toLocaleString() : "") + ")";
+    parts.push(bar(T("library"), lib.bytes || 0, disk.total || 0, libText));
+    parts.push(`<div>${T("db_line", { size: fmtBytes(db.bytes), path: `<span class="text-gray-500">${esc(db.path || "")}</span>`, thumbs: fmtBytes(db.thumbs_bytes) })}</div>`);
+    parts.push(`<div>${H("users_line", { users: users.count == null ? "-" : users.count, mods: (d.modules || {}).enabled || 0, mods_total: (d.modules || {}).total || 0, models: models.loaded || 0, models_total: models.registered || 0, mb: models.loaded_mb || 0 })}</div>`);
     if (models.items && models.items.length) {
       parts.push("<ul class='text-gray-400'>" + models.items.map(m => `<li>${esc(m.key)} - ${Math.round(m.cost_mb)} MB${m.gpu ? " (gpu)" : ""}</li>`).join("") + "</ul>");
     }
-    parts.push(`<div>Uptime: ${fmtUptime(d.uptime_seconds)}${d.version != null ? "; version " + esc(d.version) : ""}; Python ${esc(d.python)}; ${esc(d.platform)}</div>`);
+    parts.push(`<div>${H("uptime", { t: fmtUptime(d.uptime_seconds) })}${d.version != null ? H("version", { v: d.version }) : ""}; Python ${esc(d.python)}; ${esc(d.platform)}</div>`);
     if (users.usage && users.usage.length) {
-      parts.push('<div class="text-gray-500 mt-2">Per-user usage</div><table class="w-full"><tbody>' +
-        users.usage.map(u => `<tr><td class="pr-2">${esc(u.username)}${u.is_admin ? " (admin)" : ""}${u.orphan ? " (no account)" : ""}</td><td class="text-right pr-2">${u.files}</td><td class="text-right pr-2">${fmtBytes(u.bytes)}</td><td>${u.limit_bytes != null ? "of " + fmtBytes(u.limit_bytes) + " (" + u.percent + "%)" : "no limit"}</td></tr>`).join("") + "</tbody></table>");
+      parts.push(`<div class="text-gray-500 mt-2">${H("per_user")}</div><table class="w-full"><tbody>` +
+        users.usage.map(u => `<tr><td class="pr-2">${esc(u.username)}${u.is_admin ? H("is_admin") : ""}${u.orphan ? H("orphan") : ""}</td><td class="text-right pr-2">${u.files}</td><td class="text-right pr-2">${fmtBytes(u.bytes)}</td><td>${u.limit_bytes != null ? H("of_limit", { limit: fmtBytes(u.limit_bytes), pct: u.percent }) : H("no_limit")}</td></tr>`).join("") + "</tbody></table>");
     }
     $("stats_server").innerHTML = parts.join("");
   }

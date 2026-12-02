@@ -76,7 +76,16 @@ def test_semantic_search_through_text_tower(client, library):
     assert d["songs"][0]["rel_path"].startswith("xmas/")
 
 
-def test_radio_round_is_a_smooth_walk_without_seasonal(client, library):
+@pytest.fixture
+def july(monkeypatch):
+    """! @brief Pin "today" outside every default season."""
+    import datetime
+    from modules.music import seasons
+    monkeypatch.setattr(seasons, "today", lambda: datetime.date(2025, 7, 10))
+    return seasons
+
+
+def test_radio_round_is_a_smooth_walk_without_seasonal(client, library, july):
     d = client.post("/api/music/radio/next", json={"seed": 1}).get_json()
     assert d["success"], d
     order = [s["rel_path"] for s in d["songs"]]
@@ -97,7 +106,7 @@ def test_radio_next_round_continues_and_repeats_loved(client, library, app):
         db.execute("INSERT OR REPLACE INTO ratings(rel_path,user_stars) VALUES(?,?)", (f"blues/track{i}.mp3", 0))
         db.execute("INSERT OR REPLACE INTO ratings(rel_path,user_stars) VALUES(?,?)", (f"rock/track{i}.mp3", 5))
     db.commit()
-    app.module_host.config["music_radio_min_gap_hours"] = 0.5     # 30 min of 4-min tracks → gap fits
+    app.module_host.config["music_radio_min_gap_hours"] = 0.5     # 30 min of 4-min tracks -> gap fits
     r1 = client.post("/api/music/radio/next", json={"seed": 3}).get_json()
     o1 = [s["rel_path"] for s in r1["songs"]]
     r2 = client.post("/api/music/radio/next", json={"seed": 4}).get_json()
@@ -128,6 +137,84 @@ def test_radio_played_log_defers_recent(client, library, app):
     # every just-played jazz track is pushed at least 4 h of playback in (60 x 4-min tracks)
     first_jazz = min(i for i, p in enumerate(order) if p.startswith("jazz/"))
     assert first_jazz * 240.0 >= 4 * 3600 - 240.0 or len(order) * 240.0 < 4 * 3600
+
+
+# -- seasons -----------------------------------------------------------------------------
+def test_season_dates_and_overlap():
+    import datetime
+    from modules.music import seasons as S
+    xmas = {"id": "xmas", "start": "11-24", "end": "12-31"}
+    ny = {"id": "ny", "start": "12-26", "end": "01-02"}           # wraps the new year
+    winter = {"id": "winter", "start": "12-01", "end": "02-28"}
+    D = datetime.date
+    assert S.active(xmas, D(2025, 12, 2)) and not S.active(xmas, D(2025, 1, 5))
+    assert S.active(ny, D(2025, 12, 31)) and S.active(ny, D(2026, 1, 1)) and not S.active(ny, D(2026, 1, 3))
+    assert not S.active({"id": "x", "start": "", "end": ""}, D(2025, 6, 1))   # no dates: never
+    on = {s["id"] for s in (xmas, winter) if S.active(s, D(2026, 1, 10))}
+    assert S.in_normal_radio({"winter"}, on)              # a snow song plays all winter...
+    assert not S.in_normal_radio({"winter", "xmas"}, on)  # ...a snowy Christmas song not in January
+    assert S.in_normal_radio(set(), on)
+
+
+def test_seasons_setting_is_cleaned():
+    from modules.music import seasons as S
+    out = S.clean([{"name": "Winter", "terms": " snow ,winter,, ", "start": "12/1", "end": "2-28"},
+                   {"name": "Winter", "terms": "ice"}, {"name": "", "terms": "x"}])
+    assert out[0] == {"id": "winter", "name": "Winter", "terms": "snow, winter", "start": "12-01", "end": "02-28"}
+    assert out[1]["id"] != "winter" and out[1]["start"] == "" and len(out) == 2
+    for bad in ([{"name": "A", "terms": "a", "start": "13-01", "end": "01-01"}],
+                [{"name": "A", "terms": "a", "start": "01-01", "end": ""}], "nope"):
+        with pytest.raises(ValueError):
+            S.clean(bad)
+    # the defaults are holidays and clean as they are
+    assert S.clean(S.DEFAULT_SEASONS) == S.DEFAULT_SEASONS
+    assert {s["id"] for s in S.DEFAULT_SEASONS} >= {"christmas", "halloween", "easter"}
+
+
+def test_christmas_songs_play_in_december_and_in_their_own_radio(client, library, july, monkeypatch):
+    import datetime
+    d = client.post("/api/music/radio/next", json={"seed": 1, "season": "christmas"}).get_json()
+    assert d["success"], d
+    assert {s["rel_path"] for s in d["songs"]} == {p for p in library if p.startswith("xmas/")}
+    assert d["info"]["season"] == "Christmas"
+    monkeypatch.setattr(july, "today", lambda: datetime.date(2025, 12, 10))
+    d = client.post("/api/music/radio/next", json={"seed": 2}).get_json()
+    assert d["info"]["seasonal_skipped"] == 0
+    assert {p for p in library if p.startswith("xmas/")} <= {s["rel_path"] for s in d["songs"]}
+    assert not client.post("/api/music/radio/next", json={"season": "nope"}).get_json()["success"]
+
+
+def test_an_added_season_overlaps_a_holiday(client, library, app, monkeypatch, july):
+    import datetime
+    host = app.module_host
+    keep = host.config["music_radio_seasons"]
+    try:
+        host.config["music_radio_seasons"] = keep + [
+            {"id": "winter", "name": "Winter", "terms": "jingle, xmas 1", "start": "12-01", "end": "02-28"}]
+        s = {x["id"]: x for x in client.get("/api/music/radio/seasons").get_json()["seasons"]}
+        assert s["winter"]["songs"] == 2 and s["christmas"]["songs"] == 6 and not s["winter"]["on"]
+        # January: winter is on, Christmas isn't -> its songs (both seasons) stay out
+        monkeypatch.setattr(july, "today", lambda: datetime.date(2026, 1, 10))
+        order = {x["rel_path"] for x in client.post("/api/music/radio/next", json={"seed": 1}).get_json()["songs"]}
+        assert not order & {"xmas/track0.mp3", "xmas/track1.mp3"}
+        d = client.post("/api/music/radio/next", json={"seed": 1, "season": "winter"}).get_json()
+        assert sorted(x["rel_path"] for x in d["songs"]) == ["xmas/track0.mp3", "xmas/track1.mp3"]
+    finally:
+        host.config["music_radio_seasons"] = keep
+
+
+def test_old_seasonal_terms_become_a_season(app):
+    host = app.module_host
+    keep = (host.config["music_radio_seasons"], host.config["music_radio_seasonal_terms"])
+    try:
+        host.config["music_radio_seasonal_terms"] = "lullaby"
+        [fn() for fn in host.startup_hooks if fn.__name__ == "_migrate_seasonal_terms"]
+        legacy = [x for x in host.config["music_radio_seasons"] if x["id"] == "legacy"]
+        assert legacy and legacy[0]["terms"] == "lullaby" and legacy[0]["start"] == ""
+        assert host.config["music_radio_seasonal_terms"] != "lullaby"       # read once
+    finally:
+        host.set_config("music_radio_seasons", keep[0])
+        host.set_config("music_radio_seasonal_terms", keep[1])
 
 
 # -- another account's tracks --------------------------------------------------------------

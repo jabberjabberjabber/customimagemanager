@@ -34,9 +34,8 @@ MANIFEST = {
     "id":          "rating",
     "name":        "Rating & quality",
     "version":     "1.0.0",
-    "description": "Star ratings and image-quality (IQA) scoring: the star "
-                   "control, per-image and bulk rating, and the 'rate library' "
-                   "scan. Uses the selected IQA model provider.",
+    "description": "Star ratings and image-quality scoring, per file, in bulk, or over the whole "
+                   "library.",
     "core":        False,
     "requires":    [],          # soft-needs an 'iqa' provider; degrades if none
     "pip":         [],
@@ -71,6 +70,11 @@ def register(host):
 
     core = host.core
 
+    def tr(key, **params):
+        """! @brief This module's text `key` ("rating.<key>" in locales/) in the request's
+        language."""
+        return core.t("rating." + key, None, **params)
+
     ## @brief The rating module OWNS the iqa_model setting now: declaring it here seeds
     # the default, persists it, and - via on_change - points the broker at the
     # chosen IQA provider. manager no longer has any iqa_model branch.
@@ -83,6 +87,14 @@ def register(host):
             v in [p["id"] for p in host.broker.providers_for("iqa")] else v
     host.add_config_key("iqa_model", default="brisque",
                         on_change=_on_iqa_model)
+
+    def _adopt_saved_pick():
+        """! @brief A config from before the broker kept model picks has the IQA choice
+        only in iqa_model: carry it over once every provider has registered."""
+        pick = host.config.get("iqa_model")
+        if pick and host.broker.selected_id("iqa") is None and host.broker.select("iqa", pick)[0]:
+            host.persist_model_selection()
+    host.on_startup(_adopt_saved_pick)
     def _to_stars(q, blank=False):
         """! @brief Normalized quality (0..1, higher=better) -> 0..5 half-stars.
 
@@ -205,14 +217,14 @@ def register(host):
 
     ## @brief Background sweep (Models -> Image quality -> "Run in background"): images
     # with no user rating that the background IQA model hasn't scored yet.
-    def _bg_pending(db, n):
+    def _bg_pending(db, n, after=""):
         model = host.broker.selected_id("iqa", "bg") or ""
         return [r["rel_path"] for r in db.execute(
             "SELECT f.rel_path FROM files f LEFT JOIN ratings r ON r.rel_path=f.rel_path "
             "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='') "
             "AND (r.rel_path IS NULL OR (r.user_stars IS NULL AND "
             "(r.iqa_stars IS NULL OR COALESCE(r.iqa_model,'')<>?))) "
-            "ORDER BY f.rel_path LIMIT ?", (model, n)).fetchall()]
+            "AND f.rel_path > ? ORDER BY f.rel_path LIMIT ?", (model, after, n)).fetchall()]
 
     def _bg_run(rel, fp, detect):
         img = core.read_image(fp)
@@ -226,7 +238,18 @@ def register(host):
         db = host.db()
         _write_iqa(db, rel, stars, res.get("raw"), host.broker.selected_id("iqa", "bg") or "")
         db.commit()
-    host.add_background_sweep("iqa", _bg_pending, _bg_run)
+    def _bg_progress(db):
+        """! @brief Images rated by hand or scored by the background model, of all."""
+        model = host.broker.selected_id("iqa", "bg") or ""
+        total = db.execute("SELECT COUNT(*) FROM files WHERE media_kind='image' "
+                           "AND (comic_folder IS NULL OR comic_folder='')").fetchone()[0]
+        done = db.execute(
+            "SELECT COUNT(*) FROM files f JOIN ratings r ON r.rel_path=f.rel_path "
+            "WHERE f.media_kind='image' AND (f.comic_folder IS NULL OR f.comic_folder='') "
+            "AND (r.user_stars IS NOT NULL OR (r.iqa_stars IS NOT NULL AND COALESCE(r.iqa_model,'')=?))",
+            (model,)).fetchone()[0]
+        return {"done": done, "total": total}
+    host.add_background_sweep("iqa", _bg_pending, _bg_run, progress=_bg_progress)
 
     # -- endpoints --------------------------------------------------------
     def api_iqa_models():
@@ -243,12 +266,12 @@ def register(host):
         stars = body.get("stars", None)
         fp = host.safe_path(host.media_dir, fn)
         if not fp or not os.path.exists(fp):
-            return jsonify({"success": False, "error": "File not found."})
+            return jsonify({"success": False, "error": core.t("errors.file_not_found", None)})
         if stars is not None:
             try:
                 stars = int(max(0, min(5, round(float(stars)))))
             except Exception:
-                return jsonify({"success": False, "error": "Invalid stars value."})
+                return jsonify({"success": False, "error": tr("msg.bad_stars")})
         _write_user_rating(host.db(), fp, fn, stars)
         return jsonify({"success": True, "stars": stars})
 
@@ -262,7 +285,7 @@ def register(host):
             detect = host.request_model("iqa")
         except NoProviderError as e:
             return jsonify({"success": False,
-                            "error": f"No IQA model available: {e.reason}"})
+                            "error": tr("msg.no_model", reason=e.reason)})
         if not filenames:
             clauses = ["(comic_folder IS NULL OR comic_folder='')"]
             params = []
@@ -289,11 +312,9 @@ def register(host):
                 filenames.append(rp)
         if not filenames:
             return jsonify({"success": True, "scored": 0, "total": 0,
-                            "note": "Nothing to score (use force to rescan)."})
-        total = len(filenames); host.config["discover_cancel"] = False; scored = 0
+                            "note": tr("msg.nothing")})
+        total = len(filenames); scored = 0
         for i, fn in enumerate(filenames):
-            if host.config.get("discover_cancel"):
-                break
             fp = host.safe_path(host.media_dir, fn)
             if not fp or not os.path.exists(fp):
                 continue
@@ -334,7 +355,7 @@ def register(host):
         try:
             detect = host.request_model("iqa")
         except NoProviderError as e:
-            return jsonify({"success": False, "error": f"No IQA model available: {e.reason}"})
+            return jsonify({"success": False, "error": tr("msg.no_model", reason=e.reason)})
         body = request.json or {}
         db = host.db()
         filenames = body.get("filenames") or []
@@ -345,14 +366,12 @@ def register(host):
                                if not (r["width"] and r["height"])
                                or min(r["width"], r["height"]) >= core.object_grouping.MIN_IMAGE_PX)
         if not filenames:
-            return jsonify({"success": False, "error": "No eligible images found."})
+            return jsonify({"success": False, "error": tr("msg.none_eligible")})
         bb = body.get("brisque_bad"); qb = body.get("quality_bad")
         write_flags = bool(body.get("flag_junk", True)) and not body.get("dry_run")
-        total = len(filenames); host.config["discover_cancel"] = False
+        total = len(filenames)
         bad, scored = [], 0
         for i, fn in enumerate(filenames):
-            if host.config.get("discover_cancel"):
-                break
             fp = host.safe_path(host.media_dir, fn)
             if not fp or not os.path.exists(fp):
                 continue

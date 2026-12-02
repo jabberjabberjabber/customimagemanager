@@ -12,7 +12,7 @@ re-encode, rescale, fps change, letterbox, light crops and colour shifts
 import numpy as np
 
 from modules.dedup import media_sig
-from modules.dedup.seq_models import SeqDupModel, _HAVE_TORCH, nn, conv_block
+from modules.dedup.seq_models import SeqDupModel, nn, conv_block
 
 SIDE = 112
 

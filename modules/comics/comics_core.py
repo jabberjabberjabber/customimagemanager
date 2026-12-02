@@ -22,6 +22,11 @@ update_file = access_logger = _rel = mt = _llm_call = _run_pipeline_on = None
 _apply_pipeline_result = DEFAULT_PIPELINE = None
 
 
+def tr(key, **params):
+    """! @brief This module's text `key` ("comics.<key>" in locales/) in the request's language."""
+    return HOST.core.t("comics." + key, None, **params)
+
+
 def _pipe():
     svc = HOST.get_service("pipeline")
     if not svc:
@@ -216,7 +221,7 @@ def api_comic_get():
     folder = request.args.get("folder", "").strip()
     data = _load_comic_json(folder)
     if data is None:
-        return jsonify({"success": False, "error": "Not a comic."})
+        return jsonify({"success": False, "error": tr("msg.not_a_comic")})
     pages = _comic_ordered_pages(folder, data)
     return jsonify({"success": True,
                     "comic": {"folder": folder,
@@ -232,19 +237,19 @@ def api_comic_create():
     d = request.json or {}
     folder = (d.get("folder", "") or "").strip().strip('/')
     if not folder:
-        return jsonify({"success": False, "error": "A folder is required."})
+        return jsonify({"success": False, "error": tr("msg.folder_required")})
     if not get_safe_path(MEDIA_DIR, folder):
-        return jsonify({"success": False, "error": "Invalid folder."})
+        return jsonify({"success": False, "error": tr("msg.invalid_folder")})
     pages = _auto_pages(folder)
     if not pages:
-        return jsonify({"success": False, "error": "Folder has no images."})
+        return jsonify({"success": False, "error": tr("msg.no_images")})
     data = {"schema": COMIC_SCHEMA,
             "title": d.get("title") or folder.split('/')[-1],
             "author": d.get("author", ""), "description": d.get("description", ""),
             "tags": d.get("tags", []), "characters": d.get("characters", []),
             "cover": pages[0], "pages": pages, "created": time.time()}
     if not _write_comic_json(folder, data):
-        return jsonify({"success": False, "error": "Could not write comic.json."})
+        return jsonify({"success": False, "error": tr("msg.write_failed")})
     _upsert_comic_row(folder, data)
     _set_comic_membership(folder)
     _write_comic_page_count(folder, data)
@@ -255,7 +260,7 @@ def api_comic_update():
     folder = (d.get("folder", "") or "").strip().strip('/')
     data = _load_comic_json(folder)
     if data is None:
-        return jsonify({"success": False, "error": "Not a comic."})
+        return jsonify({"success": False, "error": tr("msg.not_a_comic")})
     for k in ("title", "author", "description", "tags", "characters", "cover", "pages"):
         if k in d:
             data[k] = d[k]
@@ -282,12 +287,12 @@ def comic_pipeline_route():
     if configured (state['comic_pipeline_tree']), else the default tree."""
     folder = (request.json.get("folder") or "").strip().strip("/")
     if not folder:
-        return jsonify({"success": False, "error": "No comic folder given."})
+        return jsonify({"success": False, "error": tr("msg.no_folder")})
     if not state.get("oai_endpoint") or not state.get("oai_model"):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": tr("msg.no_llm")})
     pages = _comic_ordered_pages(folder)
     if not pages:
-        return jsonify({"success": False, "error": "No pages found in comic."})
+        return jsonify({"success": False, "error": tr("msg.no_pages")})
     tree = state.get("comic_pipeline_tree") or state.get("pipeline_tree") or DEFAULT_PIPELINE
     total = len(pages)
     page_analyses, errors = [], []
@@ -362,7 +367,7 @@ def api_comics_open():
                         "note": "" if info.get("writable") else f"{fmt} archives are read-only"})
     data = _load_comic_json(target)
     if data is None:
-        return jsonify({"success": False, "error": "Not a comic."})
+        return jsonify({"success": False, "error": tr("msg.not_a_comic")})
     pages = _comic_ordered_pages(target, data)
     full = [target + "/" + p for p in pages]
     vals = _folder_values(data); vals["PageCount"] = str(len(pages))
@@ -382,7 +387,7 @@ def api_comics_write():
     if row is not None:
         ap = get_safe_path(MEDIA_DIR, target)
         if not ap or not os.path.exists(ap):
-            return jsonify({"success": False, "error": "file missing"}), 404
+            return jsonify({"success": False, "error": tr("msg.file_missing")}), 404
         try:
             res = comicinfo.write(ap, row["fmt"], patch)
         except Exception as e:
@@ -394,7 +399,7 @@ def api_comics_write():
         return jsonify({"success": True, **res})
     data = _load_comic_json(target)
     if data is None:
-        return jsonify({"success": False, "error": "Not a comic."})
+        return jsonify({"success": False, "error": tr("msg.not_a_comic")})
     written = []
     for ci, key in _FOLDER_MAP.items():
         if ci in patch:
@@ -402,7 +407,7 @@ def api_comics_write():
             data[key] = [t.strip() for t in str(v).split(",") if t.strip()] if key in _LIST_KEYS else str(v)
             written.append({"tag": ci, "value": v})
     if not _write_comic_json(target, data):
-        return jsonify({"success": False, "error": "could not write comic.json"}), 500
+        return jsonify({"success": False, "error": tr("msg.write_failed_lc")}), 500
     _upsert_comic_row(target, data)
     return jsonify({"success": True, "written": written,
                     "skipped": [{"tag": k, "reason": "folder comics keep Title/Writer/Summary/Tags/Characters"}

@@ -31,6 +31,9 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = id => document.getElementById(id);
+  /** @brief This module's UI text (modules/simple_theme/locales, under "simple_theme.ui."); H escapes it. */
+  const T = (k, p) => _t("simple_theme.ui." + k, p);
+  const H = (k, p) => esc(T(k, p));
   const active = () => !!S.owner;
   const popoutIsOpen = () => { const m = $("popout_modal"); return !!m && !m.classList.contains("hidden"); };
   const features = () => (window.CIMFeatures && window.CIMFeatures.apply) ? window.CIMFeatures.apply.bind(window.CIMFeatures) : null;
@@ -45,10 +48,10 @@
     nav.id = "sv_nav";
     nav.className = "sv-nav items-center gap-2";
     nav.innerHTML = `
-      <button type="button" onclick="CIMSimpleViewer.step(-1)" title="Previous (←)" class="sv-btn bg-gray-700 hover:bg-gray-600 rounded font-bold">◀</button>
+      <button type="button" onclick="CIMSimpleViewer.step(-1)" title="${H("prev")}" class="sv-btn bg-gray-700 hover:bg-gray-600 rounded font-bold">◀</button>
       <span id="sv_pos" class="text-xs text-gray-400 tabular-nums"></span>
-      <button type="button" onclick="CIMSimpleViewer.step(1)" title="Next (→)" class="sv-btn bg-gray-700 hover:bg-gray-600 rounded font-bold">▶</button>
-      <button type="button" id="sv_meta_btn" onclick="CIMSimpleViewer.toggleMeta()" title="Show details" class="sv-btn bg-blue-700 hover:bg-blue-600 rounded font-bold">ⓘ Meta</button>`;
+      <button type="button" onclick="CIMSimpleViewer.step(1)" title="${H("next")}" class="sv-btn bg-gray-700 hover:bg-gray-600 rounded font-bold">▶</button>
+      <button type="button" id="sv_meta_btn" onclick="CIMSimpleViewer.toggleMeta()" title="${H("show_details")}" class="sv-btn bg-blue-700 hover:bg-blue-600 rounded font-bold">ⓘ ${H("meta")}</button>`;
     fnEl.insertAdjacentElement("afterend", nav);
 
     const row = document.createElement("div");
@@ -58,27 +61,27 @@
     row.appendChild(wrap);
     wrap.insertAdjacentHTML("beforeend", `
       <video id="sv_video" controls class="hidden absolute inset-0 w-full h-full bg-black" style="object-fit:contain"></video>
-      <button type="button" onclick="CIMSimpleViewer.step(-1)" id="sv_arrow_prev" title="Previous (←)" class="sv-arrow left-2">‹</button>
-      <button type="button" onclick="CIMSimpleViewer.step(1)" id="sv_arrow_next" title="Next (→)" class="sv-arrow right-2">›</button>`);
+      <button type="button" onclick="CIMSimpleViewer.step(-1)" id="sv_arrow_prev" title="${H("prev")}" class="sv-arrow left-2">‹</button>
+      <button type="button" onclick="CIMSimpleViewer.step(1)" id="sv_arrow_next" title="${H("next")}" class="sv-arrow right-2">›</button>`);
     const aside = document.createElement("aside");
     aside.id = "sv_side";
     aside.className = "sv-side w-80 flex-shrink-0 flex-col bg-gray-900 border-l border-gray-700 overflow-hidden";
     aside.innerHTML = `
       <div id="sv_people_section" class="px-3 py-2 border-b border-gray-800 flex-shrink-0" data-feature="annot.boxes">
-        <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">People in photo</div>
+        <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">${H("people")}</div>
         <div id="sv_people" class="flex flex-wrap gap-1.5 text-sm"></div>
       </div>
       <div id="sv_meta_simple" class="hidden flex-1 overflow-y-auto px-3 py-2 text-sm">
         <div data-feature="annot.description">
-          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">Description</div>
+          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">${H("description")}</div>
           <div id="sv_desc" class="whitespace-pre-wrap text-gray-100 mb-3"></div>
         </div>
         <div data-feature="annot.tags">
-          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">Tags</div>
+          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-1">${H("tags")}</div>
           <div id="sv_tags" class="flex flex-wrap gap-1.5"></div>
         </div>
         <div data-feature="tab.albums">
-          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mt-3 mb-1">Albums</div>
+          <div class="text-xs uppercase tracking-wider font-bold text-gray-400 mt-3 mb-1">${H("albums")}</div>
           <div id="sv_albums" class="flex flex-wrap gap-1.5"></div>
         </div>
       </div>
@@ -123,6 +126,7 @@
     restoreControlsPane();
     $("popout_modal")?.classList.remove("sv-active");
     $("sv_albums_strip")?.classList.add("hidden");
+    document.body.classList.remove("sv-reading");
     if (popoutIsOpen() && typeof closePopout === "function") closePopout();
     refreshMedia();
     syncSide();
@@ -162,6 +166,8 @@
       const orig = window.selectFile;
       const wrapped = async function (fn, opts) {
         const r = await orig.apply(this, arguments);
+        // a book (or a track) opened its own reader / player instead: not the picture viewer
+        if (typeof mediaMode !== "undefined" && mediaMode !== "image") { syncReading(); return r; }
         if (active() && fn && window.currentFile === fn && !(opts && opts.keepCentre)) {
           if (!popoutIsOpen()) { if (typeof openPopout === "function") openPopout(); }
           else refreshMedia();
@@ -173,6 +179,7 @@
       window.selectFile = wrapped;
     };
     hookSelect();
+    wrapGlobal("setMediaMode", r => { syncReading(); return r; });
     wrapGlobal("openPopout", r => { if (active() && popoutIsOpen()) { syncChrome(); refreshMedia(); fillPanels(); } return r; });
     wrapGlobal("closePopout", r => { restoreControlsPane(); refreshMedia(); return r; });
     wrapGlobal("renderAlbumChips", r => { if (active() && popoutIsOpen()) fillPanels(); return r; });
@@ -185,6 +192,30 @@
       wrapped.__svHooked = true;
       window.popoutBoxesEditable = wrapped;
     }
+  }
+
+  // -- reading: a book's reader full screen --------------------------------
+  /** @brief The layouts using this viewer hide the centre region (where the book reader
+   *  lives); while a book is open it comes back full screen, with a Close button. */
+  function syncReading() {
+    const on = active() && typeof mediaMode !== "undefined" && mediaMode !== "image";
+    document.body.classList.toggle("sv-reading", on);
+    let btn = $("sv_reading_close");
+    if (on && !btn) {
+      btn = document.createElement("button");
+      btn.id = "sv_reading_close";
+      btn.type = "button";
+      btn.className = "sv-btn bg-gray-700 hover:bg-gray-600 text-white rounded";
+      btn.textContent = "\u2715 " + _t("common.close");
+      btn.title = T("close_tip");
+      btn.addEventListener("click", closeReading);
+      document.body.appendChild(btn);
+    }
+  }
+  function closeReading() {
+    if (typeof mediaMode !== "undefined" && mediaMode === "book" && typeof closeBook === "function") closeBook();
+    else if (typeof setMediaMode === "function") setMediaMode("image");
+    syncReading();
   }
 
   // -- media: video swap -------------------------------------------------
@@ -214,7 +245,7 @@
     const btn = $("sv_meta_btn");
     if (btn) {
       btn.classList.toggle("bg-blue-700", !S.metaOpen); btn.classList.toggle("bg-gray-600", S.metaOpen);
-      btn.title = S.metaOpen ? "Hide details" : "Show details";
+      btn.title = S.metaOpen ? T("hide_details") : T("show_details");
     }
     $("sv_meta_simple")?.classList.toggle("hidden", !(S.metaOpen && S.metaMode === "simple"));
     $("sv_meta_host")?.classList.toggle("hidden", !(S.metaOpen && S.metaMode === "controls"));
@@ -278,8 +309,8 @@
       const list = peopleOf(regions);
       S.peopleCount = list.length;
       people.innerHTML = list.length
-        ? list.map(p => `<span class="sv-person${p.name ? "" : " unknown"}" data-ridx="${p.idx}">${p.name ? esc(p.name) : "Unknown person"}</span>`).join("")
-        : `<span class="text-gray-500 text-xs">No one tagged</span>`;
+        ? list.map(p => `<span class="sv-person${p.name ? "" : " unknown"}" data-ridx="${p.idx}">${p.name ? esc(p.name) : H("unknown_person")}</span>`).join("")
+        : `<span class="text-gray-500 text-xs">${H("no_people")}</span>`;
       people.querySelectorAll("[data-ridx]").forEach(el => {
         el.addEventListener("mouseenter", () => highlightRegion(+el.dataset.ridx, true));
         el.addEventListener("mouseleave", () => highlightRegion(+el.dataset.ridx, false));
@@ -298,10 +329,10 @@
       const desc = $("sv_desc"); if (desc) desc.textContent = (md && md.value) || "-";
       const tl = (typeof currentTags !== "undefined" && Array.isArray(currentTags)) ? currentTags : [];
       const tags = $("sv_tags");
-      if (tags) tags.innerHTML = tl.length ? tl.map(t => `<span class="sv-tag">${esc(String(t).replace(/^\?/, ""))}</span>`).join("") : `<span class="text-gray-500 text-xs">No tags</span>`;
+      if (tags) tags.innerHTML = tl.length ? tl.map(t => `<span class="sv-tag">${esc(String(t).replace(/^\?/, ""))}</span>`).join("") : `<span class="text-gray-500 text-xs">${H("no_tags")}</span>`;
       const names = (typeof currentFileAlbums !== "undefined" && Array.isArray(currentFileAlbums)) ? currentFileAlbums : [];
       const al = $("sv_albums");
-      if (al) al.innerHTML = names.length ? names.map(n => `<span class="sv-tag">${esc(n)}</span>`).join("") : `<span class="text-gray-500 text-xs">Not in an album</span>`;
+      if (al) al.innerHTML = names.length ? names.map(n => `<span class="sv-tag">${esc(n)}</span>`).join("") : `<span class="text-gray-500 text-xs">${H("no_albums")}</span>`;
     }
     const f = features(); if (f) f($("sv_side"));
     syncSide();

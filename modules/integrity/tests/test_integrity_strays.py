@@ -1,8 +1,8 @@
 """! @file
 @brief Integrity module, the media walk: files put in the media folder outside the
 app are adopted (indexed in place, never converted); zero-byte, partial, mislabeled,
-undecodable, unsupported files, orphan sidecars and raws / HEIF without a decoder
-are reported with their reason; manual purge moves them to the trash bin or the
+undecodable, unsupported files and raws / HEIF without a decoder are reported
+(orphan sidecars are left alone) with their reason; manual purge moves them to the trash bin or the
 quarantine folder; auto purge only takes old leftovers; invalid rows."""
 import io
 import os
@@ -77,6 +77,8 @@ def stray_dir(host):
     host.update_file(table="integrity_issues", where=("rel_path LIKE ?", (folder + "/%",)),
                      remove=True, dont_write=True)
     shutil.rmtree(media_path(folder), ignore_errors=True)
+    # sidecar backups made while fixing broken .xmp files live outside the folder
+    shutil.rmtree(media_path(os.path.join(".cim", "xmp-backup", folder)), ignore_errors=True)
 
 
 @pytest.fixture
@@ -112,7 +114,6 @@ def test_invalid_files_reported_with_reasons(host, client, stray_dir):
         "zero_byte": _put(stray_dir, "empty.jpg", b""),
         "temp": _put(stray_dir, "movie.mp4.part", b"partial bytes"),
         "mislabeled": _put(stray_dir, "lie.jpg", _png(3)),
-        "orphan_sidecar": _put(stray_dir, "gone.xmp", b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>"),
         "undecodable": _put(stray_dir, "broken.png", b"\x89PNG\r\n\x1a\n" + b"\0" * 64),
         "unsupported": _put(stray_dir, "notes.psd", b"8BPS" + b"\0" * 32),
     }
@@ -128,6 +129,10 @@ def test_invalid_files_reported_with_reasons(host, client, stray_dir):
         assert _row(host, rel) is None                                # never indexed
     assert _issue(host, kept) is None and _issue(host, stray_dir + "/kept.xmp") is None
     assert _issue(host, stray_dir + "/info.json") is None
+    # an .xmp without its file is left alone: the file may come back and pick it up
+    orphan = _put(stray_dir, "gone.xmp", b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+    _svc(host)["scan"](stray_dir)
+    assert _issue(host, orphan) is None and os.path.exists(media_path(orphan))
     j = client.get("/api/integrity/issues").get_json()
     assert j["status"]["counts"].get("invalid", 0) >= len(rels)
     # a reported file that disappears is resolved by the next walk
@@ -160,7 +165,7 @@ def test_manual_purge_to_trash(host, client, stray_dir):
     if not host.has_service("trash"):
         pytest.skip("trash module off")
     part = _put(stray_dir, "dl.jpg.crdownload", b"xx")
-    side = _put(stray_dir, "lost.xmp", b"<x/>")
+    side = _put(stray_dir, "art.psd", b"8BPS" + b"\0" * 32)
     _svc(host)["scan"](stray_dir)
     j = client.post("/api/integrity/purge", json={"rel_paths": [part, side]}).get_json()
     assert j["success"] and sorted(p["rel_path"] for p in j["purged"]) == sorted([part, side])
@@ -191,7 +196,7 @@ def test_auto_purge_only_eligible_leftovers(host, stray_dir, no_trash):
     old_tmp = _put(stray_dir, "old.tmp", b"x", age=WEEK)
     new_tmp = _put(stray_dir, "new.tmp", b"x", age=3600)
     old_empty = _put(stray_dir, "old_empty.png", b"", age=WEEK)
-    old_side = _put(stray_dir, "old_orphan.xmp", b"<x/>", age=WEEK)
+    old_side = _put(stray_dir, "old_orphan.xmp", b"<x/>", age=WEEK)  # left alone: never purged
     old_lie = _put(stray_dir, "old_lie.jpg", _png(5), age=WEEK)       # mislabeled: report only
     old_psd = _put(stray_dir, "old.psd", b"8BPS", age=WEEK)          # unsupported: report only
     host.set_config("integrity_auto_purge", True, save=False)
@@ -199,9 +204,10 @@ def test_auto_purge_only_eligible_leftovers(host, stray_dir, no_trash):
         got = _svc(host)["scan"](stray_dir)
     finally:
         host.set_config("integrity_auto_purge", False, save=False)
-    assert got["auto_purged"] == 3
-    for rel in (old_tmp, old_empty, old_side):
+    assert got["auto_purged"] == 2
+    for rel in (old_tmp, old_empty):
         assert not os.path.exists(media_path(rel))
+    assert os.path.exists(media_path(old_side)) and _issue(host, old_side) is None
     for rel in (new_tmp, old_lie, old_psd):
         assert os.path.exists(media_path(rel))
         assert _issue(host, rel)["resolved"] is None
@@ -265,3 +271,257 @@ def test_rules():
     assert not checks.auto_purge_ok("mislabeled", 0, now)
     assert checks.reason_code(checks.detail("zero_byte", "x")) == "zero_byte"
     assert checks.reason_code("free text") == ""
+
+
+def test_unsupported_issue_goes_once_a_module_handles_the_extension(host, client, stray_dir):
+    """An .mp3 flagged "unsupported extension" while the music module was off (no
+    librosa) is resolved once music handles .mp3, without waiting for a full walk to
+    pass the file again."""
+    if not host.media.is_audio("x.mp3"):
+        pytest.skip("music module off: .mp3 really is unsupported here")
+    rel = _put(stray_dir, "song_from_before.mp3", b"ID3" + b"\0" * 64)
+    host.db().execute(
+        "INSERT OR REPLACE INTO integrity_issues (rel_path, kind, detail, first_seen, last_seen) "
+        "VALUES (?, 'invalid', ?, ?, ?)",
+        (rel, checks.detail("unsupported", "unsupported extension .mp3"), time.time(), time.time()))
+    host.db().commit()
+    assert _issue(host, rel)["resolved"] is None
+    j = client.get("/api/integrity/issues").get_json()
+    assert rel not in [i["rel_path"] for i in j["issues"]]
+    assert _issue(host, rel)["resolved"] is not None
+
+
+_XMP = ('<?xml version="1.0"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+        'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:subject><rdf:Bag><rdf:li>beach</rdf:li>'
+        '</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>')
+
+
+def test_orphan_sidecar_found_and_attached(host, client, stray_dir):
+    # the picture was moved into a subfolder without its sidecar
+    pic = _put(stray_dir + "/moved", "IMG_0042.jpg", _jpeg(7))
+    _put(stray_dir, "IMG_0041.jpg", _jpeg(8))          # a neighbour with a similar name
+    side = _put(stray_dir, "IMG_0042.xmp", _XMP.encode())
+    _svc(host)["scan"](stray_dir)
+    assert _row(host, pic) is not None
+    assert _issue(host, side) is None                  # not reported, but can still be matched
+    got = client.get("/api/integrity/match?rel_path=" + side).get_json()
+    assert got["success"] and got["candidates"][0]["rel_path"] == pic
+    assert "same name" in got["candidates"][0]["reason"]
+    assert any(c["rel_path"].endswith("IMG_0041.jpg") for c in got["candidates"])
+    r = client.post("/api/integrity/attach", json={"rel_path": side, "target": pic}).get_json()
+    assert r["success"] and r["sidecar"] == stray_dir + "/moved/IMG_0042.xmp"
+    assert not os.path.exists(media_path(side)) and os.path.exists(media_path(r["sidecar"]))
+    # a file that has its own sidecar is not overwritten
+    other = _put(stray_dir, "IMG_0041.xmp", _XMP.encode())
+    stray = _put(stray_dir, "spare.xmp", _XMP.encode())
+    _svc(host)["scan"](stray_dir)
+    r = client.post("/api/integrity/attach", json={"rel_path": stray, "target": stray_dir + "/IMG_0041.jpg"})
+    assert r.status_code == 409 and os.path.exists(media_path(stray)) and os.path.exists(media_path(other))
+
+
+def test_dismissed_issue_stays_dismissed_and_any_row_can_be_deleted(host, client, stray_dir, no_trash):
+    side = _put(stray_dir, "lonely.psd", b"8BPS" + b"\0" * 32)
+    _svc(host)["scan"](stray_dir)
+    assert client.post("/api/integrity/accept", json={"rel_path": side}).get_json()["dismissed"]
+    _svc(host)["scan"](stray_dir)                      # the next walk sees it again
+    assert _issue(host, side)["resolved"]
+    open_ = [i["rel_path"] for i in client.get("/api/integrity/issues").get_json()["issues"]]
+    assert side not in open_
+    # a file gone from disk: the check itself drops its rows (no issue left to purge)
+    pic = _put(stray_dir, "gone.jpg", _jpeg(9))
+    _svc(host)["scan"](stray_dir)
+    os.remove(media_path(pic))
+    client.post("/api/integrity/recheck", json={"rel_path": pic})
+    assert _row(host, pic) is None and _issue(host, pic) is None
+    # an unreachable file's issue (a dangling link): Delete drops its rows
+    pic = _put(stray_dir, "offline.jpg", _jpeg(11))
+    _svc(host)["scan"](stray_dir)
+    os.remove(media_path(pic))
+    os.symlink(media_path(pic) + ".nowhere", media_path(pic))
+    client.post("/api/integrity/recheck", json={"rel_path": pic})
+    assert _issue(host, pic)["kind"] == "missing"
+    r = client.post("/api/integrity/purge", json={"rel_paths": [pic]}).get_json()
+    assert r["success"] and _row(host, pic) is None
+
+
+def test_broken_sidecar_fixed(host, client, stray_dir):
+    pic = _put(stray_dir, "tagged.jpg", _jpeg(10))
+    _svc(host)["scan"](stray_dir)
+    host.update_file(pic, db={"tags": '["kept"]'}, dont_write=True)
+    side = media_path(os.path.splitext(pic)[0] + ".xmp")
+    with open(side, "w") as f:
+        f.write("")                                     # "no element found: line 1, column 0"
+    client.post("/api/integrity/recheck", json={"rel_path": pic})
+    issue = next(i for i in client.get("/api/integrity/issues").get_json()["issues"] if i["rel_path"] == pic)
+    assert issue["kind"] == "sidecar" and issue["indexed"]
+    r = client.post("/api/integrity/fix", json={"rel_path": pic}).get_json()
+    assert r["success"], r
+    assert checks.sidecar_error(side) == "" and _issue(host, pic)["resolved"]
+    assert "kept" in open(side).read()                  # rebuilt from the library's tags
+
+def test_categories_separate_empty_from_damaged_and_unreadable():
+    c = checks.category
+    assert c("invalid", "zero_byte: the file is empty (0 bytes)") == "empty"
+    assert c("invalid", "temp: partial / temporary file (.part)") == "leftover"
+    assert c("invalid", "undecodable: the image does not decode") == "damaged"
+    # recorded before read errors had their own code: a timeout / I/O error is no damage
+    assert c("invalid", "undecodable: ffprobe timed out") == "read_error"
+    assert c("invalid", "undecodable: ffprobe: /mnt/x.mp4: Input/output error") == "read_error"
+    assert c("invalid", "read_error: OSError: [Errno 5] Input/output error") == "read_error"
+    assert c("sidecar", "unreadable: [Errno 13] Permission denied") == "read_error"
+    assert c("sidecar", "XML parse error: mismatched tag") == "sidecar"
+    assert c("corrupt", "content differs") == "changed" and c("missing", "file not found") == "missing"
+    # damaged files are never bulk purged; empty ones are
+    assert "purge" not in checks.category_actions("damaged")
+    assert "purge" not in checks.category_actions("read_error")
+    assert "purge" in checks.category_actions("empty") and "recheck" in checks.category_actions("read_error")
+
+
+def test_read_error_probe(tmp_path):
+    ok = tmp_path / "ok.bin"
+    ok.write_bytes(b"x" * (3 << 20))
+    assert checks.read_error(str(ok)) == ""
+    assert "FileNotFoundError" in checks.read_error(str(tmp_path / "gone.bin"))
+    assert checks.read_error(str(tmp_path))  # a directory does not read as a file
+
+
+def test_bulk_purge_empty_keeps_unreadable_and_damaged(host, client, stray_dir, no_trash, monkeypatch):
+    empty = _put(stray_dir, "empty.jpg", b"")
+    empty2 = _put(stray_dir, "empty2.png", b"")
+    damaged = _put(stray_dir, "broken.png", b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
+    offline = _put(stray_dir, "offline.png", b"\x89PNG\r\n\x1a\n" + b"\1" * 64)
+    real_read_error = checks.read_error
+    # the drive holding offline.png drops out while it is checked
+    monkeypatch.setattr(checks, "read_error", lambda p, *a, **k: "OSError: [Errno 5] Input/output error"
+                        if p.endswith("offline.png") else real_read_error(p, *a, **k))
+    _svc(host)["scan"](stray_dir)
+    assert checks.reason_code(_issue(host, offline)["detail"]) == "read_error"
+    assert checks.reason_code(_issue(host, damaged)["detail"]) == "undecodable"
+
+    j = client.get("/api/integrity/issues").get_json()
+    cats = {g["key"]: g for g in j["categories"]}
+    assert cats["empty"]["open"] >= 2 and cats["read_error"]["open"] >= 1 and cats["damaged"]["open"] >= 1
+    mine = {i["rel_path"]: i["category"] for i in j["issues"] if i["rel_path"].startswith(stray_dir)}
+    assert mine == {empty: "empty", empty2: "empty", damaged: "damaged", offline: "read_error"}
+
+    # no bulk purge for damaged or unreadable files
+    assert client.post("/api/integrity/bulk", json={"category": "damaged", "action": "purge"}).status_code == 400
+    assert client.post("/api/integrity/bulk", json={"category": "read_error", "action": "purge"}).status_code == 400
+
+    r = client.post("/api/integrity/bulk", json={"category": "empty", "action": "purge"}).get_json()
+    assert r["success"] and r["done"] >= 2 and r["remaining"] == 0
+    assert not os.path.exists(media_path(empty)) and not os.path.exists(media_path(empty2))
+    assert os.path.exists(media_path(damaged)) and os.path.exists(media_path(offline))
+
+    # the drive is back: Re-check all on the unreadable group sorts the file out
+    monkeypatch.setattr(checks, "read_error", real_read_error)
+    r = client.post("/api/integrity/bulk", json={"category": "read_error", "action": "recheck"}).get_json()
+    assert r["success"] and r["done"] >= 1
+    assert checks.category("invalid", _issue(host, offline)["detail"]) == "damaged"  # really broken after all
+
+
+def test_fix_renames_a_mislabeled_file_and_adopts_it(host, client, stray_dir):
+    lie = _put(stray_dir, "lie.jpg", _png(30))
+    _put(stray_dir, "lie.xmp", _XMP.encode())
+    taken = _put(stray_dir, "taken.jpg", _png(31))
+    _put(stray_dir, "taken.png", _png(32))            # the right name is in use already
+    _svc(host)["scan"](stray_dir)
+    assert checks.category("invalid", _issue(host, lie)["detail"]) == "mislabeled"
+    r = client.post("/api/integrity/bulk", json={"category": "mislabeled", "action": "fix"}).get_json()
+    assert r["success"] and r["done"] >= 2, r
+    fixed = stray_dir + "/lie.png"
+    assert not os.path.exists(media_path(lie)) and _row(host, fixed) is not None
+    assert os.path.exists(media_path(stray_dir + "/lie.xmp"))       # same stem: still its sidecar
+    assert _issue(host, lie)["resolved"]
+    assert _row(host, stray_dir + "/taken (1).png") is not None and not os.path.exists(media_path(taken))
+    assert _row(host, stray_dir + "/taken.png") is not None
+
+
+def test_fix_removes_temporary_leftovers(host, client, stray_dir, no_trash):
+    tmp = _put(stray_dir, "dl.mp4.part", b"partial")
+    _svc(host)["scan"](stray_dir)
+    assert checks.category("invalid", _issue(host, tmp)["detail"]) == "leftover"
+    r = client.post("/api/integrity/fix", json={"rel_path": tmp}).get_json()
+    assert r["success"] and "removed" in r["how"] and not os.path.exists(media_path(tmp))
+
+
+def test_fix_on_an_unreadable_format_says_what_is_missing(host, client, stray_dir):
+    psd = _put(stray_dir, "art.psd", b"8BPS" + b"\0" * 32)
+    _svc(host)["scan"](stray_dir)
+    assert checks.category("invalid", _issue(host, psd)["detail"]) == "unsupported"
+    r = client.post("/api/integrity/fix", json={"rel_path": psd}).get_json()
+    assert not r["success"] and "no reader" in r["error"] and ".psd" in r["error"]
+    assert os.path.exists(media_path(psd))
+
+
+def test_read_from_file_replaces_the_library_data(host, client, stray_dir):
+    pic = _put(stray_dir, "edited.jpg", _jpeg(40))
+    _svc(host)["scan"](stray_dir)
+    fp = media_path(pic)
+    st = os.stat(fp)
+    with open(fp, "wb") as f:                          # same size, same date, new content
+        f.write(_jpeg(40)[:-64] + b"\0" * 64)
+    os.utime(fp, ns=(st.st_atime_ns, st.st_mtime_ns))
+    _svc(host)["check_deep"](pic, {}, time.time(), mb_per_s=0, decode=False)
+    assert _issue(host, pic)["kind"] == "corrupt"
+    j = client.get("/api/integrity/issues").get_json()
+    g = next(g for g in j["categories"] if g["key"] == "changed")
+    assert g["open"] >= 1 and "fix" in g["actions"]
+    r = client.post("/api/integrity/fix", json={"rel_path": pic}).get_json()
+    assert r["success"], r
+    assert _issue(host, pic)["resolved"] and _row(host, pic)["sha256"] == checks.hash_file(fp)
+
+
+def test_texts_are_in_the_locale_file():
+    """Every category, and every text the scripts and fixes use, is in locales/en.json."""
+    import json, re
+    here = os.path.dirname(os.path.dirname(os.path.abspath(checks.__file__)))
+    with open(os.path.join(here, "integrity", "locales", "en.json")) as f:
+        cat = json.load(f)
+
+    def has(key):
+        d = cat
+        for part in key.split("."):
+            if not isinstance(d, dict) or part not in d:
+                return False
+            d = d[part]
+        return isinstance(d, str)
+    for c in checks.CATEGORIES:
+        assert has("category.%s.label" % c["key"]) and has("category.%s.about" % c["key"]), c["key"]
+        if "fix" in c["actions"]:
+            assert has("category.%s.fix" % c["key"]) and has("category.%s.fix_all" % c["key"]), c["key"]
+    folder = os.path.join(here, "integrity")
+    for name, pat in (("module.py", r'\btr\("([a-z_.]+)"'), ("static/health.js", r'\bT\("([a-z_.]+[a-z_])"'),
+                      ("static/integrity.js", r'\bT\("([a-z_.]+[a-z_])"')):
+        with open(os.path.join(folder, name)) as f:
+            for key in re.findall(pat, f.read()):
+                assert has(key), (name, key)
+
+
+def test_fix_messages_follow_the_language(host, client, stray_dir, monkeypatch):
+    tmp = _put(stray_dir, "x.tmp", b"partial")
+    _svc(host)["scan"](stray_dir)
+    seen = []
+    real = host.core.t
+    monkeypatch.setattr(host.core, "t", lambda key, default=None, **p: seen.append(key) or real(key, default, **p))
+    r = client.post("/api/integrity/fix", json={"rel_path": tmp}).get_json()
+    assert r["success"] and "integrity.msg.removed" in seen
+
+
+def test_background_pass_waits_for_a_sidecar_being_written(host, stray_dir):
+    """A sidecar written seconds ago that does not parse may still be being written by
+    another tool: the background pass (settle=True) looks again next cycle; any other
+    caller (Re-check, the API) gets the finding at once."""
+    pic = _put(stray_dir, "fresh.jpg", _jpeg(50))
+    _svc(host)["scan"](stray_dir)
+    side = media_path(os.path.splitext(pic)[0] + ".xmp")
+    with open(side, "w") as f:
+        f.write("<x:xmpmeta><rdf:RDF>half written")
+    st = os.stat(side)
+    os.utime(side, (st.st_atime, st.st_mtime + 20))
+    check = _svc(host)["check_cheap"]
+    assert check(pic, _row(host, pic), {}, time.time(), 0, settle=True) == "skipped"
+    assert _issue(host, pic) is None
+    assert check(pic, _row(host, pic), {}, time.time(), 0) == "sidecar"
+    assert _issue(host, pic)["kind"] == "sidecar"

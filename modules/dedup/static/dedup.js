@@ -1,12 +1,30 @@
 // -- Dedup ------------------------------------------------------------------
+/** @brief This module's UI text (modules/dedup/locales, under "dedup.ui."); _ddH escapes it for HTML. */
+const _ddT = (k, p) => _t("dedup.ui." + k, p);
+const _ddH = (k, p) => _escHtml(_ddT(k, p));
+// the header's Dupes button (declared in module.py: host.add_button("header_tools", "dupes"))
+const _dedupBtn=()=>document.getElementById('ui_btn_dedup_dupes');
+/** @brief The cached-scan badge beside the Dupes button (made on first use). */
+function _dedupBadge(){
+  let badge=document.getElementById('dedup_cache_badge');
+  const btn=_dedupBtn();
+  if(!badge&&btn){
+    badge=document.createElement('span');
+    badge.id='dedup_cache_badge';
+    badge.className='hidden text-[10px] text-gray-500 italic';
+    btn.after(badge);
+  }
+  return badge;
+}
 async function fetchDedupStatus(){
   try{
     const d=await fetch('/api/dedup_status').then(r=>r.json());
-    const badge=document.getElementById('dedup_cache_badge');
+    const badge=_dedupBadge();
+    if(!badge) return;
     if(d.has_cache&&d.group_count>0){
       const age=Math.round((Date.now()/1000-d.created)/60);
-      const ageStr=age<60?`${age}m ago`:`${Math.round(age/60)}h ago`;
-      badge.innerText=`cached ${ageStr} | ${d.group_count} groups`;
+      const ageStr=age<60?_ddT('age_m',{n:age}):_ddT('age_h',{n:Math.round(age/60)});
+      badge.innerText=_ddT('cached',{age:ageStr,n:d.group_count});
       badge.classList.remove('hidden');
     } else { badge.classList.add('hidden'); }
   }catch(e){}
@@ -15,7 +33,7 @@ async function fetchDedupStatus(){
 let dedupTotalGroups=0, dedupPage=0, dedupSort='resolution';
 const DEDUP_PAGE_SIZE=30;
 
-let dedupRunning=false, _dedupPoll=null, _dedupSeenGroups=0, _dedupBtnLabel=null;
+let dedupRunning=false, _dedupPoll=null, _dedupSeenGroups=0, _dedupBtnLabel=null, _dedupBtnTitle=null;
 
 function _fmtDur(s){
   if(s==null) return '';
@@ -26,39 +44,40 @@ function _fmtDur(s){
 function renderDedupProgress(p){
   const box=document.getElementById('dedup_progress');
   const pct=p.total?Math.min(100,100*p.done/p.total):null;
-  const btn=document.getElementById('btn_dedup');
+  const btn=_dedupBtn();
   if(btn&&p.running) btn.innerHTML=`⏳ ${p.stage||0}/${p.stages||7}`+(pct!=null?` | ${Math.floor(pct)}%`:'');
   if(!box) return;
   box.classList.toggle('hidden',!p.running);
   const bar=document.getElementById('dedup_prog_bar');
   bar.style.width=(pct==null?100:pct)+'%';
   bar.classList.toggle('animate-pulse',pct==null);
-  document.getElementById('dedup_prog_label').innerText=`Stage ${p.stage||0}/${p.stages||7} | ${p.label||''}`;
+  document.getElementById('dedup_prog_label').innerText=_ddT('prog.stage',{stage:p.stage||0,stages:p.stages||7,label:p.label||''});
   document.getElementById('dedup_prog_eta').innerText=
-    `${_fmtDur(p.elapsed_s)} elapsed`+(p.eta_s!=null?` | ~${_fmtDur(p.eta_s)} left in stage`:'');
+    _ddT('prog.elapsed',{t:_fmtDur(p.elapsed_s)})+(p.eta_s!=null?_ddT('prog.left',{t:_fmtDur(p.eta_s)}):'');
   let counts=p.total?`${p.done.toLocaleString()} / ${p.total.toLocaleString()} (${pct.toFixed(1)}%)`:'';
   if(p.stage===7&&p.groups_total)
-    counts=`${p.groups_done.toLocaleString()} / ${p.groups_total.toLocaleString()} candidate groups | `+
-           `${p.done.toLocaleString()} / ${p.total.toLocaleString()} images (${pct.toFixed(1)}%)`;
+    counts=_ddT('prog.candidates',{done:p.groups_done.toLocaleString(),total:p.groups_total.toLocaleString()})+
+           _ddT('prog.images',{done:p.done.toLocaleString(),total:p.total.toLocaleString(),pct:pct.toFixed(1)});
   document.getElementById('dedup_prog_counts').innerText=counts;
-  document.getElementById('dedup_prog_found').innerText=`${(p.groups||0).toLocaleString()} groups found`;
+  document.getElementById('dedup_prog_found').innerText=_ddT('prog.found',{n:(p.groups||0).toLocaleString()});
 }
 
 function startDedupPoll(){
   if(_dedupPoll) return;
   dedupRunning=true;
-  const btn=document.getElementById('btn_dedup');
-  if(_dedupBtnLabel===null) _dedupBtnLabel=btn.innerHTML;
-  btn.title='Scan running - click to view progress and groups found so far';
+  const btn=_dedupBtn();
+  if(btn){
+    if(_dedupBtnLabel===null){ _dedupBtnLabel=btn.innerHTML; _dedupBtnTitle=btn.title; }
+    btn.title=_ddT('running_tip');
+  }
   _dedupPoll=setInterval(pollDedup,1000);
   pollDedup();
 }
 
 function stopDedupPoll(){
   clearInterval(_dedupPoll); _dedupPoll=null; dedupRunning=false;
-  const btn=document.getElementById('btn_dedup');
-  if(_dedupBtnLabel!==null) btn.innerHTML=_dedupBtnLabel;
-  btn.title='';
+  const btn=_dedupBtn();
+  if(btn&&_dedupBtnLabel!==null){ btn.innerHTML=_dedupBtnLabel; btn.title=_dedupBtnTitle||''; }
   document.getElementById('dedup_progress')?.classList.add('hidden');
 }
 
@@ -85,18 +104,18 @@ async function pollDedup(){
 
 async function finishDedup(d){
   if(!d) return;
-  if(!d.success){ alert('Error: '+(d.error||'unknown')); return; }
-  if(d.warning) alert('Warning: '+d.warning);
+  if(!d.success){ alert(_ddT('error',{error:d.error||_ddT('unknown')})); return; }
+  if(d.warning) alert(_ddT('warning',{warning:d.warning}));
   const modal=document.getElementById('dedup_modal');
   if(!d.total_groups){
     modal.classList.add('hidden');
-    alert('No duplicates found!');
+    alert(_ddT('none_found'));
   } else {
     dedupTotalGroups=d.total_groups;
     document.getElementById('dedup_cache_info').innerText=(d.from_cache
-      ?'Cached results - click ↺ Rescan to recompute.'
-      :`Fresh scan - ${d.total_groups} group(s) found.`)+(d.scorer?` Scored by ${d.scorer}.`:'');
-    if(modal.classList.contains('hidden')) showToast(`Dedup finished - ${d.total_groups} group(s).`);
+      ?_ddT('cached_results')
+      :_ddT('fresh_scan',{n:d.total_groups}))+(d.scorer?_ddT('scored_by',{scorer:d.scorer}):'');
+    if(modal.classList.contains('hidden')) showToast(_ddT('finished',{n:d.total_groups}));
     else await loadDedupPage(dedupPage);
   }
   fetchDedupStatus();
@@ -112,16 +131,16 @@ async function runDedup(force=false){
     return;
   }
   _dedupSeenGroups=0; dedupPage=0;
-  document.getElementById('dedup_cache_info').innerText='Scanning - groups appear below as they are verified.';
+  document.getElementById('dedup_cache_info').innerText=_ddT('scanning_info');
   document.getElementById('dedup_content').innerHTML='';
   modal.classList.remove('hidden');
   try{
     const d=await fetch('/api/dedup',{method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({force,background:true})}).then(r=>r.json());
-    if(!d.success){ alert('Error: '+(d.error||'unknown')); return; }
+    if(!d.success){ alert(_ddT('error',{error:d.error||_ddT('unknown')})); return; }
     startDedupPoll();
-  }catch(e){ alert('Network error during dedup.'); }
+  }catch(e){ alert(_ddT('network_error')); }
 }
 
 async function closeDedup(){
@@ -134,20 +153,20 @@ async function closeDedup(){
 async function loadDedupPage(page){
   dedupPage=page;
   const c=document.getElementById('dedup_content');
-  c.innerHTML='<p class="text-gray-400 text-sm animate-pulse p-4">Loading...</p>';
+  c.innerHTML=`<p class="text-gray-400 text-sm animate-pulse p-4">${_escHtml(_t('common.loading'))}</p>`;
   const d=await fetch(`/api/dedup_groups?page=${page}&page_size=${DEDUP_PAGE_SIZE}&sort=${dedupSort}`).then(r=>r.json());
-  if(!d.success){ c.innerHTML='<p class="text-red-400 p-4">Failed.</p>'; return; }
+  if(!d.success){ c.innerHTML=`<p class="text-red-400 p-4">${_escHtml(_t('errors.failed'))}</p>`; return; }
   dedupTotalGroups=d.total;
   c.innerHTML='';
   if(!d.groups.length){
     if(dedupRunning){
-      c.innerHTML='<p class="text-gray-400 text-sm animate-pulse p-4">Scanning... groups appear here as they are verified.</p>';
+      c.innerHTML=`<p class="text-gray-400 text-sm animate-pulse p-4">${_ddH('scanning')}</p>`;
       updateDedupPager(page,d.total);
       return;
     }
     if(dedupTotalGroups===0){
       document.getElementById('dedup_modal').classList.add('hidden');
-      showToast('All duplicates resolved!');
+      showToast(_ddT('all_resolved'));
     } else { loadDedupPage(Math.max(0,page-1)); }
     return;
   }
@@ -166,29 +185,29 @@ function updateDedupPager(page,total){
   }
   p.innerHTML=`
     <button onclick="loadDedupPage(${page-1})" ${page===0?'disabled':''}
-      class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ Prev</button>
-    <span>Page ${page+1}/${pages} | ${total} groups remaining</span>
+      class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ ${_escHtml(_t('common.prev'))}</button>
+    <span>${_ddH('pager',{page:page+1,pages,total})}</span>
     <button onclick="loadDedupPage(${page+1})" ${page>=pages-1?'disabled':''}
-      class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">Next ▶</button>
+      class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">${_escHtml(_t('common.next'))} ▶</button>
     <span class="flex items-center gap-2">
-      <label class="text-gray-500">Sort by</label>
+      <label class="text-gray-500">${_ddH('sort_by')}</label>
       <select id="dedup_sort" onchange="dedupSort=this.value;loadDedupPage(0)"
         class="bg-gray-800 border border-gray-600 rounded px-2 py-0.5 text-white">
-        <option value="resolution" ${dedupSort==='resolution'?'selected':''}>Highest resolution</option>
-        <option value="path_short" ${dedupSort==='path_short'?'selected':''}>Shortest path</option>
-        <option value="path_long" ${dedupSort==='path_long'?'selected':''}>Longest path</option>
-        <option value="descriptive" ${dedupSort==='descriptive'?'selected':''}>Most descriptive</option>
+        <option value="resolution" ${dedupSort==='resolution'?'selected':''}>${_ddH('sort.resolution')}</option>
+        <option value="path_short" ${dedupSort==='path_short'?'selected':''}>${_ddH('sort.path_short')}</option>
+        <option value="path_long" ${dedupSort==='path_long'?'selected':''}>${_ddH('sort.path_long')}</option>
+        <option value="descriptive" ${dedupSort==='descriptive'?'selected':''}>${_ddH('sort.descriptive')}</option>
       </select>
     </span>
     <span class="ml-auto flex items-center gap-2">
-      <label class="text-gray-500">Auto-resolve >=</label>
+      <label class="text-gray-500">${_ddH('auto_at')}</label>
       <input id="autoresolve_threshold" type="number" min="0" max="100" value="100" step="5"
         class="w-16 bg-gray-800 border border-gray-600 rounded px-2 py-0.5 text-white text-center"
-        title="Only auto-resolve groups where all duplicates score at or above this similarity %">
+        title="${_ddH('auto_tip')}">
       <label class="text-gray-500">%</label>
       <button onclick="bulkResolveAll()"
         class="bg-green-800 hover:bg-green-700 px-3 py-1 rounded font-bold text-green-300">
-        Auto-resolve</button>
+        ${_ddH('auto')}</button>
     </span>`;
 }
 
@@ -198,13 +217,13 @@ function renderDedupGroup(group){
   div.className='bg-gray-850 border border-gray-700 p-3 rounded-lg';
   div.id=`dg_${group.db_id}`;
   const badge=group.kind==='exact'
-    ?'<span class="text-[9px] bg-red-900 text-red-300 px-1.5 py-0.5 rounded font-bold ml-2">EXACT</span>'
-    :'<span class="text-[9px] bg-amber-900 text-amber-300 px-1.5 py-0.5 rounded font-bold ml-2">SIMILAR</span>';
+    ?'<span class="text-[9px] bg-red-900 text-red-300 px-1.5 py-0.5 rounded font-bold ml-2">'+_ddH('exact')+'</span>'
+    :'<span class="text-[9px] bg-amber-900 text-amber-300 px-1.5 py-0.5 rounded font-bold ml-2">'+_ddH('similar')+'</span>';
   let inner=`<div class="flex items-center justify-between mb-2">
-      <p class="text-xs font-bold text-gray-400">${group.items.length} files${badge}</p>
+      <p class="text-xs font-bold text-gray-400">${_ddH('n_files',{n:group.items.length})}${badge}</p>
       <button onclick="highlightDiff(${group.db_id})"
         class="bg-indigo-800 hover:bg-indigo-700 text-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded">
-        ⇄ Highlight differences</button>
+        ⇄ ${_ddH('modal.diff_title')}</button>
     </div>
     <div class="flex gap-3 overflow-x-auto pb-1">`;
   group.items.forEach((item,idx)=>{
@@ -215,17 +234,17 @@ function renderDedupGroup(group){
       const hue = Math.round(item.score * 120);
       if(idx===0){
         scoreBadge=`<span class="text-[9px] font-bold px-1.5 py-0.5 rounded"
-          style="background:hsl(120,60%,20%);color:hsl(120,80%,70%)">★ reference</span>`;
+          style="background:hsl(120,60%,20%);color:hsl(120,80%,70%)">★ ${_ddH('reference')}</span>`;
       } else {
         scoreBadge=`<span class="text-[9px] font-bold px-1.5 py-0.5 rounded"
-          style="background:hsl(${hue},60%,20%);color:hsl(${hue},80%,70%)">${pct}% similar</span>`;
+          style="background:hsl(${hue},60%,20%);color:hsl(${hue},80%,70%)">${_ddH('pct_similar',{pct})}</span>`;
       }
     }
     inner+=`<div class="flex-shrink-0 w-40 bg-gray-900 p-2 rounded border border-gray-700"
         data-file="${f.replace(/"/g,'&quot;')}" data-gid="${group.db_id}"
         data-kind="${item.kind||'image'}" data-score="${item.score ?? ''}">
       <label class="flex items-center gap-1 text-[10px] text-gray-400 mb-1 cursor-pointer">
-        <input type="checkbox" class="dg-pick" data-file="${f.replace(/"/g,'&quot;')}"> compare</label>
+        <input type="checkbox" class="dg-pick" data-file="${f.replace(/"/g,'&quot;')}"> ${_ddH('compare')}</label>
       ${item.kind==='audio'
         ? `<div class="w-full h-28 rounded mb-1 bg-black flex flex-col items-center justify-center gap-2">
              <span class="text-3xl">🎵</span>
@@ -233,19 +252,19 @@ function renderDedupGroup(group){
         : `<img loading="lazy" src="/api/thumb/${encodeURIComponent(f)}"
         class="w-full h-28 object-cover rounded mb-1 bg-black">`}
       ${item.kind==='anim'||item.kind==='video'
-        ? `<span class="text-[9px] bg-indigo-900 text-indigo-300 px-1 rounded">${item.kind==='anim'?'ANIM':'VIDEO'}</span>` : ''}
+        ? `<span class="text-[9px] bg-indigo-900 text-indigo-300 px-1 rounded">${item.kind==='anim'?_ddH('anim'):_ddH('video')}</span>` : ''}
       <p class="text-[10px] truncate text-blue-300 font-mono mb-1" title="${f}">${f.split('/').pop()}</p>
       <p class="text-[10px] text-gray-400 mb-1">${item.resolution}
-        <span class="${item.quality==='Lossless'?'text-green-400':'text-amber-400'}" title="Source the stored JXL was made from: JPEG = lossy origin (bit-exact transcode); Lossless = PNG/RAW/HEIF source">${item.quality}</span>
+        <span class="${item.quality==='Lossless'?'text-green-400':'text-amber-400'}" title="${_ddH('quality_tip')}">${item.quality}</span>
         ${item.size_h ? `<span class="text-gray-500">${item.size_h}</span>` : ''}</p>
       ${scoreBadge ? `<p class="mb-1">${scoreBadge}</p>` : ''}
       <button class="w-full bg-green-700 hover:bg-green-600 text-xs font-bold py-1 rounded mb-1"
-        onclick="keepAndMerge(this)">Keep &amp; Merge</button>
+        onclick="keepAndMerge(this)">${_ddH('keep_merge')}</button>
       <button class="w-full bg-gray-700 hover:bg-red-700 text-xs py-0.5 rounded mb-1"
-        onclick="deleteFromDedup(this)">Delete</button>
+        onclick="deleteFromDedup(this)">${_escHtml(_t('common.delete'))}</button>
       <button class="w-full bg-gray-800 hover:bg-gray-600 text-[10px] py-0.5 rounded text-gray-400 hover:text-white"
-        onclick="removeFromGroup(this)" title="Keep file but exclude it from this group permanently">
-        ✕ Not a duplicate
+        onclick="removeFromGroup(this)" title="${_ddH('not_dup_tip')}">
+        ✕ ${_ddH('not_dup')}
       </button>
     </div>`;
   });
@@ -274,7 +293,7 @@ async function keepAndMerge(btn){
   const groupDiv=document.getElementById(`dg_${gid}`);
   const others=[...groupDiv.querySelectorAll('[data-file]')]
     .map(el=>el.dataset.file).filter(f=>f!==target);
-  if(!others.length){ showToast('Nothing to merge.'); return; }
+  if(!others.length){ showToast(_ddT('nothing_to_merge')); return; }
   const d=await fetch('/api/dedup_merge',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({target,others,db_id:gid,skip_retrain:true})}).then(r=>r.json());
@@ -285,7 +304,7 @@ async function keepAndMerge(btn){
     else if(window.currentFile===target) selectFile(target);
     loadGallery();
     reloadIfPageEmpty();
-  } else showToast('Merge error: '+d.error);
+  } else showToast(_ddT('merge_error',{error:d.error}));
 }
 
 async function deleteFromDedup(btn){
@@ -309,9 +328,9 @@ async function removeFromGroup(btn){
   const d=await fetch('/api/dedup_exclude',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({file,db_id:gid})}).then(r=>r.json());
-  if(!d.success){ showToast('Error: '+d.error); return; }
+  if(!d.success){ showToast(_ddT('error',{error:d.error})); return; }
   card.remove();
-  showToast(`"${file.split('/').pop()}" excluded from this group permanently.`);
+  showToast(_ddT('excluded',{name:file.split('/').pop()}));
   if(!d.group_remains) document.getElementById(`dg_${gid}`)?.remove();
   else disbandIfTooSmall(gid);
   reloadIfPageEmpty();
@@ -325,15 +344,15 @@ async function _loadImage(src){
   try{
     resp=await fetch(src);
   }catch(e){
-    const err=new Error('network error while fetching the file'); err.clientOnly=true; throw err;
+    const err=new Error(_ddT('load.network')); err.clientOnly=true; throw err;
   }
   if(!resp.ok){
     let why;
     switch(resp.status){
-      case 404: why='file not found on disk (it may have been deleted or moved)'; break;
-      case 403: why='permission denied reading the file'; break;
-      case 400: why='rejected path'; break;
-      default:  why=`server returned HTTP ${resp.status}`;
+      case 404: why=_ddT('load.not_found'); break;
+      case 403: why=_ddT('load.denied'); break;
+      case 400: why=_ddT('load.rejected'); break;
+      default:  why=_ddT('load.http',{status:resp.status});
     }
     throw new Error(why);
   }
@@ -343,7 +362,7 @@ async function _loadImage(src){
     return await new Promise((resolve,reject)=>{
       const im=new Image();
       im.onload=()=>resolve(im);
-      im.onerror=()=>{ const e=new Error('the file exists but could not be decoded as an image'); e.clientOnly=true; reject(e); };
+      im.onerror=()=>{ const e=new Error(_ddT('load.undecodable')); e.clientOnly=true; reject(e); };
       im.src=url;
     });
   }finally{
@@ -360,7 +379,7 @@ function _escHtml(x){
 
 async function loadMetaDiff(fa,fb){
   _metaDiff=null;
-  document.getElementById('diff_meta_summary').innerText='loading...';
+  document.getElementById('diff_meta_summary').innerText=_t('common.loading');
   document.getElementById('diff_meta_tags').innerHTML='';
   document.getElementById('diff_meta_body').innerHTML='';
   document.getElementById('diff_meta_ha').innerText='A | '+fa.split('/').pop();
@@ -370,27 +389,27 @@ async function loadMetaDiff(fa,fb){
   try{
     r=await fetch('/api/dedup_compare_meta',{method:'POST',headers:{'Content-Type':'application/json'},
                   body:JSON.stringify({a:fa,b:fb})});
-  }catch(e){ sum.innerText='unavailable - network error: '+e.message; return; }
+  }catch(e){ sum.innerText=_ddT('meta.unavailable',{why:_ddT('meta.network',{error:e.message})}); return; }
   let d=null;
   try{ d=await r.json(); }catch(e){}
   if(!d){
-    sum.innerText=`unavailable - HTTP ${r.status} from /api/dedup_compare_meta`;
+    sum.innerText=_ddT('meta.unavailable',{why:_ddT('meta.http',{status:r.status})});
     return;
   }
-  if(!d.success){ sum.innerText=`unavailable - ${d.error||('HTTP '+r.status)}`; return; }
+  if(!d.success){ sum.innerText=_ddT('meta.unavailable',{why:d.error||('HTTP '+r.status)}); return; }
   _metaDiff=d; renderMetaDiff();
 }
 
 function renderMetaDiff(){
   const d=_metaDiff; if(!d) return;
   const only=document.getElementById('diff_meta_only').checked;
-  document.getElementById('diff_meta_summary').innerText=`${d.differ} of ${d.total} fields differ`+
+  document.getElementById('diff_meta_summary').innerText=_ddT('meta.differ',{n:d.differ,total:d.total})+
     ((d.errors&&d.errors.length)?`  |  ⚠ ${d.errors.join('; ')}`:'');
   const chip=(t,cls)=>`<span class="inline-block px-1.5 py-0.5 rounded mr-1 mb-1 ${cls}">${_escHtml(t)}</span>`;
   const tg=d.tags; let th='';
-  if(tg.only_a.length) th+=`<div><span class="text-gray-500 mr-1">tags only in A:</span>${tg.only_a.map(t=>chip(t,'bg-blue-900 text-blue-200')).join('')}</div>`;
-  if(tg.only_b.length) th+=`<div><span class="text-gray-500 mr-1">tags only in B:</span>${tg.only_b.map(t=>chip(t,'bg-amber-900 text-amber-200')).join('')}</div>`;
-  if(!only&&tg.common.length) th+=`<div><span class="text-gray-500 mr-1">shared tags:</span>${tg.common.map(t=>chip(t,'bg-gray-700 text-gray-300')).join('')}</div>`;
+  if(tg.only_a.length) th+=`<div><span class="text-gray-500 mr-1">${_ddH('meta.only_a')}</span>${tg.only_a.map(t=>chip(t,'bg-blue-900 text-blue-200')).join('')}</div>`;
+  if(tg.only_b.length) th+=`<div><span class="text-gray-500 mr-1">${_ddH('meta.only_b')}</span>${tg.only_b.map(t=>chip(t,'bg-amber-900 text-amber-200')).join('')}</div>`;
+  if(!only&&tg.common.length) th+=`<div><span class="text-gray-500 mr-1">${_ddH('meta.shared')}</span>${tg.common.map(t=>chip(t,'bg-gray-700 text-gray-300')).join('')}</div>`;
   document.getElementById('diff_meta_tags').innerHTML=th;
   let html='', sect='';
   for(const r of d.rows){
@@ -408,7 +427,7 @@ function renderMetaDiff(){
       <td class="py-0.5 break-all ${cls}">${r.b==null?miss:_escHtml(r.b)}</td></tr>`;
   }
   document.getElementById('diff_meta_body').innerHTML=html||
-    '<tr><td colspan="3" class="py-2 text-gray-500">No differing fields.</td></tr>';
+    `<tr><td colspan="3" class="py-2 text-gray-500">${_ddH('meta.none')}</td></tr>`;
 }
 
 async function highlightDiff(gid){
@@ -418,7 +437,7 @@ async function highlightDiff(gid){
     // compare - no need to make the user tick both boxes.
     const all=[...document.querySelectorAll(`#dg_${gid} .dg-pick`)];
     if(all.length===2) picks=all;
-    else{ showToast('Pick exactly 2 items to compare.'); return; }
+    else{ showToast(_ddT('pick_two')); return; }
   }
   const [fa,fb]=picks.map(p=>p.dataset.file);
   if(picks.some(p=>p.closest('[data-kind]')?.dataset.kind==='audio')){ return highlightDiffAudio(gid,fa,fb); }
@@ -440,7 +459,7 @@ async function highlightDiff(gid){
       const [ia,ib,ih]=await Promise.all([d.a,d.b,d.heat].map(x=>_loadImage('data:image/png;base64,'+x)));
       _diffImgA=ia; _diffImgB=ib; _diffHeat=ih;
       document.getElementById('diff_label_b').innerText=fb.split('/').pop()+
-        `  -  HEURDU ${(d.score*100).toFixed(1)}% similar, ${(d.changed*100).toFixed(1)}% of cells changed, ${(d.overlap*100).toFixed(0)}% overlap`;
+        '  -  '+_ddT('heurdu',{score:(d.score*100).toFixed(1),changed:(d.changed*100).toFixed(1),overlap:(d.overlap*100).toFixed(0)});
       renderDiffOverlay(); return;
     }
   }catch(e){ /* fall through to the pixel diff */ }
@@ -455,12 +474,12 @@ async function highlightDiff(gid){
     }else{
       _diffImgA=i===0?null:_diffImgA; _diffImgB=i===1?null:_diffImgB;
       const err=results[i].reason;
-      const reason=err?.message||'unknown error';
+      const reason=err?.message||_t('errors.unknown');
       failures.push(`"${f.split('/').pop()}": ${reason}`);
       if(err?.clientOnly) clientOnly.push(`"${f.split('/').pop()}": ${reason}`);
     }
   });
-  if(failures.length){ showToast('Could not load '+failures.join('; ')); return; }
+  if(failures.length){ showToast(_ddT('load_failed',{files:failures.join('; ')})); return; }
   renderDiffOverlay();
 }
 
@@ -519,7 +538,7 @@ async function highlightDiffVideo(gid,fa,fb){
   document.getElementById('diff_label_b').innerText=fb.split('/').pop();
   const bar=document.getElementById('diff_video_bar');
   bar.classList.remove('hidden');
-  document.getElementById('diff_video_verdict').innerText='Comparing videos...';
+  document.getElementById('diff_video_verdict').innerText=_ddT('cmp.videos');
   document.getElementById('diff_video_meta').innerText='';
   document.getElementById('dedup_diff_modal').classList.remove('hidden');
   let d;
@@ -529,17 +548,17 @@ async function highlightDiffVideo(gid,fa,fb){
       body:JSON.stringify({a:fa,b:fb})}).then(r=>r.json());
   }catch(e){
     logClientError('dedup_compare_video network error','dedup');
-    document.getElementById('diff_video_verdict').innerText='Network error comparing videos.'; return;
+    document.getElementById('diff_video_verdict').innerText=_ddT('cmp.videos_network'); return;
   }
   if(!d||!d.success){
     // Server already logged the reason to error.log.
-    document.getElementById('diff_video_verdict').innerText='Could not compare: '+((d&&d.error)||'unknown error'); return;
+    document.getElementById('diff_video_verdict').innerText=_ddT('cmp.failed',{error:(d&&d.error)||_t('errors.unknown')}); return;
   }
   _vdiff=d;
   const ma=d.meta.a, mb=d.meta.b;
   const fmt=m=>`${m.width||'?'}x${m.height||'?'}  ${m.duration!=null?m.duration.toFixed(1)+'s':'?'}  ${m.fps!=null?m.fps.toFixed(2)+'fps':'?'}  ${m.codec||'?'}${m.nb_frames!=null?'  '+m.nb_frames+'f':''}`;
   document.getElementById('diff_video_verdict').innerText=
-    `${d.verdict}   |   mean diff ${d.mean_diff}, peak ${d.max_diff} (sampled ${d.sampled_span.toFixed(1)}s)`;
+    `${d.verdict}   |   `+_ddT('cmp.video_stats',{mean:d.mean_diff,peak:d.max_diff,span:d.sampled_span.toFixed(1)});
   document.getElementById('diff_video_meta').innerText=`A  ${fmt(ma)}\nB  ${fmt(mb)}`;
   const scrub=document.getElementById('diff_video_scrub');
   scrub.max=Math.max(0,d.profile.length-1); scrub.value=0;
@@ -598,12 +617,12 @@ async function bulkResolveAll() {
     }
     if(!anyMerged) page++;
     if(page*PAGE>=d.total) break;
-    showToast(`Auto-resolve: page ${page+1}/${Math.ceil(d.total/PAGE)} | ${resolved} merged, ${skipped} skipped...`);
+    showToast(_ddT('auto_progress',{page:page+1,pages:Math.ceil(d.total/PAGE),resolved,skipped}));
   }
   if(resolved>0) await fetch('/api/dedup_retrain',{method:'POST'});
   const msg=skipped>0
-    ? `Resolved ${resolved} group(s). Skipped ${skipped} below ${thresholdPct}%.`
-    : `Resolved ${resolved} group(s).`;
+    ? _ddT('resolved',{n:resolved})+' '+_ddT('skipped_below',{n:skipped,pct:thresholdPct})
+    : _ddT('resolved',{n:resolved});
   showToast(msg);
   loadGallery();
   await loadDedupPage(0);
@@ -620,7 +639,7 @@ async function highlightDiffAudio(gid,fa,fb){
   document.getElementById('diff_label_a').innerText=fa.split('/').pop();
   document.getElementById('diff_label_b').innerText=fb.split('/').pop();
   document.getElementById('diff_video_bar').classList.remove('hidden'); _vdiff=null;
-  document.getElementById('diff_video_verdict').innerText='Comparing tracks...';
+  document.getElementById('diff_video_verdict').innerText=_ddT('cmp.tracks');
   document.getElementById('diff_video_meta').innerText='';
   document.getElementById('dedup_diff_modal').classList.remove('hidden');
   let d;
@@ -629,13 +648,13 @@ async function highlightDiffAudio(gid,fa,fb){
       body:JSON.stringify({a:fa,b:fb})}).then(r=>r.json());
   }catch(e){
     logClientError('dedup_compare_audio network error','dedup');
-    document.getElementById('diff_video_verdict').innerText='Network error comparing tracks.'; return;
+    document.getElementById('diff_video_verdict').innerText=_ddT('cmp.tracks_network'); return;
   }
-  if(!d||!d.success){ document.getElementById('diff_video_verdict').innerText='Could not compare: '+((d&&d.error)||'unknown error'); return; }
+  if(!d||!d.success){ document.getElementById('diff_video_verdict').innerText=_ddT('cmp.failed',{error:(d&&d.error)||_t('errors.unknown')}); return; }
   const pct=x=>x==null?'-':(x*100).toFixed(1)+'%';
   document.getElementById('diff_video_verdict').innerText=
     `${d.verdict}   |   phash ${pct(d.phash)}, naive ${pct(d.naive)}`+(d.learned!=null?`, ${d.scorer} ${pct(d.learned)}`:'')+
-    (d.offset_s!=null?`   |   B is offset ${d.offset_s.toFixed(2)}s`:'');
+    (d.offset_s!=null?'   |   '+_ddT('cmp.offset',{s:d.offset_s.toFixed(2)}):'');
   const m=d.meta;
   document.getElementById('diff_video_meta').innerText=
     `A  ${m.a.duration.toFixed(1)}s  ${m.a.quality}\nB  ${m.b.duration.toFixed(1)}s  ${m.b.quality}`;
@@ -649,5 +668,5 @@ async function highlightDiffAudio(gid,fa,fb){
     x.fillStyle=ok?'#22c55e':'#ef4444';
     x.fillRect(p.t/dur*W,H-h,Math.max(1,p.len/dur*W-1),h);
   });
-  x.fillStyle='#aaa'; x.font='11px monospace'; x.fillText('match per ~3 s block along A (green = same, red = differs, gap = not in B)',6,12);
+  x.fillStyle='#aaa'; x.font='11px monospace'; x.fillText(_ddT('cmp.audio_legend'),6,12);
 }

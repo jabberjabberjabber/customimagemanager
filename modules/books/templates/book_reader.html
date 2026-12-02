@@ -19,14 +19,14 @@
   <!-- header -->
   <div class="px-3 py-2 bg-gray-800 border-b border-gray-700 flex items-center gap-2 flex-shrink-0">
     <div class="min-w-0 flex-1">
-      <p id="reader_title" class="text-xs font-bold text-blue-400 truncate">No book open</p>
+      <p id="reader_title" class="text-xs font-bold text-blue-400 truncate">{{ t('books.ui.reader.no_book') }}</p>
       <p id="reader_sub" class="text-[10px] text-gray-500 truncate">-</p>
     </div>
-    <button id="reader_toc_btn" onclick="toggleToc()" title="Table of contents"
-      class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">☰ Contents</button>
-    <button onclick="addBookmark()" title="Bookmark this position"
+    <button id="reader_toc_btn" onclick="toggleToc()" title="{{ t('books.ui.reader.toc_tip') }}"
+      class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">☰ {{ t('books.ui.reader.contents') }}</button>
+    <button onclick="addBookmark()" title="{{ t('books.ui.reader.bookmark_tip') }}"
       class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">🔖</button>
-    <button onclick="toggleReaderSettings()" title="Typography & layout"
+    <button onclick="toggleReaderSettings()" title="{{ t('books.ui.reader.settings_tip') }}"
       class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Aa</button>
   </div>
 
@@ -34,64 +34,64 @@
   <div id="reader_settings"
     class="hidden flex-shrink-0 bg-gray-850 border-b border-gray-700 p-3 grid grid-cols-2 gap-3 text-xs">
     <label class="flex flex-col gap-1" data-reader="flow">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Font size</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.font_size') }}</span>
       <input type="range" id="rs_font" min="12" max="32" value="18" oninput="applyReaderStyle()"
         class="accent-blue-500">
     </label>
     <label class="flex flex-col gap-1" data-reader="flow">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Line height</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.line_height') }}</span>
       <input type="range" id="rs_leading" min="120" max="220" value="165" oninput="applyReaderStyle()"
         class="accent-blue-500">
     </label>
     <label class="flex flex-col gap-1" data-reader="flow">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Typeface</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.typeface') }}</span>
       <select id="rs_family" onchange="applyReaderStyle()"
         class="bg-gray-700 rounded border border-gray-600 px-1 py-1">
-        <option value="Georgia, 'Iowan Old Style', serif">Serif</option>
-        <option value="system-ui, -apple-system, sans-serif">Sans</option>
-        <option value="'Iowan Old Style', 'Palatino Linotype', serif">Old style</option>
-        <option value="ui-monospace, 'Cascadia Code', monospace">Mono</option>
+        <option value="Georgia, 'Iowan Old Style', serif">{{ t('books.ui.reader.serif') }}</option>
+        <option value="system-ui, -apple-system, sans-serif">{{ t('books.ui.reader.sans') }}</option>
+        <option value="'Iowan Old Style', 'Palatino Linotype', serif">{{ t('books.ui.reader.old_style') }}</option>
+        <option value="ui-monospace, 'Cascadia Code', monospace">{{ t('books.ui.reader.mono') }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1" data-reader="flow">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Columns</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.columns') }}</span>
       <select id="rs_columns" onchange="applyReaderStyle()"
         class="bg-gray-700 rounded border border-gray-600 px-1 py-1">
-        <option value="1">Single</option>
-        <option value="2">Two-up</option>
+        <option value="1">{{ t('books.ui.reader.single') }}</option>
+        <option value="2">{{ t('books.ui.reader.two_up') }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1" data-reader="flow">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Measure</span>
-      <input type="range" id="rs_measure" min="30" max="100" value="68" oninput="applyReaderStyle()"
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.width') }}</span>
+      <input type="range" id="rs_width" min="30" max="100" value="100" oninput="applyReaderStyle()"
         class="accent-blue-500">
     </label>
     <label class="flex flex-col gap-1">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Theme</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.theme') }}</span>
       <select id="rs_theme" onchange="applyReaderStyle()"
         class="bg-gray-700 rounded border border-gray-600 px-1 py-1">
-        <option value="dark">Dark</option>
-        <option value="sepia">Sepia</option>
-        <option value="light">Light</option>
-        <option value="black">OLED black</option>
+        <option value="dark">{{ t('books.ui.reader.dark') }}</option>
+        <option value="sepia">{{ t('books.ui.reader.sepia') }}</option>
+        <option value="light">{{ t('books.ui.reader.light') }}</option>
+        <option value="black">{{ t('books.ui.reader.black') }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1" data-reader="paged">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Page fit</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.page_fit') }}</span>
       <select id="rs_fit" onchange="applyReaderStyle()"
         class="bg-gray-700 rounded border border-gray-600 px-1 py-1">
-        <option value="width">Fit width</option>
-        <option value="height">Fit height</option>
-        <option value="actual">Actual size</option>
+        <option value="width">{{ t('books.ui.reader.fit_width') }}</option>
+        <option value="height">{{ t('books.ui.reader.fit_height') }}</option>
+        <option value="actual">{{ t('books.ui.reader.actual') }}</option>
       </select>
     </label>
     <label class="flex flex-col gap-1" data-reader="paged">
-      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">Spread</span>
+      <span class="text-[10px] uppercase tracking-wider text-gray-400 font-bold">{{ t('books.ui.reader.spread') }}</span>
       <select id="rs_spread" onchange="applyReaderStyle()"
         class="bg-gray-700 rounded border border-gray-600 px-1 py-1">
-        <option value="1">Single page</option>
-        <option value="2">Two-page spread</option>
-        <option value="2r">Two-page (right-to-left)</option>
+        <option value="1">{{ t('books.ui.reader.single_page') }}</option>
+        <option value="2">{{ t('books.ui.reader.two_page') }}</option>
+        <option value="2r">{{ t('books.ui.reader.two_page_rtl') }}</option>
       </select>
     </label>
   </div>
@@ -108,10 +108,10 @@
       <!-- flow reader: sanitized HTML in a columns box -->
       <div id="reader_flow" class="hidden flex-1 overflow-hidden relative">
         <div id="reader_content" class="h-full overflow-auto px-8 py-6 mx-auto"></div>
-        <button onclick="readerNudge(-1)" title="Previous"
+        <button onclick="readerNudge(-1)" title="{{ t('books.ui.reader.previous') }}"
           class="absolute left-0 top-0 h-full w-10 opacity-0 hover:opacity-100 transition
                  bg-gradient-to-r from-black/60 to-transparent text-white text-lg">‹</button>
-        <button onclick="readerNudge(1)" title="Next"
+        <button onclick="readerNudge(1)" title="{{ t('common.next') }}"
           class="absolute right-0 top-0 h-full w-10 opacity-0 hover:opacity-100 transition
                  bg-gradient-to-l from-black/60 to-transparent text-white text-lg">›</button>
       </div>
@@ -125,10 +125,10 @@
       <div id="reader_empty" class="flex-1 flex items-center justify-center text-center p-8">
         <div class="text-gray-500 text-sm max-w-sm">
           <div class="text-4xl mb-3">📖</div>
-          <p id="reader_empty_msg">Pick a book from the Books tab.</p>
+          <p id="reader_empty_msg">{{ t('books.ui.reader.pick') }}</p>
           <button id="reader_empty_action" onclick="readerEmptyAction()"
             class="hidden mt-3 bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded text-white text-xs font-bold">
-            Extract text now
+            {{ t('books.ui.reader.extract_now') }}
           </button>
         </div>
       </div>

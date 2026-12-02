@@ -11,21 +11,21 @@
          permission (settings.<tab>): read shows it, write makes it saveable. #}
       <nav id="settings_tab_rail" class="w-48 flex-shrink-0 overflow-y-auto flex flex-col gap-1 pr-2 border-r border-gray-700">
         <button data-settings-tab="user" data-settings-group="you" onclick="settingsTab('user')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">User settings</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">{{ t('settings.tabs.user') }}</button>
         <button data-settings-tab="general" data-settings-group="server" data-feature="settings.general" onclick="settingsTab('general')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">⚙ General</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">⚙ {{ t('settings.tabs.general') }}</button>
         <button data-settings-tab="media" data-settings-group="server" data-feature="settings.media" onclick="settingsTab('media')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">🎞 Media</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">🎞 {{ t('settings.tabs.media') }}</button>
         <button data-settings-tab="storage" data-settings-group="server" data-feature="settings.storage" onclick="settingsTab('storage')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">🗄 Storage</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">🗄 {{ t('settings.tabs.storage') }}</button>
         <button data-settings-tab="models" data-settings-group="server" data-feature="settings.models" onclick="settingsTab('models')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">Models</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">{{ t('settings.tabs.models') }}</button>
         <button data-settings-tab="info" data-settings-group="server" data-feature="settings.info" onclick="settingsTab('info')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">ℹ Info</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">ℹ {{ t('settings.tabs.info') }}</button>
         <button data-settings-tab="users" data-settings-group="admin" data-feature="settings.users" onclick="settingsTab('users')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">👤 Users</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">👤 {{ t('settings.tabs.users') }}</button>
         <button data-settings-tab="modules" data-settings-group="admin" data-feature="settings.modules" onclick="settingsTab('modules')"
-          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">Modules</button>
+          class="settings-tab px-3 py-1.5 rounded text-sm font-bold text-left">{{ t('settings.tabs.modules') }}</button>
         <!-- Pluggable modules inject their own tab buttons here (static/modules.js). -->
         <div id="module_settings_tabs" class="contents"></div>
       </nav>
@@ -33,7 +33,7 @@
     <div data-settings-pane="user" class="overflow-y-auto flex-1 pr-1">
       <!-- Per-account settings (static/user_settings.js): every signed-in user
            saves their own, no settings.* permission needed. -->
-      <p class="text-[11px] text-gray-500 mb-3">Your own preferences, saved to your account.</p>
+      <p class="text-[11px] text-gray-500 mb-3">{{ t('settings.user.intro') }}</p>
       <div id="user_settings_fields" class="space-y-4 max-w-3xl"></div>
       <p id="user_settings_dirty" class="text-[11px] text-amber-300 mt-3"></p>
     </div>
@@ -41,15 +41,15 @@
     <div data-settings-pane="general" data-feature="settings.general" data-write-gate="settings.general"
       class="hidden overflow-y-auto flex-1 pr-1 flex flex-col">
       <div id="branding_section" class="hidden mb-4" data-feature="branding" data-write-gate="branding">
-        <label class="text-xs text-amber-300 font-bold block mb-2">Branding</label>
+        <label class="text-xs text-amber-300 font-bold block mb-2">{{ t('settings.branding.title') }}</label>
         <div class="grid grid-cols-2 gap-3 items-start">
           <div>
-            <label class="text-xs text-gray-400 block mb-1">App name</label>
-            <input id="cfg_brand_name" type="text" placeholder="Media Library"
+            <label class="text-xs text-gray-400 block mb-1">{{ t('settings.branding.name') }}</label>
+            <input id="cfg_brand_name" type="text" placeholder="{{ t('settings.branding.name_placeholder') }}"
               class="w-full p-2 bg-gray-700 rounded border border-gray-600 text-sm text-white">
           </div>
           <div>
-            <label class="text-xs text-gray-400 block mb-1">Logo
+            <label class="text-xs text-gray-400 block mb-1">{{ t('settings.branding.logo') }}
               <span class="text-gray-600">(png/svg/jpg/webp)</span></label>
             <div class="flex items-center gap-2">
               <img id="cfg_brand_logo_preview" src="" alt=""
@@ -58,7 +58,7 @@
                 accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif"
                 class="text-xs text-gray-300">
               <button type="button" onclick="clearBrandLogo()"
-                class="text-[10px] text-red-400 hover:text-red-300">clear</button>
+                class="text-[10px] text-red-400 hover:text-red-300">{{ t('settings.branding.clear') }}</button>
             </div>
           </div>
         </div>
@@ -67,7 +67,7 @@
       <!-- Defaults for users: fields with section="defaults" (default palette,
            search quick-filters, ...). -->
       <div class="mb-4">
-        <label class="text-xs text-amber-300 font-bold block mb-2">Defaults for users</label>
+        <label class="text-xs text-amber-300 font-bold block mb-2">{{ t('settings.general.defaults') }}</label>
         <div id="module_settings_fields_general_defaults" class="space-y-3"></div>
       </div>
       <!-- Everything else a module put on General. -->
@@ -82,9 +82,7 @@
            row per capability the broker knows, with family / size / type
            selects (greyed out when a provider offers a single choice) and any
            widgets the selected provider registered. Core knows no providers. -->
-      <p class="text-[10px] text-gray-500 mb-2">Each capability is served by whichever
-        module you pick here. Family = which module/generation, size and type = that
-        model's own variants. Extra fields belong to the selected model.</p>
+      <p class="text-[10px] text-gray-500 mb-2">{{ t('settings.models.intro') }}</p>
       <div id="model_capabilities" class="space-y-2"></div>
       <div id="module_settings_fields_models" class="grid grid-cols-3 gap-x-4 gap-y-2 mt-3"></div>
     </div>
@@ -94,52 +92,53 @@
         <!-- Tiering: where files live, by speed. -->
         <section>
           <div class="flex items-center gap-3 mb-2">
-            <h3 class="font-bold text-amber-300 text-sm">Tiers</h3>
+            <h3 class="font-bold text-amber-300 text-sm">{{ t('storage.tiers.title') }}</h3>
             <label class="flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
-              <input type="checkbox" id="tiers_enabled" class="accent-amber-500"> Automatic tiering
+              <input type="checkbox" id="tiers_enabled" class="accent-amber-500"> {{ t('storage.tiers.enabled') }}
             </label>
             <span class="flex-1"></span>
             <button onclick="tiersRebalance()"
-              class="bg-amber-600 hover:bg-amber-500 px-2 py-1 rounded text-xs font-bold">Rebalance now</button>
-            <button onclick="tiersCancel()" class="bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded text-xs">Cancel run</button>
+              class="bg-amber-600 hover:bg-amber-500 px-2 py-1 rounded text-xs font-bold">{{ t('storage.tiers.rebalance') }}</button>
+            <button onclick="tiersCancel()" class="bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded text-xs">{{ t('storage.tiers.cancel_run') }}</button>
           </div>
           <div class="grid grid-cols-[1fr_2fr_70px_90px_28px] gap-2 text-[10px] text-gray-500 mb-1 px-1">
-            <span>Name</span><span>Path</span><span>Ratio %</span><span>Speed MB/s</span><span></span>
+            <span>{{ t('storage.tiers.name') }}</span><span>{{ t('storage.tiers.path') }}</span><span>{{ t('storage.tiers.ratio') }}</span><span>{{ t('storage.tiers.speed') }}</span><span></span>
           </div>
           <div id="tiers_rows" class="space-y-1"></div>
           <div class="settings-compact mt-2">
             <button onclick="addTierRow()"
-              class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold">+ Add tier</button>
-            <label class="settings-compact-field" title="Space kept free for videos, as a multiple of the largest one">Video headroom x
+              class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded font-bold">+ {{ t('storage.tiers.add') }}</button>
+            <label class="settings-compact-field" title="{{ t('storage.tiers.headroom_help') }}">{{ t('storage.tiers.headroom') }}
               <input id="tiers_headroom" type="number" step="0.5" min="1"
                 class="settings-compact-input bg-gray-700 rounded border border-gray-600 text-white"></label>
-            <label class="settings-compact-field">Rebalance every (min)
+            <label class="settings-compact-field">{{ t('storage.tiers.interval') }}
               <input id="tiers_interval" type="number" min="1"
                 class="settings-compact-input bg-gray-700 rounded border border-gray-600 text-white"></label>
-            <label class="settings-compact-field">Copy throttle MB/s
+            <label class="settings-compact-field">{{ t('storage.tiers.throttle') }}
               <input id="tiers_throttle" type="number" min="1"
                 class="settings-compact-input bg-gray-700 rounded border border-gray-600 text-white"></label>
           </div>
         </section>
         <!-- Live totals for media/ and each tier, whether or not a rebalance runs. -->
         <section>
-          <h3 class="font-bold text-amber-300 text-sm mb-2">Usage</h3>
-          <div id="tiers_status" class="text-xs text-gray-300"></div>
+          <h3 class="font-bold text-amber-300 text-sm mb-2 flex items-center gap-2">{{ t('storage.usage.title') }}
+            <span id="tiers_spinner" class="cim-spinner hidden" title="{{ t('storage.usage.remeasuring') }}"></span>
+            <span id="tiers_spinner_note" class="text-[10px] font-normal text-sky-400 hidden">{{ t('storage.usage.counting') }}</span></h3>
+          <div id="tiers_status" class="text-xs text-gray-300"><span class="text-gray-500">{{ t('common.loading') }}</span></div>
         </section>
       </div>
       <!-- Limits (core: library_max_gb, min_free_gb; pane="storage", section="limits"). -->
       <section class="border-t border-gray-700 mt-3 pt-3">
-        <h3 class="font-bold text-amber-300 text-sm mb-2">Limits</h3>
+        <h3 class="font-bold text-amber-300 text-sm mb-2">{{ t('storage.limits.title') }}</h3>
         <div id="module_settings_fields_storage_limits" data-compact class="settings-compact"></div>
-        <p class="text-[11px] text-gray-500 mt-1">Fetch pauses and browser uploads wait while a limit is hit, and
-          carry on by themselves once space is freed. Files already in the upload spool keep being added.</p>
+        <p class="text-[11px] text-gray-500 mt-1">{{ t('storage.limits.note') }}</p>
       </section>
       <!-- Alerts (the storage_alerts module): its fields render compact here
            (pane="storage", section="alerts"); its declared settings section
            (host.add_settings_section, mount="storage_alerts_section") unhides this
            and adds the readings and its buttons. -->
       <section id="storage_alerts_section" class="hidden border-t border-gray-700 mt-3 pt-3">
-        <h3 class="font-bold text-amber-300 text-sm mb-2">Alerts</h3>
+        <h3 class="font-bold text-amber-300 text-sm mb-2">{{ t('storage.alerts.title') }}</h3>
         <div id="module_settings_fields_storage_alerts" data-compact class="settings-compact"></div>
       </section>
     </div>
@@ -147,28 +146,37 @@
     <div data-settings-pane="media" data-feature="settings.media" data-write-gate="settings.media" class="hidden overflow-y-auto flex-1 pr-1">
       <!-- Filled by the encoding module (modules/encoding/static/media_settings.js, from
            /api/encoding/schema): output format and codec options per media kind, simple /
-           expert view, thumbnails; it also loads and saves the filename cleanup below. -->
-      <div id="media_settings_root" class="mb-4"><p class="text-xs text-gray-500">Media settings are provided by the encoding module.</p></div>
+           expert view, thumbnails; it also loads and saves the filename cleanup below.
+           Each kind's section has a mount for other modules' fields of that kind
+           (pane="media", section="audio" | "book" | ...: song and book covers). -->
+      <div id="media_settings_root" class="mb-4"><p class="text-xs text-gray-500">{{ t('settings.media.no_encoding') }}</p></div>
       <div class="border-t border-gray-700 pt-3">
-        <h3 class="font-bold text-amber-300 mb-1">Filename cleanup</h3>
+        <h3 class="font-bold text-amber-300 mb-1">{{ t('settings.media.filename_cleanup') }}</h3>
         <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-          <input type="checkbox" id="fn_clean_bad" class="accent-amber-500"> Remove bad characters
-          <span class="text-[10px] text-gray-500">(control / invisible chars, extra whitespace)</span></label>
+          <input type="checkbox" id="fn_clean_bad" class="accent-amber-500"> {{ t('settings.media.clean_bad') }}
+          <span class="text-[10px] text-gray-500">{{ t('settings.media.clean_bad_hint') }}</span></label>
         <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-          <input type="checkbox" id="fn_clean_web" class="accent-amber-500"> Replace web-unsafe characters
-          <span class="text-[10px] text-gray-500">(space # % &amp; + ? etc. → _)</span></label>
+          <input type="checkbox" id="fn_clean_web" class="accent-amber-500"> {{ t('settings.media.clean_web') }}
+          <span class="text-[10px] text-gray-500">{{ t('settings.media.clean_web_hint') }}</span></label>
         <div class="flex items-center gap-2 text-sm text-gray-300 mt-1">
-          <span>File-storage safe for</span>
+          <span>{{ t('settings.media.storage_safe') }}</span>
           <select id="fn_clean_storage" class="p-1 bg-gray-700 rounded border border-gray-600 text-sm text-white">
             <option value="windows">Windows</option>
             <option value="linux">Linux</option>
-            <option value="off">Off</option>
+            <option value="off">{{ t('common.off') }}</option>
           </select>
         </div>
       </div>
+      <!-- Libraries (the public_library module: pane="media", section="libraries"). -->
+      <section class="border-t border-gray-700 mt-3 pt-3 hidden" data-unhide-with-fields>
+        <h3 class="font-bold text-amber-300 mb-1">{{ t('settings.media.libraries') }}</h3>
+        <div id="module_settings_fields_media_libraries" data-compact class="settings-compact"></div>
+      </section>
     </div>
 
     <div data-settings-pane="users" data-feature="settings.users" data-write-gate="settings.users" class="hidden overflow-y-auto flex-1 pr-1">
+      <!-- account-wide settings modules add (pane="users"): the default storage quota -->
+      <div id="module_settings_fields_users" class="space-y-3 mb-3"></div>
       <div id="settings_users_mount"></div>
     </div>
 
@@ -184,18 +192,18 @@
       <div class="flex flex-1 min-h-0 gap-4">
         <div class="flex-1 min-w-0 flex flex-col min-h-0">
           <div class="flex items-center gap-3 mb-2 flex-shrink-0">
-            <input id="modules_filter" type="search" placeholder="Filter modules" data-gate-keep
+            <input id="modules_filter" type="search" placeholder="{{ t('modules.filter') }}" data-gate-keep
               oninput="filterModules(this.value)"
               class="p-1 bg-gray-700 rounded border border-gray-600 text-xs text-white w-56">
             <span id="modules_count" class="text-[11px] text-gray-500"></span>
-            <span class="text-[11px] text-gray-500 ml-auto">Core modules can't be disabled.</span>
+            <span class="text-[11px] text-gray-500 ml-auto">{{ t('modules.core_locked') }}</span>
           </div>
           <div id="modules_rows" class="flex-1 overflow-y-auto min-h-0">
-            <p class="text-xs text-gray-500">Loading...</p>
+            <p class="text-xs text-gray-500">{{ t('common.loading') }}</p>
           </div>
         </div>
         <aside id="modules_detail" class="w-[38%] flex-shrink-0 overflow-y-auto border-l border-gray-700 pl-4">
-          <p class="text-xs text-gray-500">Select a module to see what it does and its settings.</p>
+          <p class="text-xs text-gray-500">{{ t('modules.select') }}</p>
         </aside>
       </div>
     </div>
@@ -207,9 +215,9 @@
 
     <div class="flex justify-between items-center pt-3 border-t border-gray-700 mt-3 flex-shrink-0">
       <div class="flex gap-2 ml-auto">
-        <button onclick="closeSettings()" class="bg-gray-600 hover:bg-gray-500 px-4 py-1.5 rounded text-sm">Close</button>
+        <button onclick="closeSettings()" class="bg-gray-600 hover:bg-gray-500 px-4 py-1.5 rounded text-sm">{{ t('common.close') }}</button>
         <button id="settings_save_btn" onclick="saveAllSettings()"
-          class="bg-green-600 hover:bg-green-500 px-4 py-1.5 rounded text-sm font-bold">Save</button>
+          class="bg-green-600 hover:bg-green-500 px-4 py-1.5 rounded text-sm font-bold">{{ t('common.save') }}</button>
       </div>
     </div>
   </div>

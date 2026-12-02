@@ -1,0 +1,14 @@
+{
+  "module": {
+    "name": "RapidOCR",
+    "description": "RapidOCR (PaddleOCR models on ONNX Runtime) as an OCR provider."
+  },
+  "models": {
+    "ocr": {
+      "rapidocr": {
+        "label": "RapidOCR",
+        "note": "ONNX PaddleOCR models bundled with the wheel: no downloads, fast on CPU, solid on printed text and Latin/CJK."
+      }
+    }
+  }
+}

@@ -559,6 +559,51 @@ def test_device_sealed_timeline_thumb_media(client, app, phone, upload):
     assert client.get("/api/family_share/inbound/thumb?p=../etc/passwd", headers=phone["headers"]).status_code == 404
 
 
+def test_device_qr_is_an_app_link_drawn_crisp(client, app, phone):
+    """The device code's QR: the code as a cimfamily://pair link (a phone camera's own QR
+    reader opens the app with it), error correction M, a whole number of pixels per
+    module; it decodes back to the exact code, also photographed small."""
+    from modules.family_share import module as fsm
+    if not fsm.HAVE_QRCODE:
+        pytest.skip("qrcode package missing")
+    zx = pytest.importorskip("zxingcpp")
+    import base64, io
+    from PIL import Image
+    r = client.post("/api/family_share/devices/key", json={"id": phone["id"]})
+    if r.status_code == 404:
+        pytest.skip("device not owned by the test account")
+    d = r.get_json()
+    assert d["qr_png"].startswith("data:image/png;base64,") and d["qr_box"] == fsm.QR_BOX
+    img = Image.open(io.BytesIO(base64.b64decode(d["qr_png"].split(",", 1)[1])))
+    assert img.size[0] == d["qr_modules"] * d["qr_box"]
+    for scale in (1.0, 0.45):              # as drawn, and a far-ish photo (~2 px per module)
+        im = img.convert("L").resize((int(img.size[0] * scale),) * 2)
+        got = zx.read_barcodes(im)
+        assert got and got[0].text == fsm.APP_PAIR_LINK + d["pairing_code"], scale
+    assert fc.parse_pairing_code(got[0].text[len(fsm.APP_PAIR_LINK):])["name"]
+
+
+def test_device_timeline_is_pictures_and_videos_only(client, app, phone):
+    """The phone's gallery grid: a song or a book outside the libraries has a files row
+    (the web gallery lists it), but it isn't a photo, so the app's timeline leaves it out."""
+    db = app._db()
+    rows = [("loose/tone.mp3", "s1"), ("loose/novel.epub", "s2"), ("loose/clip.mp4", "s3")]
+    for rel, sha in rows:
+        db.execute("INSERT OR REPLACE INTO files(rel_path, sha256, mtime) VALUES (?,?,?)", (rel, "tl" + sha, 1.0))
+    db.commit()
+    try:
+        body, _ = _open_resp(phone, client.get("/api/family_share/inbound/timeline?limit=2000", headers=phone["headers"]))
+        got = {f["p"] for f in json.loads(body)["files"]}
+        assert "loose/clip.mp4" in got
+        if "audio" in app.mt._MEDIA_TYPES:
+            assert "loose/tone.mp3" not in got
+        if "book" in app.mt._MEDIA_TYPES:
+            assert "loose/novel.epub" not in got
+    finally:
+        db.executemany("DELETE FROM files WHERE rel_path=?", [(r,) for r, _ in rows])
+        db.commit()
+
+
 # -- gateway: relay through a hub, mailbox pickup --------------------------
 def _keypeer(client, name, url="", **extra):
     """! @brief A peer row on THIS instance backed by a real key pair the test holds."""

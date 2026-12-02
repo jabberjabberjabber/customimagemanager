@@ -14,7 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # harness defaults so the frontend is exercised against the backend's shapes.
 SNAPSHOT = ["/api/state", "/api/modules", "/api/module_assets", "/api/module_ui", "/api/auth/me",
             "/api/auth/config", "/api/models", "/api/ai/actions", "/api/box_labels",
-            "/api/encoding/schema"]
+            "/api/encoding/schema", "/api/acl/principals"]
+# boot-time-shaped answers that need a query: harness key -> URL asked
+SNAPSHOT_Q = {"/api/acl": "/api/acl?path=&kind=dir"}
 FILES = sorted(glob.glob(os.path.join(JS, "*.test.js"))) + \
     sorted(glob.glob(os.path.join(ROOT, "modules", "*", "tests", "**", "*.test.js"), recursive=True))
 
@@ -42,10 +44,10 @@ def js_results(client, app):
     with open(os.path.join(JS, "_app.html"), "w", encoding="utf-8") as fh:
         fh.write(html)
     snap = {}
-    for url in SNAPSHOT:
+    for key, url in [(u, u) for u in SNAPSHOT] + list(SNAPSHOT_Q.items()):
         r = client.get(url)
         if r.status_code == 200 and r.is_json:
-            snap[url] = r.get_json()
+            snap[key] = r.get_json()
     with open(os.path.join(JS, "_api_snapshot.json"), "w", encoding="utf-8") as fh:
         json.dump(snap, fh)
     dirs = {lm.id: lm.path for lm in app.module_registry._plugins.values()}

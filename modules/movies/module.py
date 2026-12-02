@@ -34,8 +34,7 @@ MANIFEST = {
     "id":          "movies",
     "name":        "Movies",
     "version":     "1.0.0",
-    "description": "Movie library: the movies section laid out Title (Year)/Title (Year).mkv "
-                   "with posters, fanart, .nfo metadata and subtitles; Movies tab.",
+    "description": "Movie library with posters, fanart, .nfo metadata and subtitles; Movies tab.",
     "core":        False,
     "requires":    [],
     "pip":         [],
@@ -80,6 +79,11 @@ _SORTS = {
 
 def register(host):
     db = host.db
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("movies.<key>" in locales/) in the request's language."""
+        return host.core.t("movies." + key, None, **params)
+
     log = host.logger
     host.register_library_section(SECTION, label="Movies", kinds={"video", "image", "book"},
                                   sidecars={".nfo", ".srt", ".vtt", ".ass", ".ssa", ".sub", ".idx", ".sup"})
@@ -207,28 +211,36 @@ def register(host):
                         out.append((host.core.rel(ap), ap))
         return out
 
+    _scan_lock = threading.Lock()
+
     def index_all(force=False):
-        """! @brief Walk the movies sections; rows of files that are gone are dropped."""
-        if state["indexing"]:
-            return
-        state.update(indexing=True, status="scanning")
-        try:
-            paths = _walk()
-            _drop_outside()
-            seen = {rp for rp, _ in paths}
-            for r in db().execute("SELECT rel_path FROM movies").fetchall():
-                if r["rel_path"] not in seen:
+        """! @brief Walk the movies sections; rows of files that are gone are dropped.
+        A call while a scan runs waits for it and then scans again, so a sync asked
+        for mid-scan sees the files as they are when it runs."""
+        with _scan_lock:
+            state.update(indexing=True, status="scanning")
+            try:
+                paths = _walk()
+                _drop_outside()
+                seen = {rp for rp, _ in paths}
+                for r in db().execute("SELECT rel_path FROM movies").fetchall():
+                    if r["rel_path"] in seen:
+                        continue
+                    # the walk is a snapshot: a file renamed or uploaded since keeps its row
+                    ap = host.safe_path(host.media_dir, r["rel_path"])
+                    if ap and os.path.exists(ap):
+                        continue
                     host.update_file(r["rel_path"], table="movies", remove=True, dont_write=True)
-            state.update(total=len(paths), indexed=0)
-            for rp, ap in paths:
-                try:
-                    upsert(rp, ap, force=force)
-                except Exception as e:
-                    log.error(f"movies index {rp}: {e}")
-                state["indexed"] += 1
-            state["status"] = "idle"
-        finally:
-            state["indexing"] = False
+                state.update(total=len(paths), indexed=0)
+                for rp, ap in paths:
+                    try:
+                        upsert(rp, ap, force=force)
+                    except Exception as e:
+                        log.error(f"movies index {rp}: {e}")
+                    state["indexed"] += 1
+                state["status"] = "idle"
+            finally:
+                state["indexing"] = False
 
     def _refresh_folder(folder_rel):
         """! @brief Re-read the movies of one folder (a poster or .nfo arrived)."""
@@ -246,7 +258,10 @@ def register(host):
         if not _is_video(abs_path):
             return None
         if _movie_of(rel_path)[0] is None:
-            host.update_file(rel_path, table="movies", remove=True, dont_write=True)
+            # a stale row (the file moved out of a section) goes; a file that never
+            # had one costs no write
+            if host.db().execute("SELECT 1 FROM movies WHERE rel_path=?", (rel_path,)).fetchone():
+                host.update_file(rel_path, table="movies", remove=True, dont_write=True)
             return None
         try:
             upsert(rel_path, abs_path, force=force)
@@ -369,7 +384,7 @@ def register(host):
     def item():
         rp = request.args.get("rel_path", "")
         if not rp or not host.check_path(rp):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         w, wp = where(["rel_path=?"], [rp])
         r = db().execute(f"SELECT * FROM movies{w}", wp).fetchone()
         if r is None:
@@ -378,7 +393,7 @@ def register(host):
                 upsert(rp, ap)
                 r = db().execute(f"SELECT * FROM movies{w}", wp).fetchone()
         if r is None:
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         k = _key(r)
         w, wp = where(["folder=?", "base=?"], [r["folder"], r["base"]])
         same = [x for x in db().execute(f"SELECT * FROM movies{w} ORDER BY part, rel_path", wp).fetchall()
@@ -404,16 +419,16 @@ def register(host):
         x = db().execute(f"SELECT COUNT(*) n FROM movies{w}", wp).fetchone()["n"]
         return jsonify({"success": True, "state": state, "movies": n, "extras": x,
                         "folders": host.core.section_folders(SECTION),
-                        "view": {"rows": [{"label": "Movies", "value": n}, {"label": "Extras", "value": x},
-                                          {"label": "Status", "value": state["status"]}],
+                        "view": {"rows": [{"label": tr("msg.row_movies"), "value": n}, {"label": tr("msg.row_extras"), "value": x},
+                                          {"label": tr("msg.row_status"), "value": state["status"]}],
                                  "busy": state["indexing"]}})
 
     def reindex():
         if state["indexing"]:
-            return jsonify({"success": True, "message": "Already scanning the movies folders."})
+            return jsonify({"success": True, "message": tr("msg.already_scanning")})
         threading.Thread(target=index_all, args=(bool((request.json or {}).get("force")),),
                          daemon=True).start()
-        return jsonify({"success": True, "message": "Scanning the movies folders..."})
+        return jsonify({"success": True, "message": tr("msg.scanning")})
 
     def subtitle(filename):
         """! @brief A subtitle file of the section as WebVTT, for a <track> element."""
@@ -421,7 +436,7 @@ def register(host):
         if (not fp or not os.path.exists(fp) or not host.check_path(filename)
                 or host.core.library_section(filename)[0] != SECTION
                 or os.path.splitext(filename)[1].lower() not in movie_import.SUBTITLE_EXTS):
-            return jsonify({"success": False, "error": "not found"}), 404
+            return jsonify({"success": False, "error": host.core.t("errors.not_found", None)}), 404
         return Response(movie_import.srt_to_vtt(_read_text(fp)), mimetype="text/vtt")
 
     R, W = "read", "write"

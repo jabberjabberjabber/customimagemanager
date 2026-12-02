@@ -1,0 +1,302 @@
+{
+  "module": {
+    "name": "Music",
+    "description": "Music library: artists/albums/songs, player, tag editor, audio similarity (embeddings, clustering, shuffle-by)."
+  },
+  "fields": {
+    "music_radio_min_gap_hours": {
+      "label": "Radio: hours of playback before a track may repeat",
+      "help": "Applies to repeats within and across rounds."
+    },
+    "music_radio_seasonal_cutoff": {
+      "label": "Radio: semantic seasonal cutoff",
+      "help": "0 = off (try 0.3)."
+    },
+    "music_radio_min_stars": {
+      "label": "Radio: never play tracks rated below",
+      "help": "0 = play everything (unrated tracks always play)."
+    },
+    "music_generate_covers": {
+      "label": "Make a waveform cover for songs without art",
+      "help": "Does not overwrite existing embedded covers."
+    },
+    "music_import_on_upload": {
+      "label": "Run the music import pipeline on uploaded songs",
+      "help": "Fill missing tags, find lyrics, index and embed (Settings > Pipeline: Music import)."
+    },
+    "music_organize_on_upload": {
+      "label": "Organize uploaded songs into the music library",
+      "help": "Move each song to music/<artist>/<album>/ by its tags. upload.py --organize-music / --no-organize-music decide per upload."
+    },
+    "music_radio_seasons": {
+      "label": "Radio: seasons",
+      "help": "A season's songs play in the radio only between its dates (and in its own radio any time). Words match the title, album, genre, tags or comment. Seasons may overlap: a song in several plays only while all of them are on. No dates = only in its own radio.",
+      "columns": {
+        "name": "Season",
+        "terms": "Songs with these words",
+        "start": "From (MM-DD)",
+        "end": "To (MM-DD)"
+      }
+    }
+  },
+  "ui": {
+    "back_title": "Back to the gallery (playback continues)",
+    "sort": {
+      "artist": "Artist",
+      "album": "Album",
+      "year": "Year",
+      "added": "Recently added",
+      "tracks": "Track count",
+      "length": "Length",
+      "genre": "Genre",
+      "name": "Name",
+      "albums": "Album count",
+      "artist_album": "Artist / album",
+      "title": "Title",
+      "bitrate": "Bitrate",
+      "size": "Size",
+      "path": "Path",
+      "track_number": "Track number",
+      "descending": "Descending",
+      "ascending": "Ascending",
+      "sort": "Sort"
+    },
+    "col": {
+      "time": "Time",
+      "score": "Score"
+    },
+    "status": {
+      "counts": "{tracks} tracks | {artists} artists | {albums} albums",
+      "scanning": "Scanning... {done}/{total}",
+      "embedding": "Embedding... {done}/{total}",
+      "clustering": "Clustering...",
+      "title": "{embedded} embedded | {clusters} clusters | ",
+      "sem_on": " (sem: search on)",
+      "no_model": "no audio model"
+    },
+    "search_sem_placeholder": "Search title / artist / album / tag...  or sem:christmas -metal",
+    "search_placeholder": "Search title / artist / album / genre / tag...",
+    "toast": {
+      "reindexing": "Reindexing music...",
+      "embed_failed": "Embed failed.",
+      "embedding": "Generating audio embeddings (runs in background)...",
+      "built_clusters": "Built {k} clusters.",
+      "cluster_failed": "Cluster failed."
+    },
+    "page_label": "Page {page} / {pages} | {total} tracks",
+    "empty": {
+      "no_match": "Nothing matches.",
+      "clear_filters": "Clear filters",
+      "no_music": "No music yet.",
+      "no_music_hint": "Put audio files under the media folder and press <b>Reindex</b>.",
+      "no_clusters": "No clusters yet. Generate embeddings, then press\n      <b class=\"text-indigo-300\">Cluster</b>.",
+      "no_playlists": "No playlists yet.",
+      "no_playlists_hint": "Press <b>+</b> on a track (or <b>Save</b> on the player's up-next list) to start one.",
+      "playlist": "Empty. Press <b>+</b> on a track to add it."
+    },
+    "ctx_cluster": "Cluster",
+    "cluster_n": "Cluster {n}",
+    "back_to_browsing": "Back to browsing",
+    "remove_filter": "Remove this filter",
+    "clear_all": "clear all",
+    "albums_tracks": "{albums} albums | {tracks} tracks",
+    "genre_sub": "{artists} artists | {albums} albums | {tracks} tracks",
+    "play_album": "Play album",
+    "n_tracks": "{n} tracks",
+    "n_tracks_s": "{n} track(s)",
+    "n_artists": "{n} artists",
+    "n_genres": "{n} genres",
+    "n_clusters": "{n} clusters",
+    "n_playlists": "{n} playlist(s)",
+    "nothing_to_play": "Nothing to play.",
+    "shuffle_all": "Shuffle all",
+    "play_all": "Play all",
+    "shuffle_cluster": "Shuffle cluster",
+    "new_playlist": "+ New playlist",
+    "play": "Play",
+    "shuffle": "Shuffle",
+    "playlists": "Playlists",
+    "playlist_not_found": "Playlist not found.",
+    "move_up": "Move up",
+    "move_down": "Move down",
+    "remove_from_playlist": "Remove from the playlist",
+    "save_playlist_failed": "Could not save the playlist.",
+    "prompt": {
+      "new_playlist": "New playlist name:",
+      "existing": "Existing: {names}",
+      "add_to_playlist": "Add to playlist (an existing name, or a new one):",
+      "rename_playlist": "Rename playlist:"
+    },
+    "added_to_playlist": "Added {n} track(s) to \"{name}\".",
+    "queue_empty": "The queue is empty.",
+    "queue_saved": "Queue saved as a playlist.",
+    "shuffled_suffix": " (shuffled)",
+    "confirm_delete_playlist": "Delete the playlist \"{name}\"? The tracks stay in the library.",
+    "no_embedding_yet": "no embedding yet",
+    "similar_tracks": "Tracks that sound like this",
+    "add_to_playlist": "Add to a playlist",
+    "edit_tags": "Edit tags",
+    "library": "Library",
+    "videos_on": "Music videos: on",
+    "videos_off": "Music videos: off (audio and the visualizer)",
+    "end_of_queue": "End of the queue.",
+    "repeat_off": "Repeat: off",
+    "repeat_all": "Repeat: all",
+    "repeat_one": "Repeat: one",
+    "n_left": "{n} left",
+    "n_more": "+ {n} more",
+    "video_unavailable": "Music video unavailable - playing the audio.",
+    "cannot_play": "Could not play this track - skipping.",
+    "radio": {
+      "failed": "Radio failed.",
+      "label": "Radio round {round} | {tracks} tracks | {hours} h",
+      "repeats": "{n} repeats",
+      "seasonal_out": "{n} seasonal out",
+      "sat_out": "{n} sat out",
+      "versions_held": "{n} other versions held back",
+      "toast": "Radio round {round}: {tracks} tracks, ~{hours} h.",
+      "round": "Radio round {round}",
+      "off": "Radio off - the current queue keeps playing to its end.",
+      "button": "Radio",
+      "badge": "RADIO",
+      "normal": "Radio: every season that's on",
+      "season_option": "{name} radio ({n} songs)",
+      "season_on": "in season",
+      "season_label": "{season} radio round {round} | {tracks} tracks | {hours} h",
+      "pick_title": "Which radio: the normal one (a seasonal song only in its season), or one season's songs"
+    },
+    "auto_similar_on": "Next track picked by similarity to the one playing.",
+    "auto_similar_off": "Auto-similar off.",
+    "similar_failed": "Similar search failed.",
+    "similar_to": "Similar to {name}",
+    "n_similar": "{n} similar track(s).",
+    "play_first": "Play a track first.",
+    "shuffle_failed": "Shuffle failed.",
+    "shuffled_by": "Shuffled by {kind}: {name}",
+    "shuffled_n_by": "Shuffled {n} tracks by {kind}.",
+    "embedded": "embedded",
+    "no_embedding": "no embedding",
+    "saved_file": "Saved (file + index).",
+    "saved_index": "Saved to index (file write skipped).",
+    "cannot_open": "Could not open that track.",
+    "gallery": "Gallery",
+    "tab": {
+      "albums": "Albums",
+      "artists": "Artists",
+      "songs": "Songs",
+      "genres": "Genres",
+      "clusters": "Clusters"
+    },
+    "tip": {
+      "reindex": "Scan the media folder for audio (resumable)",
+      "embed": "Generate audio embeddings with the picked model (Settings → Models → Audio embedding) for similar / shuffle / radio / sem: search",
+      "cluster": "Cluster tracks by sound",
+      "radio_pane": "Play the whole library as one route through embedding space, round after round",
+      "show_player": "Show the player",
+      "track_video": "This track's music video",
+      "toggle_queue": "Show / hide up next",
+      "fullscreen": "Double-click: full screen",
+      "save_queue": "Save the queue as a playlist",
+      "seek": "Seek",
+      "shuffle_song": "New queue: shuffle by this song's sound",
+      "shuffle_artist": "New queue: shuffle by this artist's sound",
+      "similar": "List the tracks that sound most like this one",
+      "shuffle_queue": "Shuffle the queue",
+      "prev": "Previous (or restart)",
+      "play_pause": "Play / pause (Space)",
+      "auto_similar": "When a track ends, play the most similar unplayed track instead of the next in the queue",
+      "radio": "Play the whole library as one route through embedding space, round after round. A seasonal song plays only in its season (Settings > Music > Radio: seasons); pick a season for its own radio. Low-rated tracks play less often, loved ones may repeat.",
+      "mute": "Mute",
+      "volume": "Volume"
+    },
+    "btn": {
+      "reindex": "Reindex",
+      "embed": "Embed",
+      "similar": "Similar",
+      "download": "Download",
+      "videos": "Videos",
+      "shuffle_song": "Shuffle by song",
+      "by_artist": "by artist",
+      "auto_similar": "Auto-similar"
+    },
+    "field": {
+      "track": "Track",
+      "albumartist": "Album artist",
+      "disc": "Disc",
+      "composer": "Composer",
+      "comment": "Comment",
+      "tags": "Tags (comma-separated)"
+    },
+    "editor_empty": "Play or pick a track to see its tags.",
+    "all_by_artist": "All by this artist",
+    "whole_album": "The whole album",
+    "nothing_playing": "Nothing playing",
+    "vis": {
+      "title": "Visualizer",
+      "bars": "Bars",
+      "radial": "Radial",
+      "wave": "Waveform",
+      "off": "Off"
+    },
+    "up_next": "Up next",
+    "pick_track": "Pick a track from the Music tab",
+    "lyrics": {
+      "title": "Lyrics",
+      "btn": "Lyrics",
+      "btn_title": "Show the lyrics over the cover (synced lyrics follow the song)",
+      "nothing": "Nothing playing.",
+      "loading": "Loading lyrics...",
+      "none": "No lyrics for this song.",
+      "find": "Find lyrics",
+      "find_title": "Look the lyrics up on LRCLIB when the song has none",
+      "refind": "Look up again",
+      "refind_title": "Replace the song's .lrc with what LRCLIB has now",
+      "finding": "Looking up lyrics...",
+      "synced": "synced",
+      "source": {
+        "lrc": "from the .lrc beside the song",
+        "embedded": "from the file's tags"
+      },
+      "result": {
+        "saved": "Lyrics found and saved.",
+        "has_lyrics": "The song already has lyrics.",
+        "video_has_lyrics": "The video carries its own lyrics.",
+        "no_title___artist": "The song needs a title and an artist to look up.",
+        "not_found": "LRCLIB has no lyrics for this song."
+      }
+    }
+  },
+  "msg": {
+    "already_clustering": "already clustering",
+    "need_two_embedded": "Need at least 2 embedded tracks. Run 'Generate embeddings' first.",
+    "no_model": "No audio embedding model (Settings → Models → Audio embedding).",
+    "sem_needs_term": "Semantic search needs at least one positive term.",
+    "embed_query_failed": "Failed to embed the query.",
+    "track_no_embedding": "Track has no embedding in the current space - press Embed.",
+    "embed_track_failed": "Could not embed the track.",
+    "nothing_left": "Nothing left to play after the seasonal / rating filters.",
+    "seed_no_embedding": "Seed has no embedding. Generate embeddings first.",
+    "no_playlist": "no such playlist",
+    "name_required": "name required",
+    "items_list": "items must be a list of rel_paths",
+    "too_many_items": "at most {n} items",
+    "no_season": "No such season."
+  },
+  "left_tabs": {
+    "music": "Music"
+  },
+  "controls_tabs": {
+    "music": "Track"
+  },
+  "models": {
+    "embed_audio": {
+      "librosa": {
+        "label": "librosa fingerprint",
+        "note": "Hand-crafted timbre/harmony/tempo statistics: no weights, no text search. Similar-sounding tracks only."
+      }
+    }
+  },
+  "library_sections": {
+    "music": "Music"
+  }
+}

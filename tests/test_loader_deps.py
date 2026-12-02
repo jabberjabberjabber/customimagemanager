@@ -179,7 +179,9 @@ def test_each_enabled_module_goes_through_the_same_steps(tmp_path, monkeypatch, 
     assert host.calls == ["fk_ok", "fk_opt"] or sorted(host.calls) == ["fk_ok", "fk_opt"]
     assert "modules.fk_off.module" not in sys.modules            # disabled: never imported
     assert reg._plugins["fk_need"].py_module is None             # missing dep: code never ran
-    assert reg._plugins["fk_need"].error == "pip dependency 'no-such-pkg-q' not installed"
+    err = reg._plugins["fk_need"].error
+    assert err.startswith("pip dependency 'no-such-pkg-q' not installed")
+    assert sys.executable in err and 'pip install "no-such-pkg-q"' in err    # which Python, and the fix
     assert "have pytest" in reg._plugins["fk_old"].error
     assert "module 'fk_need' disabled: pip dependency 'no-such-pkg-q' not installed" in caplog.text
     assert "module 'fk_opt': optional dependency 'no-such-opt-q' not installed" in caplog.text
@@ -232,3 +234,39 @@ def test_core_install_is_never_replaced(monkeypatch, caplog):
     assert calls == []
     assert loader._protected("opencv-contrib-python-headless") and loader._protected("nvidia-cublas-cu12")
     assert not loader._protected("sentence-transformers") and not loader._protected("opencv-extra")
+
+
+def test_missing_message_names_the_apps_python_and_a_failed_auto_install(tmp_path, monkeypatch):
+    """"Not installed" after a pip install in a shell is usually another Python: the message
+    says which Python the app runs on and the command for it, and whether the
+    start-time automatic install of it failed (module_deps.py leaves that in a file)."""
+    import json, sys
+    from modules import loader
+    m = loader._install_hint("no_such_pkg_xyz")
+    assert sys.executable in m and 'pip install "no_such_pkg_xyz"' in m
+    assert "automatic install" not in m
+    assert loader._install_hint("torch:no_such_torch_xyz") == ""        # core: rerun install
+    f = tmp_path / "failed.json"
+    f.write_text(json.dumps(["no-such-pkg-xyz"]))
+    monkeypatch.setattr(loader, "FAILED_FILE", str(f))
+    assert "automatic install of it failed" in loader._install_hint("no_such_pkg_xyz")
+
+
+def _registry(manifests, enabled):
+    reg = loader.ModuleRegistry()
+    for m in manifests:
+        m = {"requires": [], "after": [], **m}
+        reg._plugins[m["id"]] = loader.LoadedModule(m, None, "/nowhere")
+    reg._enabled = {mid: True for mid in enabled}
+    return reg
+
+
+def test_after_orders_without_requiring():
+    """`after` loads an enabled module first; a disabled one skips nothing (people runs
+    without the task pipeline module, and after it when it is on)."""
+    mans = [{"id": "people", "after": ["task_pipeline"]}, {"id": "task_pipeline"}]
+    reg = _registry(mans, {"people", "task_pipeline"})
+    assert [lm.manifest["id"] for lm in reg._ordered_enabled_plugins()] == ["task_pipeline", "people"]
+    reg = _registry(mans, {"people"})
+    order = reg._ordered_enabled_plugins()
+    assert [lm.manifest["id"] for lm in order] == ["people"] and not order[0].error

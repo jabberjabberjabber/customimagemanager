@@ -7,9 +7,8 @@ MANIFEST = {
     "id":          "segmentation",
     "name":        "Segmentation (masks)",
     "version":     "1.0.0",
-    "description": "Turns the picked segmenter's output into region masks: the Segment "
-                   "buttons, the pipeline's segment node, the 'segment' AI action and "
-                   "the background sweep's masks.",
+    "description": "Turns segmenter output into region masks for the Segment buttons, the pipeline "
+                   "and the background sweep.",
     "core":        False,
     "requires":    [],
     "pip":         [],  # vtracer fits smoother SVG paths; OpenCV contours otherwise

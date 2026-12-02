@@ -15,6 +15,7 @@ Smart Tag + summary).
 """
 import json
 
+import os
 from flask import jsonify, request
 
 from . import agent
@@ -22,6 +23,7 @@ from . import graph_engine
 from . import pipeline_core as pc
 from . import pipelines as pls
 from .engine import DEFAULT_PIPELINE
+import model_registry
 
 MANIFEST = {
     "id":          "pipeline",
@@ -36,6 +38,57 @@ MANIFEST = {
 }
 
 
+def _register_panel_models(host):
+    """! @brief Comic panel detection as a model choice (Models -> Comic panels): YOLO
+    weights trained on panels (box or OBB), or the built-in contour method. Used by the
+    smart-tag pipeline's "panels" node and the comic reader's panel-by-panel view.
+    panel_model (the weights path) is the YOLO provider's own setting."""
+
+    host.declare_capability(
+        "detect.panels", label="Comic panels",
+        summary="The frames on a comic / manga page, in reading order, for the comic "
+                "reader's panel-by-panel view and the smart-tag pipeline's panels node.",
+        input="detect(img_bgr)", output="list of normalized center-form boxes {cx, cy, w, h}")
+
+    def _weights():
+        w = (host.config.get("panel_model") or "").strip()
+        if w:
+            return w
+        try:
+            found = model_registry.list_weights("pipeline", "detect.panels", exts=(".pt",))
+        except OSError:
+            found = []
+        return found[0] if found else ""
+
+    def _weights_opts():
+        try:
+            paths = model_registry.list_weights("pipeline", "detect.panels", exts=(".pt",))
+        except OSError:
+            paths = []
+        cur = (host.config.get("panel_model") or "").strip()
+        if cur and cur not in paths:
+            paths = [cur] + paths
+        return [{"value": "", "label": "Auto-discover (models/pipeline/detect.panels/)"}] + \
+               [{"value": q, "label": os.path.basename(q)} for q in paths]
+
+    host.provide_model(
+        "detect.panels", "yolo-panels", label="YOLO panel model", family="YOLO", speed="balanced",
+        note="Your own YOLO weights trained on comic panels (box or oriented box). Better than "
+             "the contour method on borderless or overlapping panels; none ship with the app.",
+        settings=[{"key": "panel_model", "label": "Weights", "kind": "select", "options": _weights_opts}],
+        loader=lambda: (lambda mp: (lambda img, *a, **k: pc._detect_obb_or_box(img, mp, as_obb=True)))(_weights()),
+        transform=None, supports_conf=False,
+        available=lambda: bool(_weights()) and os.path.exists(_weights()),
+        reason="no panel weights: put a .pt in models/pipeline/detect.panels/", cost_mb=250)
+    host.provide_model(
+        "detect.panels", "contour", label="Built-in contour detection", family="OpenCV",
+        speed="fast", supports_conf=False,
+        note="No model: finds panels from the gutters between them. Works on classic bordered "
+             "pages; the comic reader and the pipeline use it whenever no model answers.",
+        loader=lambda: (lambda img, *a, **k: []), transform=None,
+        available=lambda: True, reason="", cost_mb=0)
+
+
 def register(host):
     pc._bind(host)
     host.add_config_key("pipeline_tree", default=DEFAULT_PIPELINE,
@@ -46,8 +99,7 @@ def register(host):
                             kind="toggle", pane="module",
                             help="Adds unconfirmed boxes from the personal (trained) box model as "
                                  "the library is scanned.")
-    host.add_settings_field(key="panel_model", label="Comic panel detector (.pt)", kind="text",
-                            pane="module", help="Optional OBB/box weights for the pipeline's panel node.")
+    _register_panel_models(host)
     host.register_feature("ai.smarttag", "Smart Tag (AI pipeline)", section="ai_tooling",
                           section_label="AI Tooling", default="write")
     def _tree():
@@ -104,7 +156,14 @@ def register(host):
         "known_context": pc._known_context, "compose_description": pc._compose_description,
         "default_tree": DEFAULT_PIPELINE, "run_panels": pc._run_panels,
         "list": lambda: pls.listing(host.config), "select": pc._select_pipeline,
+        "fan_out": pc.fan_out, "workers": pc._llm_workers,
     })
+
+
+def tr(key, **params):
+    """! @brief This module's text `key` ("pipeline.<key>" in locales/) in the request's
+    language."""
+    return pc.HOST.core.t("pipeline." + key, None, **params)
 
 
 def _register_pipelines(host):
@@ -161,7 +220,7 @@ def _register_pipelines(host):
             return jsonify({"success": False, "error": str(e)}), 400
         if cur is None:
             if any(x["id"] == new["id"] for x in lst):
-                return jsonify({"success": False, "error": "a pipeline with that id exists"}), 409
+                return jsonify({"success": False, "error": tr("msg.id_exists")}), 409
             new["graph"] = pls.editor_graph(host.config, lst[-1])
             lst.insert(len(lst) - 1, new)
         else:
@@ -173,7 +232,7 @@ def _register_pipelines(host):
     def api_delete():
         pid = str((request.get_json(silent=True) or {}).get("id") or "")
         if pid == pls.DEFAULT_ID:
-            return jsonify({"success": False, "error": "the default pipeline can't be deleted"}), 400
+            return jsonify({"success": False, "error": tr("msg.default_undeletable")}), 400
         host.db().execute("DELETE FROM pipeline_agent_runs WHERE pipeline_id=?", (pid,))
         host.db().commit()
         return save_list([x for x in pls.listing(host.config) if x["id"] != pid])
@@ -190,7 +249,7 @@ def _register_pipelines(host):
         pid = request.args.get("id") or pls.DEFAULT_ID
         p = pls.get(host.config, pid)
         if p is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         raw = pls.graph_of(host.config, p)
         return jsonify({"success": True, "graph": pls.editor_graph(host.config, p),
                         "is_graph": graph_engine.is_graph(raw), "catalog": graph_engine.catalog(stages())})
@@ -199,9 +258,9 @@ def _register_pipelines(host):
         d = request.get_json(silent=True) or {}
         pid, g = str(d.get("id") or pls.DEFAULT_ID), d.get("graph")
         if not isinstance(g, dict):
-            return jsonify({"success": False, "error": "graph must be an object"}), 400
+            return jsonify({"success": False, "error": tr("msg.graph_object")}), 400
         if pls.get(host.config, pid) is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         if pid == pls.DEFAULT_ID:
             host.set_config("pipeline_tree", g)
             return jsonify({"success": True})
@@ -241,9 +300,9 @@ def _register_pipelines(host):
     def api_adopt():
         pid = str((request.get_json(silent=True) or {}).get("id") or pls.DEFAULT_ID)
         if pls.get(host.config, pid) is None:
-            return jsonify({"success": False, "error": "no such pipeline"}), 404
+            return jsonify({"success": False, "error": tr("msg.no_such")}), 404
         if not pc._adopt_learned(pid):
-            return jsonify({"success": False, "error": "the agent hasn't run on this pipeline yet"}), 400
+            return jsonify({"success": False, "error": tr("msg.agent_not_run")}), 400
         return jsonify({"success": True})
 
     def api_forget():

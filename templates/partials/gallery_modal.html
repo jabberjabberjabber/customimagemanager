@@ -17,32 +17,31 @@
 
         <!-- modal title bar -->
         <div class="flex items-center gap-3 px-4 py-3 bg-gray-800 border-b border-gray-700 flex-shrink-0">
-          <h2 id="gallery_modal_title" class="text-lg font-bold text-blue-400 truncate">Gallery</h2>
+          <h2 id="gallery_modal_title" class="text-lg font-bold text-blue-400 truncate">{{ t('gallery.gallery') }}</h2>
           <span id="gallery_modal_sub" class="text-xs text-gray-400 truncate"></span>
           <button onclick="closeGalleryModal()"
-            class="ml-auto text-sm bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold">✕ Close</button>
+            class="ml-auto text-sm bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded font-bold">✕ {{ t('common.close') }}</button>
         </div>
 
         <!-- album-mode header: only shown when the modal was opened from an album -->
         <div id="gallery_album_bar"
           class="hidden items-center gap-2 px-4 py-2 bg-indigo-900/40 border-b border-indigo-800 flex-shrink-0 text-xs">
-          <span class="text-indigo-200">Viewing album</span>
+          <span class="text-indigo-200">{{ t('gallery.viewing_album') }}</span>
           <span id="gallery_album_name" class="font-bold text-white"></span>
-          <button onclick="albumRemoveSelected()" title="Remove the selected images from this album"
-            class="ml-auto bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold text-white">Remove selected from
-            album</button>
-          <button onclick="albumSetCoverSelected()" title="Use the selected image as this album's cover"
-            class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold text-white">Set as cover</button>
+          <button onclick="albumRemoveSelected()" title="{{ t('gallery.remove_the_selected_images_from') }}"
+            class="ml-auto bg-red-700 hover:bg-red-600 px-2 py-1 rounded font-bold text-white">{{ t('gallery.remove_selected_from_album') }}</button>
+          <button onclick="albumSetCoverSelected()" title="{{ t('gallery.use_the_selected_image_as') }}"
+            class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded font-bold text-white">{{ t('gallery.set_as_cover') }}</button>
         </div>
 
         <!-- search / folder / comic row (folder + comic hidden in album mode) -->
         <div class="px-4 py-2 bg-gray-800 border-b border-gray-700 flex gap-2 flex-shrink-0">
           <select id="folder_select" onchange="onFolderChange()"
             class="bg-gray-700 rounded border border-gray-600 text-sm text-white px-2 max-w-[34%]">
-            <option value="">All folders</option>
+            <option value="">{{ t('gallery.all_folders') }}</option>
           </select>
           <input id="search_input" type="text"
-            placeholder="Search...  try: height:<512  is:untagged  |  sem:red car at night (semantic)"
+            placeholder="{{ t('gallery.search_hint') }}"
             class="flex-1 p-2 bg-gray-700 rounded border border-gray-600 text-sm text-white focus:border-blue-500">
           <span data-ext-area="gallery_tools" class="contents"></span>
         </div>
@@ -51,37 +50,35 @@
         <div id="bulk_bar"
           class="hidden px-4 py-2 bg-gray-750 border-b border-gray-600 flex items-center gap-2 flex-shrink-0 flex-wrap">
           <span id="bulk_count" class="text-xs font-bold text-blue-300 mr-1"></span>
-          <input id="bulk_tag_input" type="text" placeholder="Add tag(s), comma-separated, then Enter"
+          <input id="bulk_tag_input" type="text" placeholder="{{ t('gallery.add_tag_s_comma_separated') }}"
             class="flex-1 min-w-[160px] bg-gray-700 text-xs px-2 py-1.5 rounded border border-gray-600 text-white focus:border-blue-400"
             onkeydown="if(event.key==='Enter') applyBulkTag()">
           <button onclick="applyBulkTag()" data-feature="annot.tags"
-            class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded font-bold">Tag</button>
+            class="text-xs bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded font-bold">{{ t('gallery.tag') }}</button>
           <!-- Album membership for the current selection -->
-          <button onclick="addSelectedToAlbum()" title="Add every selected image to an album" data-feature="tab.albums.edit"
-            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold">📁 Add to album</button>
+          <button onclick="addSelectedToAlbum()" title="{{ t('gallery.add_every_selected_image_to') }}" data-feature="tab.albums.edit"
+            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold">📁 {{ t('gallery.add_to_album') }}</button>
           <button onclick="bulkDelete()" data-feature="data.delete" class="text-xs bg-red-700 hover:bg-red-600 px-3 py-1.5 rounded font-bold">🗑
-            Delete</button>
-          <button onclick="bulkBox()" data-feature="ai.autotag" title="Run AI box detection on every selected image"
-            class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">AI Box</button>
+            {{ t('common.delete') }}</button>
+          <button onclick="bulkBox()" data-feature="ai.autotag" title="{{ t('gallery.run_ai_box_detection_on') }}"
+            class="text-xs bg-sky-700 hover:bg-sky-600 px-3 py-1.5 rounded font-bold">{{ t('gallery.ai_box') }}</button>
           <!-- Extension region: modules append bulk buttons here via
                registerControlButton('gallery_bulk', html). -->
           <span data-ext-area="gallery_bulk" class="contents"></span>
-          <button onclick="bulkEmbed()" title="Generate/regenerate embeddings for every selected image (OAI endpoint if configured, else local)"
-            class="text-xs bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 rounded font-bold">Embed selected</button>
           <button onclick="clearSelection()"
             class="text-xs bg-gray-600 hover:bg-gray-500 px-3 py-1.5 rounded ml-auto">✕
-            Deselect</button>
+            {{ t('gallery.deselect') }}</button>
         </div>
 
         <div id="dropzone" data-feature="upload.manual"
           class="mx-4 mt-3 mb-1 border-2 border-dashed border-gray-600 rounded-lg p-4 text-center text-gray-400 flex flex-col items-center bg-gray-800 flex-shrink-0">
-          <p class="font-bold text-sm">Drag & Drop Images</p>
-          <p class="text-xs text-gray-500">Stored per Settings → Media</p>
+          <p class="font-bold text-sm">{{ t('gallery.drag_drop_images') }}</p>
+          <p class="text-xs text-gray-500">{{ t('gallery.stored_per_settings_media') }}</p>
           <div class="mt-2 flex items-center gap-2">
-            <input id="upload_folder" type="text" placeholder="folder (opt)"
+            <input id="upload_folder" type="text" placeholder="{{ t('gallery.folder_opt') }}"
               class="bg-gray-700 text-xs px-2 py-1 rounded border border-gray-600 w-28">
             <button onclick="document.getElementById('file_input').click()"
-              class="bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded text-xs font-bold">Browse</button>
+              class="bg-blue-600 hover:bg-blue-500 px-3 py-1 rounded text-xs font-bold">{{ t('gallery.browse') }}</button>
           </div>
           <input id="file_input" type="file" multiple class="hidden">
         </div>
@@ -89,10 +86,10 @@
         <!-- Pagination bar -->
         <div class="flex items-center gap-2 px-4 py-2 flex-shrink-0 text-xs text-gray-400">
           <button id="btn_prev" onclick="changePage(-1)"
-            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ Prev</button>
-          <span id="page_info">Page 1</span>
+            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">◀ {{ t('common.prev') }}</button>
+          <span id="page_info">{{ t('gallery.page_1') }}</span>
           <button id="btn_next" onclick="changePage(1)"
-            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">Next ▶</button>
+            class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded disabled:opacity-30">{{ t('common.next') }} ▶</button>
           <span class="ml-auto" id="showing_info"></span>
         </div>
 

@@ -12,6 +12,7 @@
 (function () {
   const FEATURE = 'album_activity';
   const esc = (s) => (window._esc ? _esc(s) : String(s ?? ''));
+  const T = (k, p) => _t('album_activity.ui.' + k, p);
   const st = {
     album: '',            // the album whose counts are loaded ('' = none open)
     files: {},            // rel_path -> {comments, likes, mine}
@@ -50,10 +51,10 @@
   function ago(ts) {
     if (!ts) return '';
     const s = Math.max(0, Date.now() / 1000 - ts);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-    if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
+    if (s < 60) return T('just_now');
+    if (s < 3600) return T('min_ago', { n: Math.floor(s / 60) });
+    if (s < 86400) return T('h_ago', { n: Math.floor(s / 3600) });
+    if (s < 7 * 86400) return T('d_ago', { n: Math.floor(s / 86400) });
     return new Date(ts * 1000).toLocaleDateString();
   }
 
@@ -119,11 +120,11 @@
     box.innerHTML =
       cimButton({ label: `${liked ? '♥' : '♡'} ${st.albumLikes.count}`, size: 'xs',
                   onclick: 'albumActivity.likeAlbum()', variant: liked ? 'secondary' : 'neutral',
-                  title: liked ? 'Unlike this album' : 'Like this album', cls: 'aa-like',
+                  title: T(liked ? 'unlike_album' : 'like_album'), cls: 'aa-like',
                   attrs: { 'data-write-gate': FEATURE } }) +
-      cimButton({ label: `Activity (${st.albumComments})`, size: 'xs',
+      cimButton({ label: T('activity_n', { n: st.albumComments }), size: 'xs',
                   onclick: 'albumActivity.toggle()', variant: st.open ? 'tertiary' : 'neutral',
-                  title: 'Show comments on this album', cls: 'aa-toggle' });
+                  title: T('show_comments'), cls: 'aa-toggle' });
     if (window.CIMFeatures) CIMFeatures.apply(box);
   }
 
@@ -138,18 +139,18 @@
     d.setAttribute('data-feature', FEATURE);
     d.innerHTML =
       `<div class="aa-head">
-         <span class="aa-title">Activity</span>
+         <span class="aa-title">${esc(T('activity'))}</span>
          <span id="aa_album" class="aa-album"></span>
-         ${cimButton({ label: '✕', size: 'xs', variant: 'neutral', onclick: 'albumActivity.close()', title: 'Close' })}
+         ${cimButton({ label: '✕', size: 'xs', variant: 'neutral', onclick: 'albumActivity.close()', title: _t('common.close') })}
        </div>
        <div class="aa-scope">
-         <button type="button" class="aa-scope-btn" data-scope="album" onclick="albumActivity.setScope('album')">All album</button>
-         <button type="button" class="aa-scope-btn" data-scope="file" onclick="albumActivity.setScope('file')">This photo</button>
+         <button type="button" class="aa-scope-btn" data-scope="album" onclick="albumActivity.setScope('album')">${esc(T('scope_album'))}</button>
+         <button type="button" class="aa-scope-btn" data-scope="file" onclick="albumActivity.setScope('file')">${esc(T('scope_file'))}</button>
        </div>
        <div id="aa_list" class="aa-list"></div>
        <div class="aa-compose" data-write-gate="${FEATURE}">
-         <textarea id="aa_text" rows="3" placeholder="Write a comment..."></textarea>
-         ${cimButton({ label: 'Post', size: 'sm', variant: 'primary', onclick: 'albumActivity.post()', cls: 'aa-post' })}
+         <textarea id="aa_text" rows="3" placeholder="${esc(T('write'))}"></textarea>
+         ${cimButton({ label: T('post'), size: 'sm', variant: 'primary', onclick: 'albumActivity.post()', cls: 'aa-post' })}
        </div>`;
     document.body.appendChild(d);
     d.querySelector('#aa_text').addEventListener('keydown', (e) => {
@@ -176,7 +177,7 @@
   function renderList() {
     const list = document.getElementById('aa_list'); if (!list) return;
     if (!st.items.length) {
-      list.innerHTML = `<div class="aa-empty">No comments yet${st.scope === 'file' ? ' on this photo' : ''}.</div>`;
+      list.innerHTML = `<div class="aa-empty">${_t(st.scope === 'file' ? 'album_activity.ui.no_comments_file' : 'album_activity.ui.no_comments')}</div>`;
       return;
     }
     list.innerHTML = st.items.map((c) =>
@@ -185,7 +186,7 @@
            <span class="aa-user">${esc(c.username)}</span>
            <span class="aa-time" title="${new Date((c.created || 0) * 1000).toLocaleString()}">${ago(c.created)}</span>
            ${c.rel_path && st.scope === 'album' ? `<a class="aa-file" title="${esc(c.rel_path)}" onclick="albumActivity.jump(${JSON.stringify(c.rel_path).replace(/"/g, '&quot;')})">${esc(c.rel_path.split('/').pop())}</a>` : ''}
-           ${c.mine ? `<button type="button" class="aa-del" title="Delete comment" onclick="albumActivity.remove(${c.id})">✕</button>` : ''}
+           ${c.mine ? `<button type="button" class="aa-del" title="${esc(T('delete'))}" onclick="albumActivity.remove(${c.id})">✕</button>` : ''}
          </div>
          <div class="aa-text">${esc(c.text)}</div>
        </div>`).join('');
@@ -203,10 +204,10 @@
       box.innerHTML =
         cimButton({ label: `${c.mine ? '♥' : '♡'} ${c.likes}`, size: 'xs', cls: 'aa-like',
                     variant: c.mine ? 'secondary' : 'neutral', onclick: 'albumActivity.likeFile()',
-                    title: c.mine ? 'Unlike this photo' : 'Like this photo in this album',
+                    title: T(c.mine ? 'unlike_photo' : 'like_photo'),
                     attrs: { 'data-write-gate': FEATURE } }) +
         cimButton({ label: `\u{1F5E8} ${c.comments}`, size: 'xs', variant: 'neutral',
-                    onclick: 'albumActivity.openFile()', title: 'Comments on this photo' });
+                    onclick: 'albumActivity.openFile()', title: T('photo_comments') });
       if (window.CIMFeatures) CIMFeatures.apply(box);
     });
   }
@@ -219,7 +220,7 @@
     if (!c || !c.comments) return;
     const b = document.createElement('span');
     b.className = 'aa-tile';
-    b.title = `${c.comments} comment${c.comments === 1 ? '' : 's'}`;
+    b.title = _tn('album_activity.ui.comments', c.comments);
     b.textContent = `\u{1F5E8} ${c.comments}`;
     tile.appendChild(b);
   }
@@ -245,8 +246,8 @@
         const s = d.albums[el.dataset.aaAlbum];
         if (!s || (!s.comments && !s.likes)) { el.textContent = ''; return; }
         const parts = [];
-        if (s.comments) parts.push(`${s.comments} comment${s.comments === 1 ? '' : 's'}`);
-        if (s.likes) parts.push(`${s.likes} like${s.likes === 1 ? '' : 's'}`);
+        if (s.comments) parts.push(_tn('album_activity.ui.comments', s.comments));
+        if (s.likes) parts.push(_tn('album_activity.ui.likes', s.likes));
         el.textContent = parts.join(', ');
       });
     }, 50);
@@ -268,7 +269,7 @@
   async function likeAlbum() {
     if (!st.album) return;
     const d = await postJson('/api/album_activity/like', { album: st.album, like: !st.albumLikes.mine });
-    if (!d.success) { if (window.showToast) showToast(d.error || 'Like failed.'); return; }
+    if (!d.success) { if (window.showToast) showToast(d.error || T('like_failed')); return; }
     st.albumLikes = d.likes; renderBar();
   }
 
@@ -278,7 +279,7 @@
     if (!st.album || !fileInAlbum(fn)) return;
     const cur = st.files[fn] || { mine: false };
     const d = await postJson('/api/album_activity/like', { album: st.album, rel_path: fn, like: !cur.mine });
-    if (!d.success) { if (window.showToast) showToast(d.error || 'Like failed.'); return; }
+    if (!d.success) { if (window.showToast) showToast(d.error || T('like_failed')); return; }
     st.files[fn] = { ...(st.files[fn] || { comments: 0 }), likes: d.likes.count, mine: d.likes.mine };
     renderViewer();
   }
@@ -291,7 +292,7 @@
     const body = { album: st.album, text };
     if (st.scope === 'file' && fileInAlbum(window.currentFile)) body.rel_path = window.currentFile;
     const d = await postJson('/api/album_activity/comment', body);
-    if (!d.success) { if (window.showToast) showToast(d.error || 'Comment failed.'); return; }
+    if (!d.success) { if (window.showToast) showToast(d.error || T('comment_failed')); return; }
     ta.value = '';
     await refresh();
   }
@@ -299,7 +300,7 @@
   /** @brief Delete one of my comments, then refresh. */
   async function remove(id) {
     const d = await postJson('/api/album_activity/delete', { id });
-    if (!d.success) { if (window.showToast) showToast(d.error || 'Delete failed.'); return; }
+    if (!d.success) { if (window.showToast) showToast(d.error || _t('errors.delete_failed')); return; }
     await refresh();
   }
 

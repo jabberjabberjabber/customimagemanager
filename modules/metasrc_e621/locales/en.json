@@ -1,0 +1,6 @@
+{
+  "module": {
+    "name": "e621 (photos)",
+    "description": "Tags, artist and source URL for an image found on e621.net by md5; the search box doubles as a tag query."
+  }
+}

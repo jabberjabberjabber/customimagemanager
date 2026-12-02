@@ -20,6 +20,7 @@
     return (i ? n.toFixed(1) : n) + " " + u[i];
   };
   const toast = m => (typeof showToast === "function") ? showToast(m) : alert(m);
+  const T = (k, p) => _t("archive.ui." + k, p);
 
   /** @brief JSON POST through the core's fetch (CSRF is added by the auth layer). */
   async function post(url, body) {
@@ -40,10 +41,10 @@
 
   /** @brief Archive (or unarchive) a list of files. */
   async function setArchived(files, archived) {
-    if (!files.length) { toast("Nothing selected."); return; }
+    if (!files.length) { toast(_t("errors.nothing_selected")); return; }
     const d = await post("/api/archive/set", { filenames: files, archived });
-    if (!d.success) { toast(d.error || "Archive failed."); return; }
-    toast(`${archived ? "Archived" : "Unarchived"} ${d.count} file(s).`);
+    if (!d.success) { toast(d.error || T("archive_failed")); return; }
+    toast(T(archived ? "archived_n" : "unarchived_n", { n: d.count }));
     if (window.selectedFiles) window.selectedFiles.clear();
     reload();
   }
@@ -54,10 +55,10 @@
   /** @brief Restore (unpack when packed) and unarchive the selection. */
   window.archiveRestoreSelected = async function () {
     const files = selection();
-    if (!files.length) { toast("Nothing selected."); return; }
+    if (!files.length) { toast(_t("errors.nothing_selected")); return; }
     const d = await post("/api/archive/restore", { filenames: files });
-    if (!d.success) { toast(d.error || "Restore failed."); return; }
-    toast(`Restored ${d.unarchived} file(s).`);
+    if (!d.success) { toast(d.error || T("restore_failed")); return; }
+    toast(T("restored_n", { n: d.unarchived }));
     if (window.selectedFiles) window.selectedFiles.clear();
     reload();
   };
@@ -67,7 +68,7 @@
     if (btn) btn.disabled = true;
     try {
       const d = await post("/api/archive/policy/run", {});
-      toast(d.success ? `Policy archived ${d.archived} of ${d.candidates} candidate(s).` : (d.error || "Policy failed."));
+      toast(d.success ? T("policy_done", { n: d.archived, total: d.candidates }) : (d.error || T("policy_failed")));
     } finally { if (btn) btn.disabled = false; }
     reload();
   };
@@ -77,7 +78,7 @@
     if (btn) btn.disabled = true;
     try {
       const d = await post("/api/archive/pack/run", { force: true });
-      toast(d.success ? `Packed ${d.packed} file(s), repacked ${d.repacked} pack(s).` : (d.error || "Pack failed."));
+      toast(d.success ? T("pack_done", { n: d.packed, packs: d.repacked }) : (d.error || T("pack_failed")));
     } finally { if (btn) btn.disabled = false; }
     reload();
   };
@@ -100,9 +101,9 @@
     div.dataset.filename = f.filename;
     div.dataset.kind = f.kind === "video" ? "video" : "image";
     div.dataset.src = thumbUrl(f);
-    div.title = f.filename + (f.reason ? ` (${f.reason})` : "") + (f.packed ? " [packed]" : "");
+    div.title = f.filename + (f.reason ? ` (${f.reason})` : "") + (f.packed ? " [" + T("packed") + "]" : "");
     div.innerHTML = `<img alt="" loading="lazy" class="w-full h-full object-cover rounded">
-      ${f.packed ? '<span class="absolute bottom-1 right-1 text-[9px] px-1 rounded bg-gray-900/80 text-amber-300 font-bold uppercase">packed</span>' : ""}
+      ${f.packed ? `<span class="absolute bottom-1 right-1 text-[9px] px-1 rounded bg-gray-900/80 text-amber-300 font-bold uppercase">${esc(T("packed"))}</span>` : ""}
       <span class="sel-check hidden absolute top-1 left-1 w-4 h-4 rounded-full bg-blue-500 border-2 border-white flex items-center justify-center text-[8px] font-bold text-white">&#10003;</span>`;
     const im = div.querySelector("img");
     im.src = div.dataset.src;
@@ -127,19 +128,19 @@
     const c = st.counts || {}, b = st.bytes || {};
     const pol = st.policy || {};
     const polText = pol.archive_policy_enabled
-      ? `policy on (every ${pol.archive_policy_interval_hours}h)` : "policy off";
+      ? T("policy_on", { hours: pol.archive_policy_interval_hours }) : T("policy_off");
     const packText = (st.pack && st.pack.archive_pack_enabled)
-      ? `packing on (${st.pack.archive_pack_compression}, after ${st.pack.archive_pack_after_days}d)` : "packing off";
+      ? T("packing_on", { compression: st.pack.archive_pack_compression, days: st.pack.archive_pack_after_days }) : T("packing_off");
     return `<div class="flex flex-wrap items-center gap-2 text-xs text-gray-300 px-2 py-1">
-      <b>${esc(total)}</b> shown, ${esc(c.archived || 0)} archived (${esc(c.packed || 0)} packed),
-      live ${esc(fmtBytes(b.live))}, packs ${esc(fmtBytes(b.packs))} for ${esc(fmtBytes(b.packed_original))} of originals
+      ${T("summary", { total: `<b>${esc(total)}</b>`, archived: esc(c.archived || 0), packed: esc(c.packed || 0),
+                       live: esc(fmtBytes(b.live)), packs: esc(fmtBytes(b.packs)), original: esc(fmtBytes(b.packed_original)) })}
       <span class="text-gray-500">| ${esc(polText)}, ${esc(packText)}</span>
       <span class="flex-1"></span>
       <span data-feature="archive">
-        ${cimButton({ label: "Run policy now", onclick: "archiveRunPolicy(this)", variant: "secondary", size: "xs",
-          title: "Apply the auto-archive policy (Settings > Archive) now" })}
-        ${cimButton({ label: "Pack now", onclick: "archiveRunPack(this)", variant: "warn", size: "xs",
-          title: "Pack every eligible archived file into the cold store now" })}
+        ${cimButton({ label: T("run_policy"), onclick: "archiveRunPolicy(this)", variant: "secondary", size: "xs",
+          title: T("run_policy_title") })}
+        ${cimButton({ label: T("pack_now"), onclick: "archiveRunPack(this)", variant: "warn", size: "xs",
+          title: T("pack_now_title") })}
       </span>
     </div>`;
   }
@@ -147,19 +148,19 @@
   async function render() {
     if (!S.host) return;
     const gen = ++S.gen;
-    S.body.innerHTML = '<div class="p-4 text-sm text-gray-400">Loading...</div>';
+    S.body.innerHTML = `<div class="p-4 text-sm text-gray-400">${esc(_t("common.loading"))}</div>`;
     try {
       const [list, st] = await Promise.all([
         fetch("/api/archive/list?" + params()).then(r => r.json()),
         fetch("/api/archive/status").then(r => r.json())]);
       if (gen !== S.gen) return;
-      if (!list.success) throw new Error(list.error || "request failed");
+      if (!list.success) throw new Error(list.error || _t("errors.request_failed"));
       S.files = list.files;
       S.head.innerHTML = header(st.success ? st : {}, list.total);
       if (window.CIMFeatures && CIMFeatures.apply) CIMFeatures.apply(S.head);
       S.body.innerHTML = "";
       if (!list.files.length) {
-        S.body.innerHTML = '<div class="p-4 text-sm text-gray-400">Nothing archived in this scope.</div>';
+        S.body.innerHTML = `<div class="p-4 text-sm text-gray-400">${esc(T("empty"))}</div>`;
       } else {
         const grid = document.createElement("div");
         grid.className = "grid gap-2 p-2";
@@ -176,8 +177,8 @@
 
   const view = {
     id: "archive",
-    label: "Archive",
-    title: "Archive (archived and packed files)",
+    label: T("archive"),
+    title: T("view_title"),
     feature: "archive",
     mount(host, ctx) {
       S.host = host; S.ctx = ctx || S.ctx; S.active = true;
@@ -197,14 +198,14 @@
 
   function register() {
     if (window.registerControlButton) {
-      registerControlButton("gallery_bulk", { label: "Archive", onclick: "archiveSelected()", feature: "archive",
-        variant: "neutral", title: "Hide the selected files in the archive" });
-      registerControlButton("gallery_bulk", { label: "Unarchive", onclick: "unarchiveSelected()", feature: "archive",
-        variant: "ok", cls: "arc-view-only hidden", title: "Put the selected archived files back in the library" });
-      registerControlButton("gallery_bulk", { label: "Restore", onclick: "archiveRestoreSelected()", feature: "archive",
-        variant: "warn", cls: "arc-view-only hidden", title: "Unpack (when packed) and unarchive the selected files" });
-      registerControlButton("viewer_toggles", { label: "Archive", onclick: "archiveCurrent()", feature: "archive",
-        variant: "neutral", title: "Archive this file" });
+      registerControlButton("gallery_bulk", { label: T("archive"), onclick: "archiveSelected()", feature: "archive",
+        variant: "neutral", title: T("archive_title") });
+      registerControlButton("gallery_bulk", { label: T("unarchive"), onclick: "unarchiveSelected()", feature: "archive",
+        variant: "ok", cls: "arc-view-only hidden", title: T("unarchive_title") });
+      registerControlButton("gallery_bulk", { label: T("restore"), onclick: "archiveRestoreSelected()", feature: "archive",
+        variant: "warn", cls: "arc-view-only hidden", title: T("restore_title") });
+      registerControlButton("viewer_toggles", { label: T("archive"), onclick: "archiveCurrent()", feature: "archive",
+        variant: "neutral", title: T("archive_one_title") });
     }
     if (window.registerGalleryView) registerGalleryView(view);
   }

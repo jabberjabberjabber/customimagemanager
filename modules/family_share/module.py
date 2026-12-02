@@ -37,37 +37,79 @@ Plaintext pushes are refused; a peer without a pinned key never gets sent
 anything. The inbound endpoints are open to the login gate but check the
 peer key on every request; TLS on top is still a good idea (it hides who
 talks to whom) but nothing depends on it.
+
+A paired PHONE also browses its owner's library through the same sealed
+channel (PHONE_API.md): timeline / thumb / media for the gallery, and v2's
+caps, ranged frames and an allowlisted proxy to the web API (music, tv,
+movies, books), all run as the phone's account.
 """
 
+import base64
+import hmac
+import io
 import json
 import os
 import secrets
+import socket
 import tempfile
 import threading
 import time
 import uuid
-
-import hmac
+from urllib.parse import quote, unquote
 
 from flask import g, has_request_context, jsonify, request, send_file
+from werkzeug.exceptions import HTTPException
 
 from . import share_core as sc
 from . import peer_client as pc
+from . import pairing
 from . import crypto
+
+from optional_deps import optional_import
+
+# the device pairing code as a QR on the server's screen, for the phone's camera
+qrcode, HAVE_QRCODE = optional_import("qrcode", quiet=True)
 
 MANIFEST = {
     "id":          "family_share",
-    "name":        "Family share",
+    "name":        "Peer share",
     "version":     "1.0.0",
-    "description": "Push chosen folders / albums / tags to family members' own "
-                   "instances, per peer, with block rules, preview and revoke.",
+    "description": "Share folders, albums and tags with other instances and paired devices. End-to-"
+                   "end encrypted.",
     "core":        False,
     "requires":    [],
     "pip":         ["requests", "cryptography"],
+    "pip_optional": ["qrcode"],   # "Code for the app" as a QR the phone scans
     "assets":      ["family_share.js", "family_devices.js", "family_share.css"],
 }
 
 FEATURE = "family_share"
+
+
+## @brief What a device's QR holds: the pairing code as a link the app opens, so a phone
+## camera's own QR reader hands it straight to the app (the app reads the bare code too).
+APP_PAIR_LINK = "cimfamily://pair?code="
+
+## @brief Pixels per QR module in the PNG; the page shows it at that size (or a whole
+## multiple), so every module is the same number of screen pixels: a scaled-down code
+## of ~85 modules in 240 px (under 3 px each, uneven) needs the phone almost touching it.
+QR_BOX = 5
+
+
+def _qr_data_url(text):
+    """! @brief (data: URL of a QR PNG for text, its modules across) or (None, 0) without
+    the qrcode package. Error correction M: a photo of a screen has glare and moire."""
+    if not HAVE_QRCODE:
+        return None, 0
+    try:
+        buf = io.BytesIO()
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=QR_BOX, border=4)
+        q.add_data(text)
+        q.make(fit=True)
+        q.make_image().save(buf, format="PNG")
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), q.modules_count + 8
+    except Exception:
+        return None, 0
 DEVICES_TAB = "family_devices"
 DEVICES_FEATURE = "settings." + DEVICES_TAB      # Settings -> My devices: pair your own phones
 SCOPES = ("personal", "all")                     # what a phone sees of its owner's library
@@ -77,14 +119,77 @@ MAX_ATTEMPTS = 6
 PLAN_CHUNK = 500            # per-path plans bigger than this become a full pass
 _ADMIN_ONLY = {"viewer": "block", "uploader": "block", "custom": "block"}
 
+# -- phone API v2 (PHONE_API.md) ------------------------------------------------
+PHONE_API = 2
+FRAMES_MAX, FRAMES_DEFAULT = 64, 4
+PROXY_MAX_BYTES = 20 << 20      # a proxied non-JSON body bigger than this must come through frames
+## @brief What the phone sees as tabs: caps key -> (module id or None for core, feature).
+CAPS_MODULES = (("gallery", None, "tab.gallery"), ("music", "music", "tab.music"),
+                ("radio", "music", "tab.music"), ("playlists", "music", "tab.music"),
+                ("tv", "tv", "tab.tv"), ("movies", "movies", "tab.movies"), ("books", "books", "tab.books"),
+                ("models", "model_share", "model_share"))
+## @brief Features of the modules whose files `inbound/frames` serves (any one suffices).
+FRAMES_FEATURES = ("tab.gallery", "tab.music", "tab.tv", "tab.movies", "tab.books")
+## @brief The web API a phone reaches through `inbound/api/<path>` (relative to /api/).
+# A trailing "/<path>" matches any non-empty remainder. Nothing else is reachable;
+# the route's own feature/level gate still applies, as the phone's account.
+PROXY_GET = (
+    "music/status", "music/artists", "music/albums", "music/songs", "music/genres",
+    "music/track", "music/cover/<path>", "music/radio/status", "music/playlists", "music/playlist",
+    "tv/status", "tv/shows", "tv/seasons", "tv/episodes", "tv/episode", "tv/subtitle/<path>",
+    "movies", "movies/item", "movies/genres", "movies/status", "movies/subtitle/<path>",
+    "books/status", "books/list", "books/authors", "books/series", "books/detail", "books/cover/<path>",
+    # the gallery list: the app's Photos search ("sem:<text>" = semantic, as the account)
+    "list",
+    # detection models for devices that box things themselves (modules/model_share)
+    "model_share/yolo", "model_share/yolo/find", "model_share/yolo/download",
+)
+PROXY_POST = (
+    "music/radio/next", "music/radio/played", "music/shuffle", "music/similar",
+    "music/playlists/save", "music/playlists/delete",
+)
+
+
+def proxy_allowed(sub, method):
+    """! @brief Is /api/<sub> on the phone allowlist for this method?"""
+    sub = str(sub or "").strip("/")
+    if not sub or ".." in sub.split("/"):
+        return False
+    for pat in (PROXY_POST if method == "POST" else PROXY_GET if method == "GET" else ()):
+        if pat.endswith("/<path>"):
+            head = pat[:-len("<path>")]
+            if sub.startswith(head) and len(sub) > len(head):
+                return True
+        elif sub == pat:
+            return True
+    return False
+
+
+# the core's module_loaded(module_id), bound in register()
+_loaded_check = None
+
+
+def _module_loaded(module_id):
+    """! @brief Is this plugin registered on this server (core when module_id is None)?"""
+    if module_id is None:
+        return True
+    return bool(_loaded_check and _loaded_check(module_id))
+
 
 def _backoff(attempts):
     return min(3600.0, 60.0 * (2 ** max(0, attempts - 1)))
 
 
 def register(host):
+    global _loaded_check
     core = host.core
     log = host.logger
+    _loaded_check = getattr(core, "module_loaded", None)
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("family_share.<key>" in locales/) in the request's
+        language."""
+        return core.t("family_share." + key, None, **params)
 
     # -- tables -------------------------------------------------------------
     def _migrate(db):
@@ -120,7 +225,7 @@ def register(host):
         n = _assign_unowned(db)
         if n:
             log.warning(f"family_share: {n} phone(s) without an owner were assigned to the first admin; "
-                        "confirm or change the owner in Settings -> Family share")
+                        "confirm or change the owner in Settings -> Peer share")
         _purge_orphans(db)
     host.add_table(sc.DDL, kind="state", check=_migrate)  # peers, rules and transfer ledgers
 
@@ -204,14 +309,14 @@ def register(host):
     host.add_config_key("family_share_interval_min", default=10,
                         validate=lambda v: max(1, min(1440, int(float(v or 10)))))
 
-    host.add_settings_tab("family_share", "Family share", icon="\U0001f46a", admin_only=True)
-    host.register_feature(FEATURE, "Family share (peers, rules, preview, outbox)",
-                          section="family_share", section_label="Family share",
+    host.add_settings_tab("family_share", "Peer share", icon="\U0001f517", admin_only=True)
+    host.register_feature(FEATURE, "Peer share (peers, rules, preview, outbox)",
+                          section="family_share", section_label="Peer share",
                           default="block", role_defaults=_ADMIN_ONLY)
     # Every role may pair its own phones (an admin can block it per user / group);
     # the tab's feature gates the /api/family_share/devices routes.
     host.add_settings_tab(DEVICES_TAB, "My devices", icon="\U0001f4f1", group="you")
-    host.register_feature(DEVICES_FEATURE, "Settings: My devices tab (pair your own phones)",
+    host.register_feature(DEVICES_FEATURE, "Settings: My devices tab (pair your own devices)",
                           section="settings", section_label="Settings", default="write",
                           role_defaults=_EVERYONE)
     host.add_asset("family_share.js")
@@ -257,16 +362,42 @@ def register(host):
 
     MAILBOX_DIR = os.path.abspath(os.path.join(os.path.dirname(core.upload_spool_dir), ".family_mailbox"))
 
+    def _link_target(peer):
+        """! @brief A copy of `peer` whose URL reaches it over the remote_access link
+        (dialled now when needed), or None when that module is off or the peer has
+        no pinned key. Raises when the peer can't be reached."""
+        ra = host.get_service("remote_access")
+        if ra is None or "peer_url" not in ra or not peer.get("pub_key") or not ra["running"]():
+            return None
+        url = ra["peer_url"](peer["name"], peer["pub_key"])
+        return dict(peer, url=url) if url else None
+
     def _route(peer):
-        """! @brief -> ('direct', None) | ('mailbox', None) | ('via', hub_row)."""
+        """! @brief -> ('direct', None) | ('link', peer reached over the link) |
+        ('mailbox', None) | ('via', hub_row). "auto" without a URL takes a direct
+        link when both instances run Remote access, else they poll my mailbox."""
         r = (peer.get("route") or "").strip()
         if r == "via":
             hub = _peer(int(peer.get("via_peer") or 0))
             if not hub or not hub.get("enabled") or not hub.get("url"):
                 raise pc.PeerError("route is 'via' but the hub peer is missing, disabled or has no URL")
             return "via", hub
-        if r == "mailbox" or not peer.get("url"):
+        if r == "link":
+            try:
+                target = _link_target(peer)
+            except Exception as e:
+                raise pc.PeerError(f"no direct link to {peer['name']} right now: {e}")
+            if target is None:
+                raise pc.PeerError("route is 'link' but Remote access is off here (Settings -> Remote access)")
+            return "link", target
+        if r == "mailbox":
             return "mailbox", None
+        if not peer.get("url"):
+            try:
+                target = _link_target(peer)
+            except Exception:
+                target = None               # not reachable now: the mailbox still works
+            return ("link", target) if target is not None else ("mailbox", None)
         return "direct", None
 
     # -- dirty tracking / planning ------------------------------------------
@@ -521,14 +652,15 @@ def register(host):
         try:
             route, hub = _route(peer)
             os.makedirs(core.upload_spool_dir, exist_ok=True)
-            if route == "direct":
+            if route in ("direct", "link"):
+                to = hub if route == "link" else peer       # link: the same peer, at its link URL
                 body = None
                 if job.get("sha") == sha:     # peer has these bytes: metadata only
-                    body = pc.push(peer, _my_name(), _my_id(), _my_priv(), **kw)
+                    body = pc.push(to, _my_name(), _my_id(), _my_priv(), **kw)
                     if body.get("need_file"):
                         body = None
                 if body is None:
-                    body = pc.push(peer, _my_name(), _my_id(), _my_priv(), file_path=fp,
+                    body = pc.push(to, _my_name(), _my_id(), _my_priv(), file_path=fp,
                                    tmp_dir=core.upload_spool_dir, **kw)
             else:
                 # Asynchronous: the recipient can't ask for the file later, so the
@@ -553,8 +685,9 @@ def register(host):
             _del_row(rel, pid); return
         try:
             route, hub = _route(peer)
-            if route == "direct":
-                body = pc.revoke(peer, _my_name(), _my_id(), _my_priv(), job.get("sha") or "")
+            if route in ("direct", "link"):
+                body = pc.revoke(hub if route == "link" else peer, _my_name(), _my_id(), _my_priv(),
+                                 job.get("sha") or "")
             else:
                 body = _send_async(peer, route, hub, "revoke", {"origin_sha": job.get("sha") or ""}, None)
         except pc.PeerError as e:
@@ -713,16 +846,16 @@ def register(host):
             uid = int((_peer(peer["id"]) or {}).get("user_id") or 0)
             peer["user_id"] = uid
         if not uid:
-            return None, _refusal("no_owner", f"this phone has no owner account on {_my_name()}; an admin must "
-                                              "assign one (Settings -> Family share)")
+            return None, _refusal("no_owner", f"this device has no owner account on {_my_name()}; an admin must "
+                                              "assign one (Settings -> Peer share)")
         row = host.db().execute("SELECT * FROM auth_users WHERE id=?", (uid,)).fetchone()
         if row is None:
             _delete_peer(peer["id"])
             core.audit("family_share_peer_delete", f"id={peer['id']} name={peer['name']!r} why=owner account deleted")
-            return None, _refusal("account_deleted", f"the account this phone was paired as no longer exists on "
+            return None, _refusal("account_deleted", f"the account this device was paired as no longer exists on "
                                                      f"{_my_name()}; pair it again from your account")
         if row["disabled"]:
-            return None, _refusal("account_disabled", f"the account '{row['username']}' this phone is paired as is "
+            return None, _refusal("account_disabled", f"the account '{row['username']}' this device is paired as is "
                                                       f"disabled on {_my_name()}; ask an admin to re-enable it")
         user = core.authmgr._row_to_user(row)
         user["is_admin"] = bool(user.get("is_admin")) and _scope_of(peer) == "all"
@@ -771,7 +904,8 @@ def register(host):
         if not peer:
             return _denied()
         body = {"ok": True, "name": _my_name(), "id": _my_id(), "version": MANIFEST["version"],
-                "pub_key": _my_pub(), "fingerprint": crypto.fingerprint(_my_pub())}
+                "pub_key": _my_pub(), "fingerprint": crypto.fingerprint(_my_pub()),
+                "peer_fingerprint": crypto.fingerprint(peer["pub_key"]) if peer.get("pub_key") else ""}
         u = g.get("user")
         if _kind(peer) == "device" and u and u.get("id"):
             # who the phone acts as, so the app can show it (old apps ignore it)
@@ -1285,7 +1419,7 @@ def register(host):
         resp = host.app.response_class(sealer.seal_bytes(data), mimetype="application/octet-stream")
         resp.headers["X-Family-Env"] = json.dumps(sealer.header)
         resp.headers["X-Family-Mime"] = mime
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
 
     def _sealed_request(peer):
@@ -1313,7 +1447,12 @@ def register(host):
         db = host.db()
         # what the owner may see (personal tree, partners, shared albums; scope)
         clauses, params = host.files_clause("rel_path")
+        # the phone's gallery: pictures and videos outside the libraries (music, books,
+        # movies, tv have their own tabs); songs and books elsewhere are not photos
         filters = list(host.gallery_filters) + clauses
+        no_media = host.media.without_kinds_clause("rel_path", ("audio", "book"))
+        if no_media:
+            filters.append(no_media)
         where = "WHERE sha256 IS NOT NULL AND sha256<>''" + (" AND " + " AND ".join(filters) if filters else "")
         if since:
             where += " AND mtime>?"; params.append(since)
@@ -1367,9 +1506,50 @@ def register(host):
         resp = host.app.response_class(sealer.iter_frames(fp, size), mimetype="application/octet-stream")
         resp.headers["X-Family-Env"] = json.dumps(sealer.header)
         resp.headers["X-Family-Mime"] = host.media.mime_for(rel) or "application/octet-stream"
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
         return resp
     host.add_route(INBOUND_PREFIX + "media", inbound_media, methods=["GET"])
+
+    def inbound_model():
+        """! @brief A detection model for a device that boxes things itself (a Pi on a line):
+        ?name= (run / file name) and/or ?class= (something it must box), &format=pt|onnx|
+        ncnn|... -> the weights, sealed like inbound/media; X-Family-Model says which model
+        and its classes. Needs Model share on the server and its feature for the account."""
+        peer = _auth_peer()
+        if not peer:
+            return _denied()
+        if _phones_only(peer):
+            return _phones_only(peer)
+        ms = host.get_service("model_share")
+        if ms is None:
+            return jsonify({"ok": False, "error": "Model share is not enabled on this server"}), 404
+        if not _may(ms["feature"]):
+            return _forbidden("download detection models")
+        name = (request.args.get("name") or "").strip() or None
+        cls = (request.args.get("class") or "").strip() or None
+        if not name and not cls:
+            return jsonify({"ok": False, "error": "give name= or class="}), 400
+        try:
+            fp, dl, row = ms["fetch"](name, cls, (request.args.get("format") or "pt").strip().lower())
+        except LookupError as e:
+            return jsonify({"ok": False, "error": str(e)}), 404
+        except ValueError as e:
+            return jsonify({"ok": False, "error": str(e)}), 400
+        except Exception as e:
+            return jsonify({"ok": False, "error": str(e)}), 500
+        sealer = _sealer_for(peer)
+        if sealer is None:
+            return jsonify({"ok": False, "error": "no public key pinned for this peer"}), 400
+        size = os.path.getsize(fp)
+        resp = host.app.response_class(sealer.iter_frames(fp, size), mimetype="application/octet-stream")
+        resp.headers["X-Family-Env"] = json.dumps(sealer.header)
+        resp.headers["X-Family-Mime"] = "application/octet-stream"
+        resp.headers["X-Family-Size"] = str(size)
+        resp.headers["X-Family-Model"] = json.dumps({"name": row.get("name"), "file": dl,
+                                                     "classes": row.get("classes") or []})[:7000]
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
+        return resp
+    host.add_route(INBOUND_PREFIX + "model", inbound_model, methods=["GET"])
 
     def inbound_have():
         """! @brief Sealed {shas:[...]} -> sealed {have:[...]}: which of the phone's
@@ -1397,6 +1577,163 @@ def register(host):
                 have.add(r["origin_sha"])
         return _sealed_response(peer, json.dumps({"ok": True, "have": sorted(have)}).encode(), "application/json")
     host.add_route(INBOUND_PREFIX + "have", inbound_have, methods=["POST"])
+
+    # -- phone API v2 (PHONE_API.md): caps, ranged frames, sealed API proxy ---
+    def _feature_on(key):
+        """! @brief The account holds read on `key` and this machine doesn't deny it."""
+        denials = getattr(host.core, "capability_denials", None)
+        if denials is not None and denials().get(key) is False:
+            return False
+        return _may(key)
+
+    def inbound_caps():
+        """! @brief Sealed {api, chunk, modules, account}: which tabs the phone shows (a
+        module is on when it is loaded here AND the account may read its feature)."""
+        peer = _auth_peer()
+        if not peer:
+            return _denied()
+        if _phones_only(peer):
+            return _phones_only(peer)
+        mods = {k: bool(_module_loaded(mid) and _feature_on(feat)) for k, mid, feat in CAPS_MODULES}
+        u = g.get("user") or {}
+        name = u.get("username", "") if u.get("id") else ""
+        body = {"ok": True, "api": PHONE_API, "chunk": crypto.CHUNK, "modules": mods,
+                "account": {"username": name, "display_name": (u.get("display_name") or name) if name else ""}}
+        return _sealed_response(peer, json.dumps(body).encode(), "application/json")
+    host.add_route(INBOUND_PREFIX + "caps", inbound_caps, methods=["GET"])
+
+    def inbound_frames():
+        """! @brief Frames first .. first+count-1 of a library file, sealed with the same
+        nonce / AAD per frame as a whole stream (crypto.Sealer.iter_frame_range), so a
+        phone can seek in a track or a movie. Every module keeps its files under the
+        media folder, so one resolver serves gallery, music, tv, movies and books."""
+        peer = _auth_peer()
+        if not peer:
+            return _denied()
+        if _phones_only(peer):
+            return _phones_only(peer)
+        if not any(_may(f) for f in FRAMES_FEATURES):
+            return _forbidden("download media")
+        rel = request.args.get("p") or ""
+        fp = host.safe_path(host.media_dir, rel) if rel else None
+        if not fp or not os.path.isfile(fp) or not host.check_path(rel):
+            return jsonify({"ok": False, "error": "no such file"}), 404
+        try:
+            first = int(request.args.get("first") or 0)
+            count = int(request.args.get("count") or FRAMES_DEFAULT)
+        except ValueError:
+            return jsonify({"ok": False, "error": "first / count must be integers"}), 400
+        if first < 0:
+            return jsonify({"ok": False, "error": "first must be >= 0"}), 400
+        count = max(1, min(FRAMES_MAX, count))
+        size = os.path.getsize(fp)
+        frames = crypto.frame_count(size)
+        if first >= frames:
+            return jsonify({"ok": False, "error": "first frame is past the end of the file",
+                            "size": size, "frames": frames}), 416
+        sealer = _sealer_for(peer)
+        if sealer is None:
+            return jsonify({"ok": False, "error": "no public key pinned for this peer"}), 400
+        resp = host.app.response_class(sealer.iter_frame_range(fp, size, first, count),
+                                       mimetype="application/octet-stream")
+        resp.headers["X-Family-Env"] = json.dumps(sealer.header)
+        resp.headers["X-Family-Mime"] = host.media.mime_for(rel) or "application/octet-stream"
+        resp.headers["X-Family-Size"] = str(size)
+        resp.headers["X-Family-Frames"] = str(frames)
+        resp.headers["X-Family-First"] = str(first)
+        resp.headers["Cache-Control"] = "no-store, no-transform"   # no proxy may recompress it
+        return resp
+    host.add_route(INBOUND_PREFIX + "frames", inbound_frames, methods=["GET"])
+
+    def _proxy_json(status, obj):
+        return status, json.dumps(obj).encode(), "application/json"
+
+    def _proxy_body(resp):
+        """! @brief A view's Response -> (status, bytes, mime). A redirect to a thumbnail (a
+        music video's cover) is followed; any other redirect is a 404. Bodies over
+        PROXY_MAX_BYTES are refused (whole files go through frames)."""
+        status = resp.status_code
+        if 300 <= status < 400:
+            path = (resp.headers.get("Location") or "").split("?", 1)[0]
+            if path.startswith("/api/thumb/"):
+                rel = unquote(path[len("/api/thumb/"):])
+                fp = host.safe_path(host.media_dir, rel)
+                got = core.thumb_bytes(rel, fp) if fp and os.path.exists(fp) else None
+                if got is not None:
+                    return 200, got[0], got[1]
+            return _proxy_json(404, {"success": False, "error": "not found"})
+        too_big = _proxy_json(413, {"success": False, "error": "too large for the API proxy; "
+                                    "fetch the file through inbound/frames"})
+        if resp.content_length is not None and resp.content_length > PROXY_MAX_BYTES:
+            return too_big
+        out, n = [], 0
+        for part in resp.response:
+            part = part.encode("utf-8") if isinstance(part, str) else bytes(part)
+            n += len(part)
+            if n > PROXY_MAX_BYTES:
+                return too_big
+            out.append(part)
+        mime = "application/json" if resp.is_json else (resp.mimetype or "application/octet-stream")
+        return status, b"".join(out), mime
+
+    def _proxy_dispatch(sub, method, body):
+        """! @brief Run the real view for /api/<sub> in a request context of its own (path,
+        query string, JSON body) that shares this request's app context, so g.user
+        (the phone's account) and g.api_key (its scope) are what the view and its
+        require_feature gate see. -> (status, bytes, mime)."""
+        qs = request.query_string.decode("latin-1")
+        kw = {"method": method, "query_string": qs, "base_url": request.host_url}
+        if method == "POST":
+            kw["json"] = body
+        with host.app.test_request_context("/api/" + quote(sub.strip("/"), safe="/"), **kw):
+            rule = request.url_rule
+            if request.routing_exception is not None or rule is None or rule.endpoint not in host.app.view_functions:
+                return _proxy_json(404, {"success": False, "error": "not found"})
+            args = dict(request.view_args or {})
+            # The per-file gate some modules run in before_request (books) doesn't run
+            # here, so apply it to every path the call names.
+            rels = [v for v in args.values() if isinstance(v, str)]
+            rels += [request.args.get("rel_path") or "", str((body or {}).get("rel_path") or "")]
+            if any(r and not host.check_path(r) for r in rels):
+                return _proxy_json(404, {"success": False, "error": "not found"})
+            try:
+                resp = host.app.make_response(host.app.view_functions[rule.endpoint](**args))
+            except HTTPException as e:              # abort(), a bad JSON body, ...
+                return _proxy_json(e.code or 500, {"success": False, "error": e.description or e.name})
+            try:
+                return _proxy_body(resp)
+            finally:
+                resp.close()
+
+    def inbound_api(sub):
+        """! @brief The sealed proxy to the web API: /api/<sub> on the allowlist
+        (PROXY_GET / PROXY_POST), run as the phone's account; the view's answer is
+        sealed with its status and mime. A POST's JSON body is the sealed inner `body`."""
+        peer = _auth_peer()
+        if not peer:
+            return _denied()
+        if _phones_only(peer):
+            return _phones_only(peer)
+        if not proxy_allowed(sub, request.method):
+            return jsonify({"ok": False, "error": "not available to phones"}), 404
+        if not peer.get("pub_key"):
+            return jsonify({"ok": False, "error": "no public key pinned for this peer"}), 400
+        body = None
+        if request.method == "POST":
+            try:
+                inner = _sealed_request(peer)
+            except crypto.CryptoError as e:
+                return _rejected(peer, e)
+            body = inner.get("body") if isinstance(inner.get("body"), dict) else {}
+        try:
+            status, data, mime = _proxy_dispatch(sub, request.method, body)
+        except Exception as e:
+            log.error(f"family_share: phone API {request.method} {sub}: {type(e).__name__}: {e}", exc_info=True)
+            status, data, mime = _proxy_json(500, {"success": False, "error": "internal error"})
+        resp = _sealed_response(peer, data, mime)
+        resp.status_code = status
+        return resp
+    host.add_route(INBOUND_PREFIX + "api/<path:sub>", inbound_api, methods=["GET", "POST"])
 
     # -- admin API (browser session, admin feature) -------------------------
     def _owner_rows(ids):
@@ -1484,14 +1821,14 @@ def register(host):
         pid = int(d.get("id") or 0)
         cur = _peer(pid) if pid else None
         if pid and cur is None:
-            return {"ok": False, "error": "no such peer"}, 404
+            return {"ok": False, "error": tr("msg.no_peer")}, 404
         if d.get("pairing_code"):
             try:
                 pc_ = crypto.parse_pairing_code(d["pairing_code"])
             except ValueError as e:
                 return {"ok": False, "error": str(e)}, 400
             if pc_["pub_key"] == _my_pub():
-                return {"ok": False, "error": "that is this instance's own pairing code"}, 400
+                return {"ok": False, "error": tr("msg.own_code")}, 400
             d = {**d, "name": d.get("name") or pc_["name"], "url": d.get("url") or pc_["url"],
                  "key_out": pc_["key_out"], "pub_key": pc_["pub_key"], "instance_id": pc_["instance_id"],
                  "my_name": pc_["my_name"]}
@@ -1506,37 +1843,39 @@ def register(host):
         via_peer = int(d.get("via_peer") or 0)
         if kind == "device":
             url, route, via_peer = "", "", 0          # phones call in
-        if route not in ("", "direct", "mailbox", "via"):
-            return {"ok": False, "error": "route must be direct, mailbox or via"}, 400
+        if route not in ("", "direct", "mailbox", "via", "link"):
+            return {"ok": False, "error": tr("msg.bad_route")}, 400
         if d.get("pairing_code") and not url and not route and kind == "peer":
             # They have no reachable URL. If I do, they poll me; if I don't
             # either, we both reach each other through a hub we share.
             hub = host.db().execute(
                 "SELECT id FROM fs_peers WHERE enabled=1 AND url<>'' AND COALESCE(kind,'peer')<>'device' "
                 "AND COALESCE(route,'') IN ('','direct') ORDER BY id LIMIT 1").fetchone()
+            ra = host.get_service("remote_access")
             if host.config.get("family_share_my_url") or not hub:
                 route = "mailbox"
+            elif ra is not None and ra["running"]():
+                route = "link"              # neither of us has a URL: talk directly
             else:
                 route, via_peer = "via", hub["id"]
         if route == "via":
             hub = _peer(via_peer)
             if not hub or hub["id"] == pid or not hub.get("url"):
-                return {"ok": False, "error": "route 'via' needs a hub peer that has a URL"}, 400
+                return {"ok": False, "error": tr("msg.via_needs_hub")}, 400
         if pub_key:
             try:
                 crypto.fingerprint(pub_key); crypto._pub(pub_key)
             except crypto.CryptoError as e:
                 return {"ok": False, "error": str(e)}, 400
         if not name:
-            return {"ok": False, "error": "name required"}, 400
+            return {"ok": False, "error": tr("msg.name_required")}, 400
         if "/" in name or "\\" in name or name.startswith("."):
-            return {"ok": False, "error": "name is used as a folder: no slashes or leading dot"}, 400
+            return {"ok": False, "error": tr("msg.bad_name")}, 400
         if url and not url.startswith(("http://", "https://")):
-            return {"ok": False, "error": "url must start with http:// or https://"}, 400
+            return {"ok": False, "error": tr("msg.bad_url")}, 400
         taken = host.db().execute("SELECT id FROM fs_peers WHERE name=? AND id<>?", (name, pid)).fetchone()
         if taken:
-            return {"ok": False, "error": f"the name '{name}' is already used by another peer or phone; "
-                                          "pick another (it is how the phone identifies itself)"}, 400
+            return {"ok": False, "error": tr("msg.name_taken", name=name)}, 400
         # owner + scope (phones only)
         if kind == "device":
             owner_given = d.get("user_id") not in (None, "")
@@ -1544,11 +1883,11 @@ def register(host):
                 int((cur or {}).get("user_id") or 0) or _me_id()
             scope = str(d.get("scope") or "") or (_scope_of(cur) if cur and _kind(cur) == "device" else "personal")
             if scope not in SCOPES:
-                return {"ok": False, "error": "scope must be personal or all"}, 400
+                return {"ok": False, "error": tr("msg.bad_scope")}, 400
             if owner_given and user_id != _me_id() and not host.is_admin():
-                return {"ok": False, "error": "only an admin can pair a phone for another account"}, 403
+                return {"ok": False, "error": tr("msg.admin_only_pair")}, 403
             if user_id and not _owner_rows([user_id]):
-                return {"ok": False, "error": "no such account"}, 400
+                return {"ok": False, "error": tr("msg.no_account")}, 400
             owner_auto = 0 if (owner_given or not cur) else int(cur.get("owner_auto") or 0)
         else:
             user_id, scope, owner_auto = 0, "", 0
@@ -1587,7 +1926,7 @@ def register(host):
         try:
             new_id = _write(_do)
         except Exception as e:
-            return {"ok": False, "error": f"could not save peer: {e}"}, 400
+            return {"ok": False, "error": tr("msg.save_failed", error=e)}, 400
         mark_dirty(full=True)
         core.audit("family_share_peer_save", f"peer={name!r} id={new_id} kind={kind}"
                                              + (f" owner={user_id} scope={scope}" if kind == "device" else ""))
@@ -1599,13 +1938,63 @@ def register(host):
     host.add_route("/api/family_share/peers/save", api_peer_save, methods=["POST"],
                    feature=FEATURE, level="write")
 
-    def _pairing_code(p, my_url=""):
+    def _lan_url():
+        """! @brief This server as the browser reached it, or (from localhost) its LAN
+        address on the same port: what a device on the same network dials."""
+        if not has_request_context():
+            return ""
+        scheme = request.scheme or "http"
+        hostport = request.host or ""
+        h, _, port = hostport.rpartition(":") if hostport.count(":") == 1 else (hostport, "", "")
+        h = h or hostport
+        if h in ("localhost", "127.0.0.1", "::1", "[::1]", ""):
+            try:
+                s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s_.connect(("10.255.255.255", 1))          # no packet is sent: picks the LAN route
+                h = s_.getsockname()[0]
+                s_.close()
+            except OSError:
+                return ""
+        return f"{scheme}://{h}" + (f":{port}" if port else "")
+
+    def _reach(mode):
+        """! @brief The "ra" block of a device code and a note for the UI.
+        remote: public URL (if set) + this server's gateways / DHT;  lan: this address,
+        no remote link on the device."""
+        if mode == "lan":
+            return {"mode": "lan"}, ""
+        ra = host.get_service("remote_access")
+        info = ra["client_info"]() if ra is not None and "client_info" in ra else None
+        if not info or not info.get("running"):
+            return None, ("Remote access is not running on this server (Settings -> Modules -> Remote access), "
+                          "so the code only carries the URL.")
+        if not info.get("dht") and not info.get("gateways"):
+            return None, ("Remote access has no gateway and the DHT is off, so a device can't find this server "
+                          "from outside; the code only carries the URL.")
+        return {"mode": "remote", "gw": info["gateways"], "stun": info["stun"], "dht": bool(info["dht"])}, ""
+
+    def _pairing_code(p, my_url="", mode=None):
         """! @brief My pairing code for peer row p: my name, my URL, my public key and the
-        secret they must send me."""
+        secret they must send me. For a device, `mode` picks how it reaches me:
+        "remote" (default) = the public URL when set, plus remote access (gateways /
+        DHT) when the URL doesn't answer; "lan" = this server's local address only."""
         my_url = str(my_url or host.config.get("family_share_my_url") or "").strip()
-        code = crypto.make_pairing_code(_my_name(), my_url, _my_pub(), p["key_in"], _my_id(), peer_name=p["name"])
-        return {"ok": True, "key_in": p["key_in"], "name": _my_name(), "pairing_code": code,
-                "peer_name": p["name"], "fingerprint": crypto.fingerprint(_my_pub())}
+        reach, note = None, ""
+        if _kind(p) == "device":
+            mode = mode if mode in ("remote", "lan") else "remote"
+            reach, note = _reach(mode)
+            if mode == "lan":
+                my_url = _lan_url() or my_url
+            elif not my_url and reach is None:
+                my_url = _lan_url()                     # nothing better: at least the LAN address
+        code = crypto.make_pairing_code(_my_name(), my_url, _my_pub(), p["key_in"], _my_id(),
+                                        peer_name=p["name"], reach=reach)
+        out = {"ok": True, "key_in": p["key_in"], "name": _my_name(), "pairing_code": code,
+               "peer_name": p["name"], "fingerprint": crypto.fingerprint(_my_pub()), "url": my_url}
+        if _kind(p) == "device":
+            out["mode"] = (reach or {}).get("mode") or "url"
+            out["note"] = note
+        return out
 
     def api_peer_key():
         """! @brief The pairing code for this peer: my name, my URL, my public key and
@@ -1614,7 +2003,7 @@ def register(host):
         p = _peer(int(d.get("id") or 0))
         if not p:
             return jsonify({"ok": False, "error": "no such peer"}), 404
-        return jsonify(_pairing_code(p, d.get("my_url")))
+        return jsonify(_pairing_code(p, d.get("my_url"), d.get("mode")))
     host.add_route("/api/family_share/peers/key", api_peer_key, methods=["POST"],
                    feature=FEATURE, level="write")
 
@@ -1653,7 +2042,7 @@ def register(host):
     def _no_keys():
         """! @brief A phone or an API key can't pair phones (credentials don't mint credentials)."""
         if g.get("api_key"):
-            return jsonify({"ok": False, "error": "sign in to manage your devices"}), 403
+            return jsonify({"ok": False, "error": tr("msg.sign_in_devices")}), 403
         return None
 
     def api_devices():
@@ -1678,7 +2067,7 @@ def register(host):
         d = request.get_json(silent=True) or {}
         pid = int(d.get("id") or 0)
         if pid and _own_device(pid) is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         body = {k: d.get(k) for k in ("id", "name", "folder", "scope", "enabled", "pairing_code",
                                       "rotate_key_in", "key_out") if k in d}
         body.update(kind="device", user_id=_me_id() or None)
@@ -1692,19 +2081,155 @@ def register(host):
     def api_device_key():
         if _no_keys():
             return _no_keys()
-        p = _own_device(int((request.get_json(silent=True) or {}).get("id") or 0))
+        d = request.get_json(silent=True) or {}
+        p = _own_device(int(d.get("id") or 0))
         if p is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
-        return jsonify(_pairing_code(p))
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
+        out = _pairing_code(p, mode=d.get("mode"))
+        if isinstance(out, dict) and out.get("pairing_code"):
+            out["qr_png"], out["qr_modules"] = _qr_data_url(APP_PAIR_LINK + out["pairing_code"])
+            out["qr_box"] = QR_BOX
+        return jsonify(out)
     host.add_route("/api/family_share/devices/key", api_device_key, methods=["POST"],
                    feature=DEVICES_FEATURE, level="write")
+
+    # -- quick pairing (pairing.py): a small QR, then the same words on both screens ----
+    pair_sessions = pairing.Sessions()
+
+    def _pair_urls():
+        """! @brief Where a phone can reach this server: the home address, then the public one."""
+        urls = []
+        lan = _lan_url()
+        if lan:
+            urls.append(lan)
+        mine = str(host.config.get("family_share_my_url") or "").strip()
+        if mine:
+            urls.append(mine)
+        return urls
+
+    def api_device_pair_start():
+        if _no_keys():
+            return _no_keys()
+        p = _own_device(int((request.get_json(silent=True) or {}).get("id") or 0))
+        if p is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
+        urls = _pair_urls()
+        if not urls:
+            return jsonify({"ok": False, "error": tr("msg.pair_no_address")}), 400
+        sid = pair_sessions.start(p["id"], _me_id())
+        text = pairing.link(sid, urls)
+        png, mods = _qr_data_url(text)
+        return jsonify({"ok": True, "session": sid, "link": text, "urls": urls, "qr_png": png,
+                        "qr_modules": mods, "qr_box": QR_BOX, "expires_in": pairing.SESSION_TTL})
+    host.add_route("/api/family_share/devices/pair_start", api_device_pair_start, methods=["POST"],
+                   feature=DEVICES_FEATURE, level="write")
+
+    def _my_pair_session(sid):
+        s = pair_sessions.get(sid)
+        return s if s is not None and int(s["user_id"] or 0) == _me_id() else None
+
+    def _pair_words(sid, device_pub):
+        ws = pairing.words(sid, crypto.b64d(_my_pub()), crypto.b64d(device_pub))
+        return {"words": ws, "pictures": pairing.pictures(ws)}
+
+    def api_device_pair_status():
+        sid = request.args.get("s") or ""
+        s = _my_pair_session(sid)
+        if s is None:
+            return jsonify({"ok": True, "state": "expired"})
+        out = {"ok": True, "state": s["state"], "phone_ok": bool(s["phone_ok"])}
+        if s["device"]:
+            out.update(_pair_words(sid, s["device"]["pub"]), phone_name=s["device"]["name"],
+                       fingerprint=crypto.fingerprint(s["device"]["pub"]))
+        return jsonify(out)
+    host.add_route("/api/family_share/devices/pair_status", api_device_pair_status, feature=DEVICES_FEATURE)
+
+    def api_device_pair_confirm():
+        """! @brief The words match (ok) or not: on a match the phone's key is pinned on its row."""
+        if _no_keys():
+            return _no_keys()
+        d = request.get_json(silent=True) or {}
+        sid = str(d.get("s") or "")
+        s = _my_pair_session(sid)
+        if s is None:
+            return jsonify({"ok": False, "error": tr("msg.pair_expired")}), 410
+        if not d.get("ok"):
+            pair_sessions.set_state(sid, "rejected", only_from=("waiting", "claimed"))
+            return jsonify({"ok": True, "state": "rejected"})
+        if s["state"] != "claimed" or not s["device"]:
+            return jsonify({"ok": False, "error": tr("msg.pair_not_claimed")}), 409
+        dev, pid = s["device"], s["peer_id"]
+        if _own_device(pid) is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
+
+        def _pin():
+            db = host.db()
+            db.execute("UPDATE fs_peers SET pub_key=?, key_out=?, instance_id=?, last_error='' WHERE id=?",
+                       (dev["pub"], dev["key"], dev["id"], pid))
+            db.commit()
+        _write(_pin)
+        pair_sessions.set_state(sid, "confirmed")
+        core.audit("family_share_device_paired", f"id={pid} fingerprint={crypto.fingerprint(dev['pub'])}")
+        return jsonify({"ok": True, "state": "confirmed", "fingerprint": crypto.fingerprint(dev["pub"])})
+    host.add_route("/api/family_share/devices/pair_confirm", api_device_pair_confirm, methods=["POST"],
+                   feature=DEVICES_FEATURE, level="write")
+
+    # the phone's side: public (it has no key yet); a session id is 128 random bits
+    def inbound_pair_claim():
+        d = request.get_json(silent=True) or {}
+        pub = str(d.get("pub") or "").strip()
+        try:
+            crypto._pub(pub)
+        except Exception:
+            return jsonify({"ok": False, "error": "bad public key"}), 400
+        if pub == _my_pub():
+            return jsonify({"ok": False, "error": "that is this server's own key"}), 400
+        dev = {"pub": pub, "name": str(d.get("name") or "").strip()[:64],
+               "id": str(d.get("id") or "").strip()[:64], "key": str(d.get("key") or "").strip()[:128]}
+        if not dev["key"]:
+            return jsonify({"ok": False, "error": "no key"}), 400
+        s, err = pair_sessions.claim(d.get("s"), dev)
+        if err == "expired":
+            return jsonify({"ok": False, "error": tr("msg.pair_expired"), "error_code": "expired"}), 410
+        if err:
+            return jsonify({"ok": False, "error": tr("msg.pair_taken"), "error_code": "taken"}), 409
+        return jsonify({"ok": True, "name": _my_name(), "id": _my_id(), "pub": _my_pub(),
+                        "fingerprint": crypto.fingerprint(_my_pub())})
+    host.add_route(INBOUND_PREFIX + "pair_claim", inbound_pair_claim, methods=["POST"])
+
+    def inbound_pair_result():
+        """! @brief The phone says whether the words match ("ok"), and asks how it stands.
+        Once both sides said yes: its pairing code, sealed to its own key."""
+        d = request.get_json(silent=True) or {}
+        sid, pub = str(d.get("s") or ""), str(d.get("pub") or "")
+        s = pair_sessions.phone_says(sid, pub, bool(d["ok"])) if "ok" in d else None
+        if s is None:
+            s = pair_sessions.get(sid)
+            if s is not None and (not s["device"] or s["device"]["pub"] != pub):
+                s = None
+        if s is None:
+            return jsonify({"ok": False, "error": tr("msg.pair_expired"), "error_code": "expired"}), 410
+        if s["state"] != "confirmed" or not s["phone_ok"]:
+            return jsonify({"ok": True, "state": s["state"]})
+        p = _peer(s["peer_id"])
+        if p is None:
+            return jsonify({"ok": False, "error": tr("msg.no_device"), "error_code": "expired"}), 410
+        code = _pairing_code(p)["pairing_code"]
+        sealer = crypto.Sealer(_my_priv(), pub)
+        resp = host.app.response_class(sealer.seal_bytes(json.dumps({"state": "paired", "code": code}).encode()),
+                                       mimetype="application/octet-stream")
+        resp.headers["X-Family-Env"] = json.dumps(sealer.header)
+        resp.headers["Cache-Control"] = "no-store, no-transform"
+        pair_sessions.end(sid)
+        return resp
+    host.add_route(INBOUND_PREFIX + "pair_result", inbound_pair_result, methods=["POST"])
 
     def api_device_delete():
         if _no_keys():
             return _no_keys()
         p = _own_device(int((request.get_json(silent=True) or {}).get("id") or 0))
         if p is None:
-            return jsonify({"ok": False, "error": "no such device of yours"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_device")}), 404
         _delete_peer(p["id"])
         core.audit("family_share_peer_delete", f"id={p['id']} name={p['name']!r} by=owner")
         return jsonify({"ok": True})
@@ -1715,30 +2240,41 @@ def register(host):
         pid = int((request.get_json(silent=True) or {}).get("id") or 0)
         p = _peer(pid)
         if not p:
-            return jsonify({"ok": False, "error": "no such peer"}), 404
+            return jsonify({"ok": False, "error": tr("msg.no_peer")}), 404
+        r = p.get("route") or ""
+        if (p.get("kind") or "peer") != "device" and (r == "link" or (r == "" and not p.get("url"))):
+            try:
+                lt = _link_target(p)
+                lerr = "" if lt is not None else "Remote access is off here (Settings -> Remote access)"
+            except Exception as e:
+                lt, lerr = None, str(e)
+            if lt is not None:
+                p = lt                      # ping it over the link, below
+            elif r == "link":
+                _peer_status(pid, False, lerr)
+                return jsonify({"ok": False, "error": tr("msg.no_link", name=p['name'], error=lerr)})
         if (p.get("route") or "") == "via" and p.get("pub_key"):
             hub = _peer(int(p.get("via_peer") or 0))
             if not hub:
-                return jsonify({"ok": False, "error": "hub peer for this route is gone"})
+                return jsonify({"ok": False, "error": tr("msg.hub_gone")})
             try:
                 pc.ping(hub, _my_name())
             except Exception as e:
-                return jsonify({"ok": False, "error": f"hub {hub['name']} unreachable: {e}"})
+                return jsonify({"ok": False, "error": tr("msg.hub_unreachable", name=hub['name'], error=e)})
             return jsonify({"ok": True, "device": True,
-                            "message": f"{p['name']} is reached through {hub['name']}, which is up; "
-                                       "items wait there until they poll"})
+                            "message": tr("msg.via_hub_up", name=p['name'], hub=hub['name'])})
         if (p.get("kind") or "peer") == "device" or not p.get("url"):
             # Nothing to ping: it calls us (a phone, or a peer that polls our mailbox).
             if p.get("last_ok"):
                 ago = int(time.time() - p["last_ok"])
                 return jsonify({"ok": True, "device": True, "last_seen": p["last_ok"],
-                                "message": f"{p['name']} last reached this instance {ago // 60} min ago"
-                                           + (" - key pinned" if p.get("pub_key") else " - NO KEY PINNED: paste its pairing code")})
+                                "message": tr("msg.last_reached", name=p['name'], min=ago // 60)
+                                           + (tr("msg.key_pinned") if p.get("pub_key") else tr("msg.no_key_pinned"))})
             return jsonify({"ok": False, "device": True,
-                            "error": f"{p['name']} has not reached this instance yet"
-                                     + (": open the app, Settings → Test connection"
+                            "error": tr("msg.not_reached", name=p['name'])
+                                     + (tr("msg.not_reached_device")
                                         if (p.get("kind") or "peer") == "device" else
-                                        ": it polls every minute once it has this instance's pairing code")})
+                                        tr("msg.not_reached_peer"))})
         try:
             body = pc.ping(p, _my_name())
         except Exception as e:
@@ -1769,7 +2305,7 @@ def register(host):
         known = {p["id"] for p in sc.load_peers(host.db(), enabled_only=False)}
         bad = [p for p in r["peers"] if p not in known]
         if bad:
-            return jsonify({"ok": False, "error": f"unknown peer id(s) {bad}"}), 400
+            return jsonify({"ok": False, "error": tr("msg.unknown_peers", ids=bad)}), 400
         def _do():
             db = host.db()
             if r["id"]:
@@ -1869,7 +2405,22 @@ def register(host):
         return jsonify({"ok": True, "rows": rows})
     host.add_route("/api/family_share/received", api_received, feature=FEATURE)
 
+    def _paired_peers():
+        """! @brief Enabled family instances with a pinned key: [{name, pub_key}] (remote_access
+        answers their links and dials them)."""
+        rows = host.db().execute("SELECT name, pub_key FROM fs_peers WHERE COALESCE(kind,'peer')<>'device' "
+                                 "AND enabled=1 AND COALESCE(pub_key, '') != ''").fetchall()
+        return [{"name": r["name"], "pub_key": r["pub_key"]} for r in rows]
+
+    def _paired_devices():
+        """! @brief Enabled phones with a pinned key: [{name, pub_key}] (remote_access links to these)."""
+        rows = host.db().execute("SELECT name, pub_key FROM fs_peers WHERE kind='device' AND enabled=1 "
+                                 "AND COALESCE(pub_key, '') != ''").fetchall()
+        return [{"name": r["name"], "pub_key": r["pub_key"]} for r in rows]
+
     host.provide_service("family_share", {"mark_dirty": mark_dirty, "plan": run_plan,
                                           "claim": _claim, "handle": _handle,
-                                          "desired": lambda paths=None: sc.desired(host.db(), _cfg(), paths)})
+                                          "desired": lambda paths=None: sc.desired(host.db(), _cfg(), paths),
+                                          "private_key": _my_priv, "devices": _paired_devices,
+                                          "peers": _paired_peers})
     log.info("family_share registered")

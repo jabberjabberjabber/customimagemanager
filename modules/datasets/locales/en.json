@@ -1,0 +1,41 @@
+{
+  "module": {
+    "name": "Datasets fetcher",
+    "description": "Download training datasets (pyiqa, ultralytics, Hugging Face, Kaggle, Zenodo, URLs) for the dedup and IQA trainers."
+  },
+  "tabs": {
+    "datasets": "Datasets"
+  },
+  "fields": {
+    "datasets_hf_token": {
+      "label": "Hugging Face token",
+      "help": "Only needed for gated or private Hugging Face datasets."
+    },
+    "datasets_kaggle_user": {
+      "label": "Kaggle username",
+      "help": "Kaggle downloads need your username + API key (kaggle.com > Settings > API)."
+    },
+    "datasets_kaggle_key": {
+      "label": "Kaggle API key"
+    }
+  },
+  "ui": {
+    "queued": {
+      "one": "Queued {n} dataset.",
+      "other": "Queued {n} datasets."
+    },
+    "queue_failed": "Could not queue.",
+    "intro": "Datasets download into {dir} (not the library) and are added to the Dedup and IQA trainers' dataset lists when done.",
+    "from_link": "From a link",
+    "links_help": "One per line: Hugging Face, Kaggle, Zenodo or any archive / parquet / CSV URL. Options after the link: name=<folder> score=<column> image=<parquet column> split=<text> rev=<branch>. Lines with the same name= share a folder (e.g. images zip + scores zip).",
+    "queue": "Queue",
+    "enter_link": "Enter at least one link.",
+    "labelled": ", quality-labelled: IQA + Dedup",
+    "unlabelled": ", unlabelled: Dedup",
+    "unavailable": "Not available (package not installed).",
+    "downloaded": "downloaded",
+    "refetch": "Re-fetch",
+    "download": "Download",
+    "nothing_queued": "Nothing queued."
+  }
+}

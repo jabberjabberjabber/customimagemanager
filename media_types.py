@@ -12,6 +12,7 @@ indexing, dedup, embeddings and thumbnails work on videos unchanged.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import shutil
 import struct
 import subprocess
 import threading
+import time
 import unicodedata
 import zlib
 
@@ -32,6 +34,7 @@ ImageSequence, _ = optional_import("PIL.ImageSequence")
 imagecodecs, _HAVE_IMAGECODECS = optional_import("imagecodecs")
 rawpy, _HAVE_RAWPY = optional_import("rawpy", quiet=True)
 pillow_heif, _HAVE_PILLOW_HEIF = optional_import("pillow_heif", quiet=True)
+resvg_py, _HAVE_RESVG = optional_import("resvg_py", quiet=True)
 if _HAVE_PILLOW_HEIF:  # lets Pillow open .heic
     pillow_heif.register_heif_opener()
 
@@ -72,9 +75,85 @@ def _ftyp_brands(head: bytes) -> list:
 def is_heif(path: str) -> bool:
     return _ext(path) in HEIF_INPUT_EXTS
 
+# Vector stills (band / label logos, icons): stored and served as the .svg itself (the
+# viewer and the gallery tile show the vector; browsers draw it in an <img>). Pixels
+# are made only for what needs them - indexing (hashes, embeddings, detectors) and
+# the raster thumbnail other modules ask for - with resvg (pip: resvg-py, a
+# self-contained wheel), or librsvg's rsvg-convert when that is installed instead.
+SVG_EXTS = {'.svg'}
+## @brief Longest side an SVG is rasterized to for indexing (it has no pixels of its own).
+SVG_RASTER_SIZE = 1024
+## @brief [checked_at, tool]: library_image_exts() asks per file, a PATH search is not free.
+_SVG_TOOL = [0.0, None]
+
+
+def _svg_rasterizer():
+    """! @brief "resvg" | "rsvg" | None: what turns an SVG into pixels here
+    (looked up once a minute, so installing one is picked up without a restart)."""
+    now = time.monotonic()
+    if _SVG_TOOL[0] and now - _SVG_TOOL[0] < 60.0:
+        return _SVG_TOOL[1]
+    if _HAVE_RESVG:
+        tool = "resvg"
+    elif shutil.which("rsvg-convert"):
+        tool = "rsvg"
+    else:
+        tool = None
+    _SVG_TOOL[0], _SVG_TOOL[1] = now, tool
+    return tool
+
+
+def is_svg(path: str) -> bool:
+    return _ext(path) in SVG_EXTS
+
+
+def decode_svg(path: str, size: int = SVG_RASTER_SIZE):
+    """! @brief Rasterize an SVG: its longest side scaled to `size`, aspect kept. The
+    markup is read as a string, so references to other files or URLs are not followed.
+    @return uint8 (h, w, 4) RGBA, or None (no rasterizer, or a broken file)."""
+    tool = _svg_rasterizer()
+    png = None
+    try:
+        if tool == "resvg":
+            with open(path, "rb") as f:
+                text = f.read().decode("utf-8", "replace")
+            png = bytes(resvg_py.svg_to_bytes(svg_string=text, width=size))
+            with Image.open(io.BytesIO(png)) as im:
+                tall = im.height > size
+            if tall:  # width alone keeps the aspect: refit a tall logo to `size` high
+                png = bytes(resvg_py.svg_to_bytes(svg_string=text, height=size))
+        elif tool == "rsvg":
+            r = subprocess.run(["rsvg-convert", "-f", "png", "-a", "-w", str(size), "-h", str(size), path],
+                               capture_output=True, timeout=60)
+            if r.returncode == 0:
+                png = r.stdout
+    except Exception:
+        png = None
+    if not png:
+        return None
+    try:
+        with Image.open(io.BytesIO(png)) as im:
+            return np.asarray(im.convert("RGBA"))
+    except Exception:
+        return None
+
 # stored with their own extension
 VIDEO_EXTS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mpg',
-              '.mpeg', '.wmv', '.flv', '.ts', '.ogv'}
+              '.mpeg', '.wmv', '.flv', '.ts', '.ogv',
+              # raw video streams: a video stored as separate streams (encoding module,
+              # "Store as separate streams") is indexed by its picture stream
+              '.avc', '.hevc', '.ivf', '.obu', '.m2v'}
+
+# -- videos stored as separate streams ------------------------------------------
+# Movie.avc (the picture, the library item) beside Movie.m3u8 (the manifest, HLS
+# syntax) and the parts it lists: "Movie - english.aac", "Movie - english.srt",
+# "Movie.timestamps.txt", ... The parts move and delete with the item and are
+# never indexed on their own; the encoding module writes and reads the manifest.
+STREAM_EXTS = ('.avc', '.hevc', '.ivf', '.obu', '.m2v')
+STREAM_MANIFEST_EXT = '.m3u8'
+# the manifest's mark: its EXT-X-SESSION-DATA DATA-ID (or the first format's tag)
+STREAM_MANIFEST_TAGS = ('DATA-ID="com.github.yggdrasil75.cim.streams"', '#EXT-X-CIM-STREAMS')
+_STREAM_URI = re.compile(r'(?<![A-Z0-9-])(?:URI|X-URI|X-TIMESTAMPS|CIM-TIMESTAMPS)="([^"]*)"')
 
 # Kinds registered by modules (audio, book). Book extensions are only
 # candidates: .txt, .html and .pdb are ambiguous, so the books module classifies
@@ -115,6 +194,17 @@ def extend_media_type(kind, *, exts=(), unambiguous_exts=None, uploadable_exts=N
     return kind
 
 
+def without_kinds_clause(column="rel_path", kinds=("audio", "book")):
+    """! @brief A parameter-free SQL condition false for rows whose extension belongs to one
+    of `kinds` for sure (their unambiguous extensions): e.g. a photo app's grid, which
+    shows pictures and videos, not songs or books. "" when none of the kinds is registered."""
+    exts = sorted({e.lower() for k in kinds for e in (_MEDIA_TYPES.get(k) or {}).get("unambiguous_exts", ())
+                   if e and "'" not in e})
+    if not exts:
+        return ""
+    return "NOT (" + " OR ".join(f"lower({column}) LIKE '%{e}'" for e in exts) + ")"
+
+
 def media_group(kind, group):
     """! @brief Extensions registered under `group` within `kind`."""
     return _MEDIA_TYPES.get(kind, {}).get("groups", {}).get(group, set())
@@ -132,7 +222,8 @@ SECTION_USER_ROOT = "users"
 _SECTION_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-def register_library_section(section_id, *, label, kinds, per_user=True, sidecars=()):
+def register_library_section(section_id, *, label, kinds, per_user=True, sidecars=(),
+                             gallery="files", gallery_default=False):
     """! @brief Register a library section (called through host.register_library_section).
     @param section_id  the folder name, lower-case letters / digits / underscore.
     @param kinds       media kinds the section's module indexes as its items (input_kind
@@ -142,6 +233,11 @@ def register_library_section(section_id, *, label, kinds, per_user=True, sidecar
     @param sidecars    non-media extensions stored as sent beside the items (".nfo",
                        ".srt", ".cue"...); any unknown file type inside a section is
                        stored as sent too, so an export of another app imports whole.
+    @param gallery     how the section shows in the gallery when a user shows it there:
+                       "files" (its files, like any folder) or "module" (the module's own
+                       tiles from its search provider, e.g. one tile per track; the files
+                       themselves stay out).
+    @param gallery_default  shown in the gallery unless the admin / user says otherwise.
     @return the section's record.
     """
     sid = str(section_id or "").strip().lower()
@@ -149,7 +245,9 @@ def register_library_section(section_id, *, label, kinds, per_user=True, sidecar
         raise ValueError(f"bad section id {section_id!r}")
     _LIBRARY_SECTIONS[sid] = {"id": sid, "label": str(label or sid), "kinds": set(kinds or ()),
                               "per_user": bool(per_user),
-                              "sidecars": {str(e).lower() for e in sidecars or ()}}
+                              "sidecars": {str(e).lower() for e in sidecars or ()},
+                              "gallery": "module" if gallery == "module" else "files",
+                              "gallery_default": bool(gallery_default)}
     return _LIBRARY_SECTIONS[sid]
 
 
@@ -184,16 +282,46 @@ def library_section(rel_path):
     return None, None, None
 
 
+def _dir_named(parent, name):
+    """! @brief The folder in `parent` whose name is `name` in any case ("Music" for
+    "music"), or None. A section is one folder whatever its case, as on Windows.
+    The name comes from the listing, not from isdir(name): on a case-insensitive disk
+    (Windows, macOS) isdir("music") is true for "Music" and would give back the
+    wrong case."""
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return None
+    if name in names and os.path.isdir(os.path.join(parent, name)):
+        return name
+    for n in names:
+        if n.lower() == name.lower() and os.path.isdir(os.path.join(parent, n)):
+            return n
+    return None
+
+
+def section_root(section_id, media_dir, user=None):
+    """! @brief The section's folder, relative to media_dir, as it is on disk ("Music" when
+    that is how it was made), else its id: where a file going into it goes.
+    @param user  the account of a personal section (users/<user>/<section>)."""
+    sid = str(section_id or "").lower()
+    if user:
+        base = os.path.join(media_dir, SECTION_USER_ROOT, user)
+        return f"{SECTION_USER_ROOT}/{user}/{_dir_named(base, sid) or sid}"
+    return _dir_named(media_dir, sid) or sid
+
+
 def section_folders(section_id, media_dir):
     """! @brief The section's folders that exist on disk, relative to media_dir:
-    ["music", "users/ann/music", ...] (the public one first)."""
+    ["music", "users/ann/music", ...] (the public one first), in their on-disk case."""
     sid = str(section_id or "").lower()
     spec = _LIBRARY_SECTIONS.get(sid)
     if spec is None:
         return []
     out = []
-    if os.path.isdir(os.path.join(media_dir, sid)):
-        out.append(sid)
+    pub = _dir_named(media_dir, sid)
+    if pub:
+        out.append(pub)
     if spec["per_user"]:
         root = os.path.join(media_dir, SECTION_USER_ROOT)
         try:
@@ -203,15 +331,23 @@ def section_folders(section_id, media_dir):
         for name in names:
             if name.startswith("."):
                 continue
-            if os.path.isdir(os.path.join(root, name, sid)):
-                out.append(f"{SECTION_USER_ROOT}/{name}/{sid}")
+            sub = _dir_named(os.path.join(root, name), sid)
+            if sub:
+                out.append(f"{SECTION_USER_ROOT}/{name}/{sub}")
     return out
+
+
+def _like_prefix(s):
+    """! @brief A LIKE pattern matching strings that start with `s` (ESCAPE '\\')."""
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 def _section_sql(sid, column, per_user, literal):
     """! @brief The SQL matching rows inside one section, exact on path segments
-    (LIKE would let `_` and `%` in an id match more). Per-user: the segment after
-    users/<name>/ is compared with substr/instr."""
+    (`_` / `%` escaped). A prefix LIKE (case-insensitive on ASCII, like lower(), and
+    run in C) does the per-row work: it is ~5x cheaper than lower(substr()) on every
+    row of the gallery's COUNT. Per-user: only rows under users/ compare the segment
+    after users/<name>/ with substr/instr."""
     pub = f"{sid}/"
     n = len(pub)
     ur = f"{SECTION_USER_ROOT}/"
@@ -221,14 +357,14 @@ def _section_sql(sid, column, per_user, literal):
     def val(v):
         # ids are [a-z0-9_] and the user root a plain word: safe to inline
         if literal:
-            return repr(v) if isinstance(v, str) else str(v)
+            return "'" + v.replace("'", "''") + "'" if isinstance(v, str) else str(v)
         params.append(v)
         return "?"
 
-    sql = f"lower(substr({column}, 1, {val(n)})) = {val(pub)}"
+    sql = f"{column} LIKE {val(_like_prefix(pub))} ESCAPE '\\'"
     if per_user:
         rest = f"substr({column}, {un + 1})"
-        sql += (f" OR (lower(substr({column}, 1, {val(un)})) = {val(ur)} AND instr({rest}, '/') > 0"
+        sql += (f" OR ({column} LIKE {val(_like_prefix(ur))} ESCAPE '\\' AND instr({rest}, '/') > 0"
                 f" AND lower(substr({column}, instr({rest}, '/') + {val(un + 1)}, {val(n)})) = {val(pub)})")
     return f"({sql})", params
 
@@ -243,13 +379,15 @@ def section_clause(section_id, column="rel_path"):
     return _section_sql(sid, column, spec["per_user"], literal=False)
 
 
-def section_hide_clause(column="rel_path"):
+def section_hide_clause(column="rel_path", shown=()):
     """! @brief A parameter-free SQL condition true for rows outside every registered
-    section (the core's gallery filter); "" when no section is registered."""
-    if not _LIBRARY_SECTIONS:
-        return ""
+    section (the core's gallery filter); "" when no section is hidden.
+    @param shown  section ids whose rows are let through (a user showing them)."""
+    shown = set(shown or ())
     parts = [_section_sql(sid, column, spec["per_user"], literal=True)[0]
-             for sid, spec in _LIBRARY_SECTIONS.items()]
+             for sid, spec in _LIBRARY_SECTIONS.items() if sid not in shown]
+    if not parts:
+        return ""
     return "NOT (" + " OR ".join(parts) + ")"
 
 
@@ -305,6 +443,8 @@ def library_image_exts():
     policy turns uploads into: every still and animation the app decodes, HEIF with
     pillow-heif, camera raws with rawpy, plus the policy's own stored_image_exts()."""
     out = stored_image_exts() | STILL_INPUT_EXTS | ANIMATED_INPUT_EXTS | {'.jxl'}
+    if _svg_rasterizer():
+        out |= SVG_EXTS
     if _HAVE_PILLOW_HEIF:
         out |= HEIF_INPUT_EXTS
     if _HAVE_RAWPY:
@@ -321,13 +461,19 @@ def missing_decoder(path: str):
         return "rawpy not installed"
     if is_heif(path) and not _HAVE_PILLOW_HEIF:
         return "pillow-heif not installed"
+    if is_svg(path) and not _svg_rasterizer():
+        return "resvg-py not installed (pip install resvg-py)"
     return None
 
 
 # Live names, recomputed through __getattr__ as modules register kinds.
 
+# Subtitle files: kept as sent beside their video (a fetcher's downloads, a section's
+# items) and moved / deleted with it when they share its name.
+SUBTITLE_EXTS = ('.srt', '.vtt', '.ass', '.ssa', '.lrc')
+
 # Sidecars that move with every asset (.tracks.json: video boxes).
-SIDECAR_EXTS = ('.txt', '.xmp', '.tracks.json')
+SIDECAR_EXTS = ('.txt', '.xmp', '.tracks.json') + SUBTITLE_EXTS
 
 _VIDEO_MIME = {
     '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm',
@@ -342,6 +488,7 @@ _IMAGE_MIME = {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
     '.webp': 'image/webp', '.avif': 'image/avif', '.bmp': 'image/bmp',
     '.heic': 'image/heic', '.heif': 'image/heif', '.hif': 'image/heif',
+    '.svg': 'image/svg+xml',
 }
 
 def _ext(path: str) -> str:
@@ -354,7 +501,7 @@ def is_audio(path: str) -> bool:
     """! @brief True for an audio extension (False without the music module)."""
     return _ext(path) in _MEDIA_TYPES.get("audio", {}).get("exts", set())
 
-IMAGE_EXTS = STILL_INPUT_EXTS | ANIMATED_INPUT_EXTS | HEIF_INPUT_EXTS | {'.jxl', '.avif'}
+IMAGE_EXTS = STILL_INPUT_EXTS | ANIMATED_INPUT_EXTS | HEIF_INPUT_EXTS | SVG_EXTS | {'.jxl', '.avif'}
 
 def is_image(path: str) -> bool:
     """! @brief True for any image format the app reads."""
@@ -379,8 +526,53 @@ JXL_DECODE_THREADS = max(2, min(4, (os.cpu_count() or 4) // 2))
 
 
 def jxl_decode(data, index=None):
-    """! @brief imagecodecs.jpegxl_decode with the app's thread count."""
+    """! @brief imagecodecs.jpegxl_decode with the app's thread count.
+    @param index  the frame to decode; None decodes EVERY frame of an animation into
+                  one array (frames x h x w x c - a long 1080p animation is tens of
+                  GB), so callers that want a picture pass 0 and callers that want
+                  frames go through jxl_decode_frames, which bounds the memory."""
     return imagecodecs.jpegxl_decode(data, index, numthreads=JXL_DECODE_THREADS)
+
+
+## @brief Frames decoded in one call at most this many bytes; beyond it, frame by frame.
+JXL_FRAMES_BUDGET = 512 * 1024 * 1024
+
+
+## @brief Without jxlinfo, an animation is decoded whole to count its frames only up
+# to this compressed size (the decoded frames can be 50x bigger); past it the count
+# stays unknown rather than risk the machine's memory.
+JXL_COUNT_DECODE_MAX = 32 * 1024 * 1024
+
+
+def jxl_count_frames(path: str, data: bytes | None = None) -> int | None:
+    """! @brief The number of frames of a JXL without decoding pixels: `jxlinfo -v`
+    (libjxl-tools; the installers put it in) lists each frame header. Without it a
+    small file is decoded whole (JXL_COUNT_DECODE_MAX); a big one stays uncounted
+    (libjxl hands back the last frame for any index past the end, so frames cannot
+    be probed one by one).
+    @return the count, or None when it cannot be told."""
+    if shutil.which("jxlinfo"):
+        try:
+            r = subprocess.run(["jxlinfo", "-v", path], capture_output=True, text=True, timeout=60)
+            if r.returncode == 0:
+                n = sum(1 for line in r.stdout.splitlines() if line.startswith("frame:"))
+                if n:
+                    return n
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        size = len(data) if data is not None else os.path.getsize(path)
+        if size > JXL_COUNT_DECODE_MAX:
+            return None
+        if data is None:
+            with open(path, 'rb') as f:
+                data = f.read()
+        arr = jxl_decode(data)
+    except Exception:
+        return None
+    if arr.ndim == 4 or (arr.ndim == 3 and arr.shape[2] > 16):
+        return int(arr.shape[0])
+    return 1
 
 
 class _JxlBits:
@@ -511,7 +703,7 @@ def jxl_anim_info(path: str) -> dict:
     @return a still ({"animated": False}) on any error.
     """
     default = {'animated': False, 'duration': None, 'n_frames': None}
-    if _ext(path) not in library_image_exts() - RAW_INPUT_EXTS - HEIF_INPUT_EXTS:
+    if _ext(path) not in library_image_exts() - RAW_INPUT_EXTS - HEIF_INPUT_EXTS - SVG_EXTS:
         return dict(default)
     try:
         key = (path, os.path.getmtime(path))
@@ -535,12 +727,11 @@ def jxl_anim_info(path: str) -> dict:
             if hdr is not None and not hdr["animated"]:
                 n = 1                      # a still: settled from the header alone
             else:
-                # animated (or an unreadable header): decode to count the frames
-                arr = jxl_decode(data)
-                if arr.ndim == 4:
-                    n = int(arr.shape[0])
-                elif arr.ndim == 3 and arr.shape[2] > 16:
-                    n = int(arr.shape[0])
+                # animated (or an unreadable header): count the frame headers
+                # (jxlinfo), or decode a small file whole - never a big one
+                n = jxl_count_frames(path, data)
+                if n is None and hdr is not None and hdr["animated"]:
+                    result['animated'] = True      # uncounted, but animated for sure
         if n is not None:
             result['n_frames'] = n
             result['animated'] = n > 1
@@ -585,6 +776,7 @@ def jxl_decode_frames(path: str, indices=None, rgba=False):
     @param indices  frames to decode (None = all).
     @return RGB (or RGBA) uint8 arrays; [] on failure.
     """
+    mapping = None
     try:
         if _ext(path) != '.jxl':
             with Image.open(path) as im:
@@ -593,7 +785,9 @@ def jxl_decode_frames(path: str, indices=None, rgba=False):
         else:
             with open(path, 'rb') as f:
                 data = f.read()
-            arr = jxl_decode(data)
+            arr, mapping = _jxl_frames_bounded(data, path, indices)
+            if arr is None:
+                return []
     except Exception:
         return []
     # normalise to (frames, h, w, c) RGB uint8
@@ -620,6 +814,10 @@ def jxl_decode_frames(path: str, indices=None, rgba=False):
     elif arr.shape[-1] == 3 and rgba:
         arr = np.concatenate([arr, np.full(arr.shape[:-1] + (1,), 255, np.uint8)], axis=-1)
     total = arr.shape[0]
+    if mapping is not None:
+        # rows hold the frames `mapping` names; hand back the ones asked for, in order
+        pos = {orig: row for row, orig in enumerate(mapping)}
+        return [arr[pos[i]] for i in (mapping if indices is None else indices) if i in pos]
     if indices is None:
         indices = list(range(total))
     out = []
@@ -627,6 +825,30 @@ def jxl_decode_frames(path: str, indices=None, rgba=False):
         if 0 <= i < total:
             out.append(arr[i])
     return out
+
+def _jxl_frames_bounded(data, path, indices):
+    """! @brief The frames of a JXL as one (frames, h, w, c) array, within JXL_FRAMES_BUDGET.
+    @return (array, mapping): mapping is None when every frame was decoded in one go
+            (rows = frame numbers); else the frame number of each row - only the
+            wanted frames were decoded, one at a time, thinned to the budget."""
+    hdr = jxl_header(data[:65536]) or {}
+    if not hdr.get("animated"):
+        return jxl_decode(data), None
+    n = jxl_count_frames(path, data)
+    per_frame = int(hdr.get("xsize") or 0) * int(hdr.get("ysize") or 0) * 4
+    if n is None:
+        # uncounted (no jxlinfo, a big file): the first frames only, one at a time
+        n = max(1, JXL_FRAMES_BUDGET // max(1, per_frame))
+    elif per_frame * n <= JXL_FRAMES_BUDGET:
+        return jxl_decode(data), None
+    want = list(range(n)) if indices is None else sorted({i for i in indices if 0 <= i < n})
+    keep = max(1, JXL_FRAMES_BUDGET // max(1, per_frame))
+    if len(want) > keep:
+        want = want[::-(-len(want) // keep)]
+    if not want:
+        return None, None
+    return np.stack([jxl_decode(data, index=i) for i in want]), want
+
 
 def is_animated_jxl(path: str) -> bool:
     """! @brief True for a JXL with more than one frame."""
@@ -657,7 +879,7 @@ def mime_for(path: str) -> str | None:
 
 # what most browsers show natively
 SAFE_EXTS = {
-    'image': {'.jpg', '.jpeg', '.png', '.apng', '.gif', '.webp', '.avif', '.bmp'},
+    'image': {'.jpg', '.jpeg', '.png', '.apng', '.gif', '.webp', '.avif', '.bmp', '.svg'},
     'video': {'.mp4', '.m4v', '.webm', '.ogv', '.mov'},
     'audio': {'.mp3', '.wav', '.ogg', '.oga', '.opus', '.flac', '.aac', '.m4a'},
     'book':  {'.pdf', '.txt', '.htm', '.html'},
@@ -797,7 +1019,7 @@ _EXT_ALIASES = [
     {'.jpg', '.jpeg'},
     {'.aiff', '.aif'},
     {'.mkv', '.webm'},  # Matroska
-    {'.mp4', '.m4v', '.mov'},  # ISO-BMFF
+    {'.mp4', '.m4v', '.mov', '.m4a', '.m4p'},  # ISO-BMFF
     {'.ogg', '.oga', '.opus', '.ogv'},  # Ogg
     {'.png', '.apng'},  # APNG is a PNG
     {'.heic', '.heif', '.hif'},  # HEIF
@@ -825,13 +1047,119 @@ def reconcile_ext(path: str, filename: str):
     base = os.path.splitext(filename)[0] if declared else filename
     return (base or 'upload') + sniffed, sniffed, 'corrected'
 
+def stream_manifest_files(manifest_path: str) -> list[str]:
+    """! @brief The file names a separate-streams manifest lists (the picture stream and
+    every part), or [] when the file is not such a manifest."""
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            text = f.read(1 << 20)
+    except (OSError, UnicodeDecodeError):
+        return []
+    if not any(t in text for t in STREAM_MANIFEST_TAGS):
+        return []
+    names = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith('#'):
+            if line.startswith('#EXT-X-SESSION-DATA') and 'com.github.yggdrasil75.cim.' not in line:
+                continue                      # someone else's data
+            names += _STREAM_URI.findall(line)
+        else:
+            names.append(line)
+    return [n for n in names if n and '/' not in n and '\\' not in n]
+
+
+def stream_part_suffixes(primary_path: str) -> list[str]:
+    """! @brief For a video stored as separate streams, what follows its stem in the names
+    of its manifest and parts (".m3u8", " - english.aac", ".timestamps.txt"); [] otherwise."""
+    if _ext(primary_path) not in STREAM_EXTS:
+        return []
+    base = os.path.splitext(primary_path)[0]
+    stem = os.path.basename(base)
+    own = os.path.basename(primary_path)
+    out = [STREAM_MANIFEST_EXT] if os.path.exists(base + STREAM_MANIFEST_EXT) else []
+    for n in stream_manifest_files(base + STREAM_MANIFEST_EXT):
+        if n != own and n.startswith(stem) and len(n) > len(stem):
+            out.append(n[len(stem):])
+    return out
+
+
+def is_stream_part(path: str) -> bool:
+    """! @brief True for a file that is a part of a video stored as separate streams (an
+    audio or subtitle track beside Movie.avc): never a library item of its own."""
+    d, name = os.path.split(path)
+    for m in re.finditer(r' - |\.', name):
+        stem = name[:m.start()]
+        if not stem:
+            continue
+        man = os.path.join(d, stem + STREAM_MANIFEST_EXT)
+        if os.path.exists(man) and name in stream_manifest_files(man) \
+                and not any(name == stem + e for e in STREAM_EXTS):
+            return True
+    return False
+
+
 def related_exts(primary_path: str) -> list[str]:
-    """! @brief Extensions that move and delete with an asset: its own plus the sidecars."""
-    exts = {_ext(primary_path)} | set(SIDECAR_EXTS) | {'.jxl'}
+    """! @brief Extensions that move and delete with an asset: its own plus the sidecars,
+    and for a video stored as separate streams its manifest and parts (as the suffixes
+    after its stem)."""
+    exts = {_ext(primary_path)} | set(SIDECAR_EXTS) | {'.jxl'} | set(stream_part_suffixes(primary_path))
     return [e for e in exts if e]
 
 def _have(tool: str) -> bool:
     return shutil.which(tool) is not None
+
+
+# -- calibre ----------------------------------------------------------------------
+_CALIBRE_RUNNER = (
+    "import runpy, sys\n"
+    "script, own_local = sys.argv[1], sys.argv[2] == '1'\n"
+    "sys.path[:] = [p for p in sys.path if 'site-packages' not in p and"
+    " (own_local or not (p.startswith('/usr/local/') and 'dist-packages' in p))]\n"
+    "sys.argv = [script] + sys.argv[3:]\n"
+    "runpy.run_path(script, run_name='__main__')\n")
+_PY_ENV_DROP = ('PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONUSERBASE', 'VIRTUAL_ENV',
+                'PYTHONSAFEPATH')
+
+
+def _script_python(path: str) -> str | None:
+    """! @brief The interpreter a Python script's #! line names (resolved on the system
+    PATH, never a venv's), or None for anything that isn't a Python script."""
+    try:
+        with open(path, 'rb') as f:
+            first = f.readline(200).decode('utf-8', 'replace').strip()
+    except OSError:
+        return None
+    if not first.startswith('#!') or 'python' not in first:
+        return None
+    parts = first[2:].split()
+    if not parts:
+        return None
+    if os.path.basename(parts[0]) == 'env' and len(parts) > 1:
+        return shutil.which(parts[1], path=os.defpath)
+    return parts[0] if os.path.exists(parts[0]) else None
+
+
+def calibre_command(tool: str, *args: str) -> tuple[list[str], dict]:
+    """! @brief (argv, env) that run a calibre tool (ebook-convert, ebook-meta) isolated
+    from the app's own Python packages. @throws FileNotFoundError when it isn't installed."""
+    exe = shutil.which(tool)
+    if not exe:
+        raise FileNotFoundError(f"{tool} not installed")
+    env = {k: v for k, v in os.environ.items() if k not in _PY_ENV_DROP}
+    env['PYTHONNOUSERSITE'] = '1'
+    venv = os.environ.get('VIRTUAL_ENV')
+    if venv:                                   # the venv's bin dir off PATH too
+        env['PATH'] = os.pathsep.join(p for p in env.get('PATH', '').split(os.pathsep)
+                                      if not p.startswith(venv))
+    real = os.path.realpath(exe)
+    py = _script_python(real)
+    if py is None:
+        return [exe, *args], env
+    own_local = '1' if real.startswith('/usr/local/') else '0'
+    return [py, '-I', '-c', _CALIBRE_RUNNER, real, own_local, *args], env
 
 def video_poster_frame(path: str, seek: float = 1.0) -> np.ndarray | None:
     """! @brief One representative frame of a video as RGB uint8 (like read_jxl).
@@ -921,6 +1249,33 @@ def video_probe(path: str) -> dict | None:
         'nb_frames': int(st['nb_frames']) if str(st.get('nb_frames','')).isdigit() else None,
         'codec': st.get('codec_name'),
     }
+
+def video_spherical(path: str) -> dict | None:
+    """! @brief The Spherical Video metadata of a file (Google's V1 `uuid` RDF box or the
+    V2 `sv3d` box; what cameras, YouTube and the spatialmedia tool write), read
+    through ffprobe's "Spherical Mapping" side data.
+    @return {"projection": "equirectangular" | "cubemap" | "equirectangular tile" | ...,
+             "yaw", "pitch", "roll"} or None when the file carries none (or no ffprobe)."""
+    if not _have('ffprobe'):
+        return None
+    cmd = ['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+           '-show_entries', 'stream_side_data_list', '-of', 'json', path]
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=30, text=True).stdout
+        j = json.loads(out or '{}')
+    except Exception:
+        return None
+    for st in j.get('streams') or []:
+        for sd in st.get('side_data_list') or []:
+            if str(sd.get('side_data_type') or '').lower() == 'spherical mapping':
+                def _f(k):
+                    try:
+                        return float(sd.get(k) or 0)
+                    except (TypeError, ValueError):
+                        return 0.0
+                return {"projection": str(sd.get('projection') or 'equirectangular').lower(),
+                        "yaw": _f('yaw'), "pitch": _f('pitch'), "roll": _f('roll')}
+    return None
 
 def video_sample_frames(path: str, n: int = 8, max_dim: int = 256) -> "list[np.ndarray]":
     """! @brief Up to `n` evenly spaced RGB frames (ends skipped); [] on failure."""

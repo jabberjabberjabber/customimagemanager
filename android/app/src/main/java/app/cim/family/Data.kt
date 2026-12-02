@@ -23,6 +23,11 @@ import java.util.concurrent.TimeUnit
 /** @brief Keys and settings. The private key never leaves the hardware-backed
  *  EncryptedSharedPreferences; a device backup does not carry it. */
 class Prefs(ctx: Context) {
+    private val appCtx: Context = ctx.applicationContext
+    /** @brief A string resource in the phone's language (for code with no Context of its own). */
+    fun str(id: Int, vararg args: Any?): String = appCtx.getString(id, *args)
+    /** @brief The app's files dir (the JSON answer cache lives under it). */
+    val filesDir: java.io.File get() = appCtx.filesDir
     private val p = EncryptedSharedPreferences.create(
         ctx, "cim_family_secure",
         MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
@@ -55,7 +60,46 @@ class Prefs(ctx: Context) {
     // the server account this phone acts as (from /ping; empty on servers without accounts)
     var accountName: String get() = p.getString("srv_account", "") ?: ""; set(v) = p.edit().putString("srv_account", v).apply()
     var accountScope: String get() = p.getString("srv_scope", "") ?: ""; set(v) = p.edit().putString("srv_scope", v).apply()
-    val paired: Boolean get() = serverUrl.isNotEmpty() && serverPub != null && serverKey.isNotEmpty()
+    // a remote-access code may carry no URL at all: the link finds the server
+    val paired: Boolean get() = (serverUrl.isNotEmpty() || localUrl.isNotEmpty() || remoteUrl.isNotEmpty() || remotePaired) &&
+        serverPub != null && serverKey.isNotEmpty()
+
+    // -- how to reach the server (reach.kt; Settings -> Connection), each on or off --------
+    /** Home network: the server's local address (found again on the network when it moves). */
+    var localOn: Boolean get() = conn().getBoolean("conn_local_on", false); set(v) = p.edit().putBoolean("conn_local_on", v).apply()
+    var localUrl: String get() = conn().getString("conn_local_url", "") ?: ""; set(v) = p.edit().putString("conn_local_url", v.trim().trimEnd('/')).apply()
+    /** An address that works from anywhere (your domain). */
+    var urlOn: Boolean get() = conn().getBoolean("conn_url_on", false); set(v) = p.edit().putBoolean("conn_url_on", v).apply()
+    var remoteUrl: String get() = conn().getString("conn_url", "") ?: ""; set(v) = p.edit().putString("conn_url", v.trim().trimEnd('/')).apply()
+    /** Indirect: the remote link through gateways / the DHT ([remoteEnabled] is the same switch). */
+    var indirectOn: Boolean get() = remoteEnabled; set(v) { remoteEnabled = v }
+    /** Gateways added on this phone (host:port lines), on top of the server's own list. */
+    var myGateways: String get() = p.getString("remote_gw_mine", "") ?: ""; set(v) = p.edit().putString("remote_gw_mine", v).apply()
+
+    /** @brief The settings, with the one address of older versions split into the home /
+     *  anywhere slots on first use (a home address goes to local, anything else to url). */
+    private fun conn(): android.content.SharedPreferences {
+        if (!p.contains("conn_v2")) {
+            val e = p.edit().putBoolean("conn_v2", true)
+            val u = (p.getString("srv_url", "") ?: "").trim().trimEnd('/')
+            if (u.isNotEmpty()) {
+                if (Reach.classify(u) == Reach.LOCAL) e.putString("conn_local_url", u).putBoolean("conn_local_on", true)
+                else e.putString("conn_url", u).putBoolean("conn_url_on", true)
+            }
+            e.apply()
+        }
+        return p
+    }
+
+    /** @brief An address from a pairing code / QR into its slot (and that way switched on). */
+    fun adoptAddress(url: String) {
+        val u = url.trim().trimEnd('/')
+        if (u.isEmpty()) return
+        conn()
+        if (Reach.classify(u) == Reach.LOCAL) { localUrl = u; localOn = true } else { remoteUrl = u; urlOn = true }
+    }
+    /** The last pairing code was a remote-access one (it may carry no URL). */
+    var remotePaired: Boolean get() = p.getBoolean("remote_paired", false); set(v) = p.edit().putBoolean("remote_paired", v).apply()
 
     var wifiOnly: Boolean get() = p.getBoolean("wifi_only", true); set(v) = p.edit().putBoolean("wifi_only", v).apply()
     var chargingOnly: Boolean get() = p.getBoolean("charging_only", false); set(v) = p.edit().putBoolean("charging_only", v).apply()
@@ -64,10 +108,49 @@ class Prefs(ctx: Context) {
     var lastRun: Long get() = p.getLong("last_run", 0); set(v) = p.edit().putLong("last_run", v).apply()
     var lastError: String get() = p.getString("last_error", "") ?: ""; set(v) = p.edit().putString("last_error", v).apply()
 
+    // remote access (Remote.kt): the direct link used when the server URL doesn't answer
+    // off until the user turns it on, or the server says its Remote access is on (and the user never chose)
+    var remoteEnabled: Boolean get() = if (p.contains("remote_on")) p.getBoolean("remote_on", false) else remoteServerOn
+        set(v) = p.edit().putBoolean("remote_on", v).apply()
+    var remoteServerOn: Boolean get() = p.getBoolean("remote_srv_on", false); set(v) = p.edit().putBoolean("remote_srv_on", v).apply()
+    var remoteGateways: String get() = p.getString("remote_gw", null) ?: Remote.DEFAULT_GATEWAYS.joinToString("\n"); set(v) = p.edit().putString("remote_gw", v).apply()
+    var remoteStun: String get() = p.getString("remote_stun", null) ?: Remote.DEFAULT_STUN.joinToString("\n"); set(v) = p.edit().putString("remote_stun", v).apply()
+    var remoteDht: Boolean get() = p.getBoolean("remote_dht", false); set(v) = p.edit().putBoolean("remote_dht", v).apply()
+    var remoteConfigAt: Long get() = p.getLong("remote_cfg_at", 0); set(v) = p.edit().putLong("remote_cfg_at", v).apply()
+    var linkStatus: String get() = p.getString("link_status", "") ?: ""; set(v) = p.edit().putString("link_status", v).apply()
+
+    // on-device semantic search (ondevice.kt): off until the user turns it on
+    /** DHT node id + nodes from the last remote link (link.kt Dht.exportState): a warm start. */
+    var dhtState: String get() = p.getString("dht_state", "") ?: ""; set(v) = p.edit().putString("dht_state", v).apply()
+    /** Where the server answered over the remote link last time ("ip:port" lines, Link.serverAddrs). */
+    var lastServerAddrs: String get() = p.getString("link_last_server", "") ?: ""; set(v) = p.edit().putString("link_last_server", v).apply()
+
+    var onDeviceSearch: Boolean get() = p.getBoolean("od_search", false); set(v) = p.edit().putBoolean("od_search", v).apply()
+    var embedModelUrl: String get() = p.getString("od_model_url", null)?.takeIf { it.isNotBlank() } ?: OnDevice.DEFAULT_URL
+        set(v) = p.edit().putString("od_model_url", v).apply()
+    /** Index in the background only while charging. */
+    var embedChargingOnly: Boolean get() = p.getBoolean("od_charging", true); set(v) = p.edit().putBoolean("od_charging", v).apply()
+
     fun applyPairing(code: String) {
-        val d = Crypto.parsePairingCode(code)
-        if (d.pub.contentEquals(publicKey)) throw IllegalArgumentException("that is this phone's own pairing code")
+        val d = try { Crypto.parsePairingCode(code) }
+            catch (e: IllegalArgumentException) { throw IllegalArgumentException(str(R.string.pairing_bad_code, e.message)) }
+        if (d.pub.contentEquals(publicKey)) throw IllegalArgumentException(str(R.string.pairing_own_code))
         serverName = d.name; serverUrl = d.url; serverPub = d.pub; serverKey = d.key; serverId = d.id
+        adoptAddress(d.url)
+        // How the server asked to be reached. "remote": its gateways / the DHT when the
+        // URL doesn't answer (or there is no URL); "lan": this address only, no link.
+        if (d.reach == null) remotePaired = false
+        d.reach?.let { ra ->
+            val mode = ra.optString("mode")
+            remoteEnabled = mode != "lan"
+            if (mode == "lan") urlOn = false
+            remotePaired = mode != "lan"
+            remoteDht = mode != "lan" && ra.optBoolean("dht", false)
+            ra.optJSONArray("gw")?.let { a -> remoteGateways = (0 until a.length()).joinToString("\n") { a.getString(it) } }
+            ra.optJSONArray("stun")?.let { a -> if (a.length() > 0) remoteStun = (0 until a.length()).joinToString("\n") { a.getString(it) } }
+            if (mode != "lan") remoteServerOn = true
+            remoteConfigAt = System.currentTimeMillis()
+        }
         // The server authenticates us by the name ITS peer row carries; adopt it.
         if (d.peerName.isNotEmpty()) deviceName = d.peerName
     }
@@ -79,7 +162,32 @@ class Prefs(ctx: Context) {
         "Paired as $accountName" + (if (accountScope == "all") " (sees everything that account can see)" else " (sees that account's personal folder only)")
 
     fun unpair() { p.edit().remove("srv_name").remove("srv_url").remove("srv_pub").remove("srv_key").remove("srv_id")
-        .remove("srv_account").remove("srv_scope").apply() }
+        .remove("srv_account").remove("srv_scope").remove("caps").remove("remote_paired")
+        .remove("conn_local_url").remove("conn_url").remove("conn_local_on").remove("conn_url_on").apply() }
+
+    // -- v2: server capabilities, media cache and downloads ---------------------
+    /** Last inbound/caps answer as JSON ("" = never fetched; a v1 server stores Caps.V1). */
+    var capsJson: String get() = p.getString("caps", "") ?: ""; set(v) = p.edit().putString("caps", v).apply()
+    /** Seconds of forward playback kept in the cache ahead of the play position. */
+    var audioAheadMin: Int get() = p.getInt("ahead_audio_min", 30); set(v) = p.edit().putInt("ahead_audio_min", v).apply()
+    var videoAheadMin: Int get() = p.getInt("ahead_video_min", 10); set(v) = p.edit().putInt("ahead_video_min", v).apply()
+    /** Streaming cache size cap (the LRU cache; offline downloads are not counted). */
+    var cacheMb: Int get() = p.getInt("cache_mb", 1024); set(v) = p.edit().putInt("cache_mb", v).apply()
+    /** Play from the server over mobile data (off: only cached / downloaded media plays there). */
+    var cellularStreaming: Boolean get() = p.getBoolean("cell_stream", true); set(v) = p.edit().putBoolean("cell_stream", v).apply()
+    /** Read ahead (prefetch the queue) over mobile data. */
+    var cellularPrefetch: Boolean get() = p.getBoolean("cell_prefetch", false); set(v) = p.edit().putBoolean("cell_prefetch", v).apply()
+    /** Offline downloads only on unmetered networks. */
+    var downloadsWifiOnly: Boolean get() = p.getBoolean("dl_wifi_only", true); set(v) = p.edit().putBoolean("dl_wifi_only", v).apply()
+
+    companion object {
+        @Volatile private var shared: Prefs? = null
+
+        /** @brief One instance per process: opening EncryptedSharedPreferences is slow. */
+        fun get(ctx: Context): Prefs = shared ?: synchronized(this) {
+            shared ?: Prefs(ctx.applicationContext).also { shared = it }
+        }
+    }
 }
 
 /** @brief Local bookkeeping: which MediaStore items are uploaded, and per-bucket policy. */
@@ -151,8 +259,10 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "cim_family.db", null, 2) {
     }
     fun failures(limit: Int = 50): List<Triple<Long, Int, String>> = readableDatabase.rawQuery(
         "SELECT media_id, attempts, error FROM failures ORDER BY at DESC LIMIT $limit", null).use { c ->
-        val out = ArrayList<Triple<Long, Int, String>>(); while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getInt(1), c.getString(2))); out
+        val out = ArrayList<Triple<Long, Int, String>>(); while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getInt(1), c.getString(2) ?: "")); out
     }
+    /** @brief Forget every failure: the next run tries those files again, without backoff. */
+    fun clearFailures() { writableDatabase.delete("failures", null, null) }
 }
 
 open class ApiException(msg: String) : Exception(msg)
@@ -161,45 +271,65 @@ open class ApiException(msg: String) : Exception(msg)
  *  permitted): retrying will not help until someone changes it on the server. */
 class AccountException(msg: String) : ApiException(msg)
 
-private val ACCOUNT_CODES = setOf("account_disabled", "account_deleted", "no_owner", "forbidden")
+internal val ACCOUNT_CODES = setOf("account_disabled", "account_deleted", "no_owner", "forbidden")
 
 /** @brief Talks to the paired server. Every push is sealed to the server's pinned
  *  key; every read comes back sealed to ours. */
-class Api(private val prefs: Prefs) {
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS).readTimeout(10, TimeUnit.MINUTES).writeTimeout(10, TimeUnit.MINUTES).build()
-    private val base get() = prefs.serverUrl.trimEnd('/') + "/api/family_share/inbound"
+class Api(private val prefs: Prefs, private val baseOverride: String? = null) {
+    internal val http: OkHttpClient get() = HTTP
+    // the paired URL when it answers, else the local end of the remote link (Remote.kt)
+    private val base get() = (baseOverride ?: Remote.base(prefs)) + "/api/family_share/inbound"
 
-    private fun req(path: String) = Request.Builder().url(base + path)
+    internal fun req(path: String): Request.Builder = Request.Builder().url(base + path)
         .header("X-Family-Peer", prefs.deviceName).header("X-Family-Key", prefs.serverKey)
 
-    private fun sealer() = Crypto.Sealer(prefs.privateKey, prefs.serverPub ?: throw ApiException("not paired"))
+    internal fun sealer() = Crypto.Sealer(prefs.privateKey, prefs.serverPub ?: throw ApiException(prefs.str(R.string.error_not_paired)))
 
-    private fun inner(extra: JSONObject): JSONObject = extra
+    internal fun inner(extra: JSONObject): JSONObject = extra
         .put("ts", System.currentTimeMillis() / 1000.0).put("to", prefs.serverId).put("from", prefs.deviceId)
 
     private fun check(r: okhttp3.Response): okhttp3.Response {
-        if (r.code == 401) throw ApiException("server rejected us as '${prefs.deviceName}': that name must match the peer row on the server and the key must be from the server's current pairing code - re-paste it")
-        if (r.code == 404) throw ApiException("server has no family_share endpoint (module off?)")
+        if (r.code == 401) throw ApiException(prefs.str(R.string.error_rejected, prefs.deviceName))
+        if (r.code == 404) throw ApiException(prefs.str(R.string.error_no_endpoint))
         if (r.code == 403) {
             val j = try { JSONObject(r.body?.string() ?: "") } catch (e: Exception) { JSONObject() }
-            val msg = j.optString("error", "refused by the server")
+            val msg = j.optString("error", prefs.str(R.string.error_refused))
             if (j.optString("error_code") in ACCOUNT_CODES) throw AccountException(msg)
-            throw ApiException("server answered 403: $msg")
+            throw ApiException(prefs.str(R.string.error_server_answered, 403, msg))
         }
         if (r.code >= 400) {
             val body = try { JSONObject(r.body?.string() ?: "").optString("error") } catch (e: Exception) { "" }
-            throw ApiException("server answered ${r.code}: $body")
+            throw ApiException(prefs.str(R.string.error_server_answered, r.code, body))
         }
         return r
     }
 
-    private fun openSealed(r: okhttp3.Response): Pair<ByteArray, String> {
+    internal fun openSealed(r: okhttp3.Response): Pair<ByteArray, String> {
         val env = r.header("X-Family-Env") ?: throw ApiException("unsealed response from server")
         val opener = Crypto.Opener(prefs.privateKey, prefs.serverPub!!, JSONObject(env))
         val data = r.body?.bytes() ?: ByteArray(0)
-        return opener.openBytes(data) to (r.header("X-Family-Mime") ?: "application/octet-stream")
+        return try { opener.openBytes(data) to (r.header("X-Family-Mime") ?: "application/octet-stream") }
+        catch (e: CryptoException) { throw ApiException(keyTrouble(e)) }
     }
+
+    /**
+     * @brief Why a sealed answer didn't open, in words: the server seals to the key it has
+     * pinned for this phone, so if that isn't this phone's key (the app was reinstalled,
+     * or paired again from an old code without sending the server its new half) nothing
+     * will ever open: "pair again". The same keys on both ends means the answer was
+     * damaged on the way (a proxy, a dropped connection): trying again helps.
+     */
+    internal fun keyTrouble(e: CryptoException): String = try {
+        val j = ping()
+        val theirs = j.optString("peer_fingerprint")
+        val mine = Crypto.fingerprint(prefs.publicKey)
+        when {
+            theirs.isNotEmpty() && theirs != mine -> prefs.str(R.string.error_key_mismatch, theirs, mine)
+            j.optString("fingerprint").isNotEmpty() && prefs.serverPub != null &&
+                j.optString("fingerprint") != Crypto.fingerprint(prefs.serverPub!!) -> prefs.str(R.string.error_server_key_changed)
+            else -> prefs.str(R.string.error_damaged_reply, e.message)
+        }
+    } catch (x: Exception) { e.message ?: "decryption failed" }
 
     /** @brief Reachability + key check; also records which account the server runs us as. */
     fun ping(): JSONObject = http.newCall(req("/ping").get().build()).execute().use { r ->
@@ -274,5 +404,11 @@ class Api(private val prefs: Prefs) {
         val opener = Crypto.Opener(prefs.privateKey, prefs.serverPub!!, JSONObject(env))
         dst.outputStream().use { out -> opener.openStream(r.body!!.byteStream(), out) }
         r.header("X-Family-Mime") ?: "application/octet-stream"
+    }
+
+    companion object {
+        /** One connection pool for every Api / ApiV2 instance. */
+        private val HTTP: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS).readTimeout(10, TimeUnit.MINUTES).writeTimeout(10, TimeUnit.MINUTES).build()
     }
 }

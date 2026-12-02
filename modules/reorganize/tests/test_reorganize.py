@@ -198,3 +198,118 @@ def test_scope_and_nothing_to_undo(client, host, upload, templates):
     assert r.status_code == 404
     t = client.get("/api/reorganize/tokens").get_json()
     assert t["success"] and "year" in t["tokens"] and t["templates"]["image"] == "{year}"
+
+
+def test_per_library_templates_and_scope(app, client, host, upload, templates):
+    """Each library has its own template inside its own folder, an empty one leaves the
+    library alone, and a run scoped to one library touches nothing else."""
+    host.register_library_section("reolib", label="Reo", kinds={"image"})
+    saved = host.config.get("reorganize_library_templates")
+    try:
+        templates(template_image="{year}")
+        inside = upload("in.png", seed=81, folder="reolib/loose")
+        outside = upload("out.png", seed=82, folder=FOLDER + "/lib")
+        _set_date(host, inside, "2019-05-01"); _set_date(host, outside, "2018-02-01")
+        t = client.get("/api/reorganize/tokens").get_json()
+        assert {"reolib", "photos"} <= {lib["id"] for lib in t["libraries"]}
+        assert t["library_templates"]["reolib"] == ""                  # no default: left alone
+        j = _post(client, "/api/reorganize/preview", {"library": "reolib"})
+        assert [i["from"] for i in j["items"]] == [inside]
+        assert not j["items"][0]["changed"] and j["items"][0]["reason"] == "library not organized"
+        # an unsaved edit previews inside the library's folder
+        j = _post(client, "/api/reorganize/preview", {"library": "reolib",
+                                                      "templates": {"libraries": {"reolib": "{year}"}}})
+        moved_to = "reolib/2019/" + os.path.basename(inside)
+        assert j["items"][0]["to"] == moved_to
+        host.set_config("reorganize_library_templates", {"reolib": "{year}"}, save=False)
+        # the photos scope never sees the library's files
+        j = _post(client, "/api/reorganize/preview", {"library": "photos", "folder": FOLDER})
+        assert outside in [i["from"] for i in j["items"]] and inside not in [i["from"] for i in j["items"]]
+        j = _post(client, "/api/reorganize/run", {"library": "reolib", "sync": True, "dry_run": False})
+        assert j["status"]["moved"] == 1
+        assert os.path.exists(_media(moved_to)) and os.path.exists(_media(outside))
+        _cleanup(client, [moved_to, outside])
+    finally:
+        host.set_config("reorganize_library_templates", saved, save=False)
+        app.mt.unregister_library_section("reolib")
+        host._refresh_section_filter()
+
+
+def test_a_photos_template_never_moves_files_into_a_library(client, host, upload, templates):
+    """Music/ is the music library in any case; a per-kind template pointing there leaves
+    the file where it is (songs are organized by the music library's own template)."""
+    templates(template_image="Music/{year}")
+    fn = upload("intolib.png", seed=91, folder=FOLDER + "/x")
+    j = _post(client, "/api/reorganize/preview", {"filenames": [fn]})
+    assert not j["items"][0]["changed"] and "music library" in j["items"][0]["reason"]
+    _cleanup(client, [fn])
+
+
+def test_audio_default_is_not_the_music_library():
+    from modules.reorganize import module as rm
+    assert not rm._DEFAULT_TEMPLATES["audio"].lower().startswith("music")
+
+
+def test_library_sidecars_follow_their_items(app, client, host, templates):
+    """In a library only the items (tracks) are placed by the template; cover art, artist
+    pictures and .lrc / .cue files follow them as song, album or artist sidecars - a
+    folder.jpg has no artist or album, and used to land in "Unknown artist/Unknown album"."""
+    import shutil
+    host.register_library_section("reomus", label="Reo music", kinds={"audio", "image", "book"},
+                                  sidecars={".cue", ".lrc", ".log"})
+    root = os.path.join(host.media_dir, "reomus")
+    files = {
+        "reomus/Cellos/Album (copy)/01 Song.flac": b"fLaC", "reomus/Cellos/Album (copy)/01 Song.lrc": b"[00:01]x",
+        "reomus/Cellos/Album (copy)/01 Song.jpg": b"jpg",
+        "reomus/Cellos/Album (copy)/01 Song.xmp": b"<x/>", "reomus/Cellos/Album (copy)/02 Other.flac": b"fLaC",
+        "reomus/Cellos/Album (copy)/Folder.jpg": b"jpg", "reomus/Cellos/Album (copy)/album.cue": b"FILE",
+        "reomus/Cellos/backdrop.jpg": b"jpg", "reomus/Lonely/poster.jpg": b"jpg"}
+    saved = host.config.get("reorganize_library_templates")
+    try:
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(host.media_dir, rel)), exist_ok=True)
+            with open(os.path.join(host.media_dir, rel), "wb") as f:
+                f.write(data)
+        host.set_config("reorganize_library_templates", {"reomus": "Sorted/{name}"}, save=False)
+        pick = ["reomus/Cellos/Album (copy)/01 Song.flac", "reomus/Cellos/Album (copy)/02 Other.flac",
+                "reomus/Cellos/Album (copy)/Folder.jpg", "reomus/Cellos/Album (copy)/01 Song.jpg", "reomus/Cellos/backdrop.jpg", "reomus/Lonely/poster.jpg"]
+        j = _post(client, "/api/reorganize/preview", {"filenames": pick})
+        got = {i["from"]: i for i in j["items"]}
+        track = got["reomus/Cellos/Album (copy)/01 Song.flac"]["to"]          # the name is cleaned
+        assert track.startswith("reomus/Sorted/01") and track.endswith(".flac")
+        # album sidecars: where the folder's tracks go (the .cue was found on disk)
+        assert got["reomus/Cellos/Album (copy)/Folder.jpg"]["to"] == "reomus/Sorted/Folder.jpg"
+        assert got["reomus/Cellos/Album (copy)/album.cue"]["to"] == "reomus/Sorted/album.cue"
+        # a song sidecar keeps to its track, under the track's new name; .xmp / .lrc are
+        # carried by the track's own move (the core's related files)
+        assert got["reomus/Cellos/Album (copy)/01 Song.jpg"]["to"] == track[:-len(".flac")] + ".jpg"
+        for own in ("01 Song.xmp", "01 Song.lrc"):
+            e = got["reomus/Cellos/Album (copy)/" + own]
+            assert not e["changed"] and e["reason"] == "moves with its item", e
+        # nothing beside it to follow: left alone; "Unknown artist" is never invented
+        assert not got["reomus/Lonely/poster.jpg"]["changed"]
+        assert not any("Unknown" in i["to"] for i in j["items"])
+        # the artist picture: the tracks below it go to reomus/Sorted, whose parent is the
+        # section folder itself - no artist level to follow, so it stays
+        assert not got["reomus/Cellos/backdrop.jpg"]["changed"]
+        # with an artist level in the template it follows the artist folder
+        host.set_config("reorganize_library_templates", {"reomus": "ArtistX/AlbumY/{name}"}, save=False)
+        got = {i["from"]: i for i in _post(client, "/api/reorganize/preview", {"filenames": pick})["items"]}
+        assert got["reomus/Cellos/backdrop.jpg"]["to"] == "reomus/ArtistX/backdrop.jpg"
+        assert got["reomus/Cellos/Album (copy)/Folder.jpg"]["to"] == "reomus/ArtistX/AlbumY/Folder.jpg"
+        # a run moves the album together, sidecars included, all planned before anything moves
+        j = _post(client, "/api/reorganize/run", {"filenames": pick, "sync": True, "dry_run": False})
+        assert not j["status"]["errors"], j["status"]["errors"]
+        stem = os.path.splitext(os.path.basename(track))[0]
+        for rel in (f"ArtistX/AlbumY/{stem}.flac", f"ArtistX/AlbumY/{stem}.lrc", f"ArtistX/AlbumY/{stem}.xmp",
+                    f"ArtistX/AlbumY/{stem}.jpg",
+                    "ArtistX/AlbumY/Folder.jpg", "ArtistX/AlbumY/album.cue", "ArtistX/backdrop.jpg"):
+            assert os.path.exists(os.path.join(root, rel)), rel
+        assert os.path.exists(os.path.join(root, "Lonely", "poster.jpg"))
+    finally:
+        host.set_config("reorganize_library_templates", saved, save=False)
+        shutil.rmtree(root, ignore_errors=True)
+        db = host.db()
+        db.execute("DELETE FROM files WHERE rel_path LIKE 'reomus/%'"); db.commit()
+        app.mt.unregister_library_section("reomus")
+        host._refresh_section_filter()

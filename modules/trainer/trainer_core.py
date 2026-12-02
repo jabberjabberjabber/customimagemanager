@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 
+from concurrent.futures import ThreadPoolExecutor
+import re
 import cv2
 import requests
 import yaml
@@ -48,6 +50,34 @@ def _bind(host):
         "populate_model_selector": c.refresh_model_groups, "_clamp_box": common.clamp_box,
         "_detect_obb_or_box": c.detect_boxes,
     })
+
+
+def tr(key, **params):
+    """! @brief This module's text `key` ("trainer.<key>" in locales/) in the request's
+    language."""
+    return HOST.core.t("trainer." + key, None, **params)
+
+
+def _is_still(abs_path):
+    """! @brief A member a detector trains / validates on: a still image in any stored
+    format (.jxl, or .webp / .png / .jpg when Settings > Media keeps or converts to
+    those); videos are skipped."""
+    return bool(abs_path) and os.path.exists(abs_path) and HOST.media.is_image(abs_path) \
+        and not HOST.media.is_video(abs_path)
+
+
+def _write_jpg(src_abs, jpg):
+    """! @brief Decode a stored still (any format) to a training jpg. @return True when written."""
+    img = read_jxl(src_abs)
+    if img is None:
+        return False
+    if img.ndim == 2:
+        bgr = img
+    elif img.shape[2] == 4:
+        bgr = cv2.cvtColor(img, cv2.COLOR_RGBA2BGR)
+    else:
+        bgr = img[:, :, 2::-1]
+    return bool(cv2.imwrite(jpg, bgr))
 
 
 def yolo_train_worker(abs_folder: str, dataset_dir: str, yaml_path: str,
@@ -199,7 +229,6 @@ def _list_runs(set_name):
     """! @brief Every training run of this set, oldest first: the legacy unnumbered
     set_<safe> run (n=0) and each set_<safe>_train_<n>. Each carries its
     cim_run.json (what it was trained on) and validation.json (last score)."""
-    import re
     safe = _set_safe(set_name)
     pat = re.compile(r"^set_" + re.escape(safe) + r"(?:_train_(\d+))?$")
     out = []
@@ -235,7 +264,7 @@ def trainer_runs():
     """! @brief GET ?set= -> this set's runs (progression), newest last."""
     set_name = (request.args.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     runs = _list_runs(set_name)
     for r in runs:
         r.pop("dir", None)
@@ -245,6 +274,21 @@ def trainer_runs():
 
 def _set_work_reldir(set_name):
     return f"{TRAIN_SETS_DIR}/{_set_safe(set_name)}/input"
+
+
+def _to_jpg(src, jpg):
+    """! @brief A training copy of one member as .jpg: djxl for .jxl (fast, exact),
+    else decode whatever the still is (members kept as uploaded: png, webp, ...)."""
+    if src.lower().endswith(".jxl"):
+        subprocess.run(['djxl', src, jpg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.exists(jpg):
+            return True
+    img = read_jxl(src)
+    if img is None:
+        return False
+    if img.ndim == 3 and img.shape[2] >= 3:
+        img = img[:, :, 2::-1]                    # read_image is RGB(A); cv2 writes BGR
+    return bool(cv2.imwrite(jpg, img))
 
 
 def _copy_into_set(set_name, src_rel):
@@ -258,8 +302,14 @@ def _copy_into_set(set_name, src_rel):
     work_absdir = get_safe_path(MEDIA_DIR, work_reldir)
     os.makedirs(work_absdir, exist_ok=True)
     bn = os.path.basename(src_rel)
+    stem, ext = os.path.splitext(bn)
     work_rel = f"{work_reldir}/{bn}"
     work_abs = get_safe_path(MEDIA_DIR, work_rel)
+    i = 2
+    while os.path.exists(work_abs):          # same basename from another folder
+        work_rel = f"{work_reldir}/{stem}_{i}{ext}"
+        work_abs = get_safe_path(MEDIA_DIR, work_rel)
+        i += 1
     try:
         shutil.copy2(src_abs, work_abs)
         # bring along sibling label/sidecar so existing boxes come with the copy
@@ -346,7 +396,7 @@ def trainer_sets():
 def trainer_set_members():
     name = (request.args.get("set", "") or "").strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     classes = request.args.getlist("class") or None
     meta = ts.get_meta(_db(), name)
     files = _member_entries(name, want_classes=classes)
@@ -357,7 +407,7 @@ def trainer_set_members():
 def trainer_set_delete():
     name = (request.args.get("set", "") or (request.json or {}).get("set", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.delete_set(_db(), name)
     _remove_set_workdir(name)      # drop the isolated copies too
     return jsonify({"success": True})
@@ -367,7 +417,7 @@ def trainer_gallery_safe():
     d = request.json or {}
     name = (d.get("set") or "").strip()
     if not name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.set_meta(_db(), name, gallery_safe=bool(d.get("gallery_safe")))
     return jsonify({"success": True, "gallery_safe": bool(d.get("gallery_safe"))})
 
@@ -381,9 +431,9 @@ def trainer_preset_save():
     name = (d.get("name") or "").strip()
     settings = d.get("settings")
     if not name:
-        return jsonify({"success": False, "error": "preset name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.preset_required")}), 400
     if not isinstance(settings, dict):
-        return jsonify({"success": False, "error": "settings must be an object"}), 400
+        return jsonify({"success": False, "error": tr("msg.settings_object")}), 400
     try:
         ts.save_preset(_db(), name, settings)
     except ValueError as e:
@@ -394,7 +444,7 @@ def trainer_preset_save():
 def trainer_preset_delete():
     name = (request.args.get("name", "") or (request.json or {}).get("name", "")).strip()
     if not name:
-        return jsonify({"success": False, "error": "preset name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.preset_required")}), 400
     ts.delete_preset(_db(), name)
     return jsonify({"success": True})
 
@@ -404,7 +454,7 @@ def trainer_checked():
     name = (d.get("set") or "").strip()
     src = (d.get("rel_path") or "").strip()   # may be work_path or src; match either
     if not name or not src:
-        return jsonify({"success": False, "error": "set + rel_path required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_rel_required")}), 400
     # rel_path from the grid is the work copy; map it back to the member's source
     matched = None
     for rec in ts.member_records(_db(), name):
@@ -415,41 +465,355 @@ def trainer_checked():
     return jsonify({"success": True})
 
 
+def trainer_folders():
+    """! @brief GET -> every library folder with media, and how many images sit at or
+    below it, for the 'copy a folder into a new set' picker."""
+    media = (request.args.get("media") or "image")
+    kinds = {"image"} if media == "image" else {"image", "video"}
+    return jsonify({"success": True, "folders": ts.list_folders(_db(), kinds)})
+
+
 def trainer_select():
     """! @brief Pick N images by strategy, COPY each into the set's isolated input folder
     (media/.training_sets/<set>/input/), and store both source and work paths.
-    Editing the set never touches the gallery original."""
+    Editing the set never touches the gallery original.
+
+    Optional: `folder` limits picks to that folder (and below), `all` (or n <= 0
+    with a folder) takes every image there, `name` names the new set."""
     d = request.json or {}
     strategy = d.get("strategy", "random")
     if strategy not in ts.STRATEGIES:
-        return jsonify({"success": False, "error": f"unknown strategy {strategy!r}"}), 400
+        return jsonify({"success": False, "error": tr("msg.unknown_strategy", name=repr(strategy))}), 400
     try:
-        n = max(0, int(d.get("n", 0)))
+        n = max(0, int(d.get("n") or 0))
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "n must be an integer"}), 400
+        return jsonify({"success": False, "error": tr("msg.n_integer")}), 400
+    folder = (d.get("folder") or "").strip().strip("/")
+    if d.get("all") or (folder and n <= 0):
+        n = 10 ** 9
     exclude_all_sets = bool(d.get("exclude_all_sets", True))
     media = (d.get("media") or "image")
     kinds = {"image"} if media == "image" else {"image", "video"}
     gallery_safe = bool(d.get("gallery_safe", False))
+    name = (d.get("name") or "").strip()
+    if name and ts.set_exists(_db(), name):
+        return jsonify({"success": False, "error": tr("msg.set_exists", name=repr(name))}), 400
+    if not name and folder:                  # importing a folder: name the set after it
+        base = folder.rsplit("/", 1)[-1]
+        name, i = base, 2
+        while ts.set_exists(_db(), name):
+            name, i = f"{base} {i}", i + 1
     try:
-        name = ts.next_set_name(_db())
+        name = name or ts.next_set_name(_db())
         picks = ts.select(_db(), strategy, n, exclude_all_sets=exclude_all_sets, kinds=kinds,
-                          iter_emb=(HOST.get_service("embedding") or {}).get("iter_embeddings_ordered"))
+                          iter_emb=(HOST.get_service("embedding") or {}).get("iter_embeddings_ordered"),
+                          folder=folder or None)
+        if not picks:
+            return jsonify({"success": False, "error": tr("msg.no_match") +
+                            (tr("msg.no_match_in", folder=folder) if folder else "") +
+                            (tr("msg.no_match_in_sets") if exclude_all_sets else "")}), 400
         ts.create_set(_db(), name)
         ts.set_meta(_db(), name, gallery_safe=gallery_safe)
         # Copy each pick into the isolated folder; store rel->work mapping.
         work_map = {}
-        for rp in picks:
+        for i, rp in enumerate(picks):
             wp = _copy_into_set(name, rp)
             if wp:
                 work_map[rp] = wp
+            if i % 25 == 0:
+                HOST.set_status(f"Copying into {name}: {i}/{len(picks)}")
         ts.keep(_db(), name, picks, work_paths_map=work_map)
+        HOST.set_status("Ready.")
     except Exception as e:
         training_logger.error(f"select failed: {e}")
         return jsonify({"success": False, "error": str(e)}), 500
-    return jsonify({"success": True, "set": name, "strategy": strategy,
+    return jsonify({"success": True, "set": name, "strategy": strategy, "folder": folder,
                     "gallery_safe": gallery_safe,
                     "count": len(picks), "files": _member_entries(name)})
+
+
+def trainer_rename():
+    """! @brief Rename a set: DB rows, its isolated folder (work_paths follow), and
+    its training-run folders, so validation still finds its models."""
+    d = request.json or {}
+    old = (d.get("set") or "").strip()
+    new = (d.get("name") or "").strip()
+    if not old or not new:
+        return jsonify({"success": False, "error": tr("msg.set_name_required")}), 400
+    if old == new:
+        return jsonify({"success": True, "set": new})
+    if not ts.set_exists(_db(), old):
+        return jsonify({"success": False, "error": tr("msg.unknown_set", name=repr(old))}), 404
+    if _JOBS_BY_SET.get(old):
+        return jsonify({"success": False, "error": tr("msg.al_running")}), 409
+    try:
+        ts.rename_set(_db(), old, new)
+    except ValueError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    so, sn = _set_safe(old), _set_safe(new)
+    if so != sn:
+        src = get_safe_path(MEDIA_DIR, f"{TRAIN_SETS_DIR}/{so}")
+        dst = get_safe_path(MEDIA_DIR, f"{TRAIN_SETS_DIR}/{sn}")
+        if src and dst and os.path.isdir(src):
+            if os.path.exists(dst):
+                shutil.rmtree(dst, ignore_errors=True)    # stale leftovers of a deleted set
+            shutil.move(src, dst)
+        db = _db()
+        op, np_ = f"{TRAIN_SETS_DIR}/{so}/", f"{TRAIN_SETS_DIR}/{sn}/"
+        for rec in ts.member_records(db, new):
+            wp = rec["work_path"] or ""
+            if wp.startswith(op):
+                db.execute("UPDATE training_set_members SET work_path=? WHERE set_name=? AND rel_path=?",
+                           (np_ + wp[len(op):], new, rec["rel_path"]))
+        db.commit()
+        pat = re.compile(r"^set_" + re.escape(so) + r"((?:_train_\d+)?)$")
+        for _backend, root in _run_dirs():
+            if not os.path.isdir(root):
+                continue
+            for nm in os.listdir(root):
+                m = pat.match(nm)
+                if m:
+                    tgt = os.path.join(root, f"set_{sn}{m.group(1)}")
+                    if not os.path.exists(tgt):
+                        os.rename(os.path.join(root, nm), tgt)
+        w = ts.get_meta(_db(), new).get("weights")
+        if w:
+            w2 = re.sub(r"([\\/])set_" + re.escape(so) + r"((?:_train_\d+)?)([\\/])",
+                        lambda m: f"{m.group(1)}set_{sn}{m.group(2)}{m.group(3)}", w)
+            if w2 != w:
+                ts.set_meta(_db(), new, weights=w2)
+    return jsonify({"success": True, "set": new})
+
+
+# -- VLM auto-label: "find the blue tube" over a whole set --------------------
+# One ad-hoc prompt, no saved AI action needed. Every member's work copy is sent
+# to the vision LLM; the boxes it returns are written under one class name.
+# Runs on a background thread; the UI polls /api/trainer/autolabel?job=.
+_JOBS = {}            # job id -> state dict
+_JOBS_BY_SET = {}     # set name -> running job id
+_JOBS_LOCK = threading.Lock()
+
+
+def _label_from_prompt(prompt):
+    p = re.sub(r"^\s*(please\s+)?(find|locate|detect|box|mark|identify|show)\s+"
+               r"(me\s+)?((the|all|every|each|any)\s+(of\s+the\s+)?)?", "", prompt, flags=re.I)
+    p = re.sub(r"[.?!]+$", "", p).strip()
+    return p or prompt.strip()
+
+
+def _autolabel_prompt(prompt, label):
+    return (f"{prompt.strip()}\n\nDraw one tight bounding box around EVERY instance of "
+            f"this in the image, using class_name \"{label}\". If there are none, return an "
+            f"empty boxes list. Do not box anything else.")
+
+
+def _autolabel_one(job, rel):
+    """! @brief Run the prompt on one work copy and merge the boxes in."""
+    fp = get_safe_path(MEDIA_DIR, rel)
+    if not fp or not os.path.exists(fp):
+        raise RuntimeError("missing")
+    meta = read_metadata(fp) or {}
+    regions = list(meta.get("regions", []) or [])
+    label = job["label"]
+    has_label = any((r.get("class_name") or "").strip() == label and not _is_debug(r) for r in regions)
+    if job["mode"] == "skip" and has_label:
+        return "skipped", 0
+    img = read_jxl(fp)
+    if img is None:
+        raise RuntimeError("decode failed")
+    llm = HOST.get_service("llm")
+    boxes = llm["call"](job["full_prompt"], HOST.core.to_bgr(img), "boxes") or []
+    new = []
+    for b in boxes:
+        cb = _clamp_box(b)
+        if cb:
+            new.append({"class_name": label, "cx": cb["cx"], "cy": cb["cy"],
+                        "w": cb["w"], "h": cb["h"], "confirmed": job["confirm"]})
+    if job["mode"] == "replace":
+        regions = [r for r in regions if _is_debug(r) or (r.get("class_name") or "").strip() != label]
+    elif not new:
+        return "none", 0
+    regions += new
+    if not update_file(fp, set={"regions": regions}, meta=meta).get("success"):
+        raise RuntimeError("write failed")
+    return ("boxed" if new else "none"), len(new)
+
+
+def _autolabel_worker(job_id):
+    job = _JOBS[job_id]
+
+    def one(rel):
+        if job["cancel"]:
+            return
+        try:
+            res, nb = _autolabel_one(job, rel)
+            with _JOBS_LOCK:
+                job[res] += 1
+                job["boxes"] += nb
+        except Exception as e:
+            with _JOBS_LOCK:
+                job["errors"] += 1
+                if len(job["error_list"]) < 20:
+                    job["error_list"].append(f"{os.path.basename(rel)}: {e}")
+            training_logger.error(f"autolabel {rel}: {e}")
+        with _JOBS_LOCK:
+            job["done"] += 1
+        HOST.set_status(f"Auto-label '{job['label']}' on {job['set']}: {job['done']}/{job['total']}")
+
+    try:
+        workers = max(1, int(state.get("oai_concurrency") or 1))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            list(ex.map(one, job["paths"]))
+    finally:
+        job["running"] = False
+        job["finished"] = time.time()
+        with _JOBS_LOCK:
+            _JOBS_BY_SET.pop(job["set"], None)
+        HOST.set_status(f"Auto-label '{job['label']}' {'cancelled' if job['cancel'] else 'done'}: "
+                        f"{job['boxes']} boxes on {job['boxed']} images")
+
+
+def _job_view(job):
+    return {k: v for k, v in job.items() if k not in ("paths", "full_prompt")}
+
+
+def trainer_autolabel_start():
+    """! @brief POST {set, prompt, label?, mode: skip|replace|add, confirm, only?}.
+    Starts the VLM over the set's members (or just `only` = [work paths])."""
+    d = request.json or {}
+    set_name = (d.get("set") or "").strip()
+    prompt = (d.get("prompt") or "").strip()
+    if not set_name or not prompt:
+        return jsonify({"success": False, "error": tr("msg.set_prompt_required")}), 400
+    llm = HOST.get_service("llm")
+    if not llm:
+        return jsonify({"success": False, "error": tr("msg.no_vlm")}), 400
+    if not (state.get("oai_endpoint") or "").strip() or not (state.get("oai_model") or "").strip():
+        return jsonify({"success": False, "error": tr("msg.no_endpoint")}), 400
+    label = (d.get("label") or "").strip() or _label_from_prompt(prompt)
+    mode = d.get("mode") if d.get("mode") in ("skip", "replace", "add") else "skip"
+    paths = ts.work_paths(_db(), set_name)
+    only = d.get("only")
+    if isinstance(only, list) and only:
+        want = {p for p in only if isinstance(p, str)}
+        paths = [p for p in paths if p in want]
+    if not paths:
+        return jsonify({"success": False, "error": tr("msg.no_images")}), 400
+    with _JOBS_LOCK:
+        if _JOBS_BY_SET.get(set_name):
+            return jsonify({"success": False, "error": tr("msg.al_already"),
+                            "job": _JOBS_BY_SET[set_name]}), 409
+        job_id = f"al{int(time.time() * 1000)}"
+        _JOBS[job_id] = {"id": job_id, "set": set_name, "prompt": prompt, "label": label,
+                         "mode": mode, "confirm": bool(d.get("confirm", True)),
+                         "full_prompt": _autolabel_prompt(prompt, label), "paths": paths,
+                         "total": len(paths), "done": 0, "boxed": 0, "none": 0, "skipped": 0,
+                         "boxes": 0, "errors": 0, "error_list": [], "running": True,
+                         "cancel": False, "started": time.time(), "finished": None}
+        _JOBS_BY_SET[set_name] = job_id
+    classes = state.get("classes")
+    if isinstance(classes, list) and label not in classes:
+        classes.append(label)
+        try:
+            HOST.core.save_classes()
+        except Exception as e:
+            training_logger.warning(f"autolabel save_classes: {e}")
+    threading.Thread(target=_autolabel_worker, args=(job_id,), daemon=True).start()
+    return jsonify({"success": True, "job": _job_view(_JOBS[job_id])})
+
+
+def trainer_autolabel_status():
+    """! @brief GET ?job= (or ?set= for that set's running job) -> progress."""
+    job_id = (request.args.get("job") or "").strip()
+    if not job_id:
+        job_id = _JOBS_BY_SET.get((request.args.get("set") or "").strip(), "")
+    job = _JOBS.get(job_id)
+    if not job:
+        return jsonify({"success": True, "job": None})
+    return jsonify({"success": True, "job": _job_view(job)})
+
+
+def trainer_autolabel_cancel():
+    d = request.json or {}
+    job = _JOBS.get((d.get("job") or "").strip()) or \
+        _JOBS.get(_JOBS_BY_SET.get((d.get("set") or "").strip(), ""))
+    if job:
+        job["cancel"] = True
+    return jsonify({"success": True})
+
+
+def trainer_label_summary():
+    """! @brief GET ?set= -> [{label, boxes, images}] over the set's non-debug boxes,
+    so the auto-label panel shows what each prompt has produced."""
+    set_name = (request.args.get("set") or "").strip()
+    if not set_name:
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
+    agg = {}
+    for wp in ts.work_paths(_db(), set_name):
+        fp = get_safe_path(MEDIA_DIR, wp)
+        if not fp or not os.path.exists(fp):
+            continue
+        seen = set()
+        for r in (read_metadata(fp) or {}).get("regions", []) or []:
+            nm = (r.get("class_name") or "").strip()
+            if not nm or _is_debug(r):
+                continue
+            a = agg.setdefault(nm, {"label": nm, "boxes": 0, "images": 0, "unconfirmed": 0})
+            a["boxes"] += 1
+            if not r.get("confirmed", True):
+                a["unconfirmed"] += 1
+            if nm not in seen:
+                seen.add(nm)
+                a["images"] += 1
+    return jsonify({"success": True, "labels": sorted(agg.values(), key=lambda a: a["label"].lower())})
+
+
+def trainer_label_edit():
+    """! @brief POST {set, label, action: rename|confirm|delete, to?} applied to that
+    label's boxes on every member of the set (work copies only)."""
+    d = request.json or {}
+    set_name = (d.get("set") or "").strip()
+    label = (d.get("label") or "").strip()
+    action = d.get("action")
+    to = (d.get("to") or "").strip()
+    if not set_name or not label or action not in ("rename", "confirm", "delete"):
+        return jsonify({"success": False, "error": tr("msg.label_edit_required")}), 400
+    if action == "rename" and not to:
+        return jsonify({"success": False, "error": tr("msg.new_name_required")}), 400
+    if _JOBS_BY_SET.get(set_name):
+        return jsonify({"success": False, "error": tr("msg.al_running")}), 409
+    changed = 0
+    for wp in ts.work_paths(_db(), set_name):
+        fp = get_safe_path(MEDIA_DIR, wp)
+        if not fp or not os.path.exists(fp):
+            continue
+        meta = read_metadata(fp) or {}
+        regions = list(meta.get("regions", []) or [])
+        out, hit = [], False
+        for r in regions:
+            if _is_debug(r) or (r.get("class_name") or "").strip() != label:
+                out.append(r); continue
+            hit = True
+            if action == "delete":
+                continue
+            r = dict(r)
+            if action == "rename":
+                r["class_name"] = to
+            else:
+                r["confirmed"] = True
+            out.append(r)
+        if hit:
+            update_file(fp, set={"regions": out}, meta=meta)
+            changed += 1
+    if action == "rename":
+        classes = state.get("classes")
+        if isinstance(classes, list) and to not in classes:
+            classes.append(to)
+            try:
+                HOST.core.save_classes()
+            except Exception:
+                pass
+    return jsonify({"success": True, "images": changed})
 
 
 def trainer_keep():
@@ -457,7 +821,7 @@ def trainer_keep():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     paths = [p for p in (d.get("paths") or []) if isinstance(p, str)]
     total = ts.keep(_db(), set_name, paths)
     return jsonify({"success": True, "added": len(paths), "count": total})
@@ -468,7 +832,7 @@ def trainer_clear():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     ts.clear(_db(), set_name)
     return jsonify({"success": True})
 
@@ -478,7 +842,7 @@ def trainer_remove():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     paths = [p for p in (d.get("paths") or []) if isinstance(p, str)]
     ts.remove(_db(), set_name, paths)
     return jsonify({"success": True, "removed": len(paths)})
@@ -523,7 +887,7 @@ def trainer_boxes():
     fn = (d.get("filename") or "").strip()
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."}), 404
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)}), 404
 
     if action == "read":
         regions = (read_metadata(fp) or {}).get("regions", []) or []
@@ -548,10 +912,10 @@ def trainer_boxes():
             clean.append(row)
         ok = update_file(fp, set={"regions": clean}, meta=meta).get("success")
         if not ok:
-            return jsonify({"success": False, "error": "write failed"}), 500
+            return jsonify({"success": False, "error": tr("msg.write_failed")}), 500
         return jsonify({"success": True, "count": len(clean)})
 
-    return jsonify({"success": False, "error": f"unknown action {action!r}"}), 400
+    return jsonify({"success": False, "error": tr("msg.unknown_action", name=repr(action))}), 400
 
 
 def trainer_validate():
@@ -562,18 +926,18 @@ def trainer_validate():
     d = request.json or {}
     set_name = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
 
     runs = _list_runs(set_name)
     want_run = (d.get("run") or "").strip()
     run = next((r for r in runs if r["run"] == want_run), None) if want_run else None
     if want_run and not run:
-        return jsonify({"success": False, "error": f"unknown run {want_run!r}"}), 400
+        return jsonify({"success": False, "error": tr("msg.unknown_run", name=repr(want_run))}), 400
     weights = run["weights"] if run else (ts.get_meta(_db(), set_name).get("weights")
                                           or state.get("trainer_last_weights"))
     if not weights or not os.path.exists(weights):
         return jsonify({"success": False,
-                        "error": "No trained model for this set yet - train first."}), 400
+                        "error": tr("msg.no_model")}), 400
     if not run:
         run = next((r for r in runs if os.path.abspath(r["weights"]) == os.path.abspath(weights)), None)
     run_name = run["run"] if run else os.path.basename(os.path.dirname(os.path.dirname(weights)))
@@ -623,8 +987,7 @@ def trainer_validate():
         fp = get_safe_path(MEDIA_DIR, rp)
         if not fp or not os.path.exists(fp):
             continue
-        base = os.path.splitext(fp)[0]
-        if not os.path.exists(base + ".jxl"):     # stills only; skip video members
+        if not HOST.media.is_image(fp):           # stills only (any format); skip video members
             continue
         img = read_jxl(fp)
         if img is None:
@@ -713,7 +1076,7 @@ def trainer_apply_prediction():
     fn = (d.get("filename") or "").strip()
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "not found"}), 404
+        return jsonify({"success": False, "error": HOST.core.t("errors.not_found", None)}), 404
     accepted = d.get("regions") or []
     scope = d.get("classes")
     if isinstance(scope, list) and scope:
@@ -754,7 +1117,7 @@ def train():
     d          = request.json or {}
     set_name   = (d.get("set") or "").strip()
     if not set_name:
-        return jsonify({"success": False, "error": "set name required"}), 400
+        return jsonify({"success": False, "error": tr("msg.set_required")}), 400
     cfg        = dict(d.get("cfg") or {})
     # Training backend: "yolo" (default, unchanged) or "mayaku" (COCO-format).
     # Adds bonus Mayaku support without touching the YOLO path.
@@ -813,8 +1176,8 @@ def train():
         if not abs_path:
             continue
         base = os.path.splitext(abs_path)[0]
-        if not os.path.exists(base + ".jxl"):
-            skipped_video += 1
+        if not os.path.exists(abs_path) or not HOST.media.is_image(abs_path):
+            skipped_video += 1                     # stills in any format; video members skipped
             continue
         regions = (read_metadata(abs_path) or {}).get("regions", []) or []
         keep = []
@@ -831,12 +1194,11 @@ def train():
         keep, dups = tv.split_dups(keep)   # double-tagged object -> train on it once
         n_dup_skipped += len(dups)
         if keep:
-            labelled.append((base, os.path.basename(base), keep))
+            labelled.append((abs_path, os.path.basename(base), keep))   # (source image, name, boxes)
 
     if not labelled:
         HOST.set_status("No matching labelled images in this set!")
-        msg = ("No boxes of the selected class(es) in this set."
-               if want_set else "No labelled still images in this set. Draw boxes first.")
+        msg = (tr("msg.no_class_boxes") if want_set else tr("msg.no_labelled"))
         return jsonify({"success": False, "error": msg}), 400
 
     # Local, contiguous class indexing for THIS dataset only - independent of the
@@ -913,8 +1275,7 @@ def train():
             out = []
             for base, bn, regions in pairs:
                 jpg = os.path.join(img_dst, bn + ".jpg")
-                subprocess.run(['djxl', base + ".jxl", jpg],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                _to_jpg(base, jpg)
                 if crop_to_boxes:
                     regions = _crop_jpg_to_boxes(jpg, regions)
                 out.append((bn, regions))
@@ -969,8 +1330,7 @@ def train():
     aug_made = 0
     for base, bn, regions in tr_set:
         jpg = os.path.join(dset_dir, "images/train", bn + ".jpg")
-        subprocess.run(['djxl', base + ".jxl", jpg],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _to_jpg(base, jpg)
         if crop_to_boxes:
             regions = _crop_jpg_to_boxes(jpg, regions)
         _write_label(os.path.join(dset_dir, "labels/train"), bn, regions)
@@ -978,8 +1338,7 @@ def train():
             aug_made += (_augment_into(dset_dir, "images/train", "labels/train", bn, regions) or 0)
     for base, bn, regions in val_set:
         jpg = os.path.join(dset_dir, "images/val", bn + ".jpg")
-        subprocess.run(['djxl', base + ".jxl", jpg],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _to_jpg(base, jpg)
         if crop_to_boxes:
             regions = _crop_jpg_to_boxes(jpg, regions)
         _write_label(os.path.join(dset_dir, "labels/val"), bn, regions)

@@ -6,6 +6,15 @@ body {
   font-family: system-ui, sans-serif
 }
 
+select option,
+select optgroup {
+  background-color: var(--cim-gray-800, #1f2937);
+  color: var(--cim-gray-100, #f3f4f6);
+}
+select option:disabled {
+  color: var(--cim-gray-500, #6b7280);
+}
+
 .masonry {
   column-width: 130px;
   column-gap: 8px
@@ -224,15 +233,22 @@ canvas {
 }
 
 #image_pane,
-#book_reader {
+#book_reader,
+#comic_pane,
+#music_player,
+#pano_viewer,
+#person_pane {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0
 }
 
-/* The reader occupies the same slot as the image viewer, so it must inherit the
-   same flex behaviour in BOTH editor_region orientations - otherwise switching
-   to book mode in the horizontal (stacked) layout collapses it to zero height.
+/* Every centre pane (the image viewer, and the module panes that swap in for it:
+   book reader, comic reader, music player, panorama, person mesh) occupies the
+   same slot, so it must have the same flex behaviour in BOTH editor_region
+   orientations. Without min-height:0 a pane in the horizontal (stacked) layout
+   grows to its content - a tall comic page - and pushes the controls pane off
+   the screen; without the rule at all switching to book mode collapses it.
    Tailwind's flex-1 is `flex:1 1 0%`, which is close but not identical to the
    `auto` basis #image_pane relies on, so it's set explicitly here rather than
    left to a utility class. */
@@ -466,3 +482,32 @@ canvas {
   max-width: 80%; padding: 10px 14px; border-radius: 8px; text-align: center; font-size: 12px; line-height: 1.5;
   background: rgba(17, 24, 39, 0.9); color: #e5e7eb; }
 .cim-video-notice a { color: var(--cim-accent-300, #93c5fd); text-decoration: underline; }
+
+.cim-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; }
+.cim-table thead th { position: sticky; top: 0; z-index: 2; background: rgb(31, 41, 55);
+  color: rgb(156, 163, 175); font-weight: 600; text-align: left; padding: 4px 6px;
+  border-bottom: 1px solid rgb(75, 85, 99); white-space: nowrap; }
+.cim-table tbody td { padding: 3px 6px; border-bottom: 1px solid rgba(55, 65, 81, 0.6); vertical-align: middle; }
+.cim-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+.cim-table tbody tr:hover td { background: rgba(255, 255, 255, 0.05); }
+.cim-table .num, .cim-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.cim-table td.clip { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cim-table td.nowrap { white-space: nowrap; }
+/* -- the top-right corner (corner.js) ------------------------------------------------
+   Core-owned: whichever pane runs under it gets its header row padded clear
+   (.cim-corner-clear), so no module has to know the corner is there. */
+#cim_corner {
+  position: fixed; top: 6px; right: 10px; z-index: 9999;
+  display: flex; gap: 8px; align-items: center;
+  font: 12px system-ui; color: var(--cim-gray-300, #cbd5e1);
+}
+.cim-corner-clear { padding-right: calc(var(--cim-corner-w, 0px) + 20px) !important; }
+/* a row too full to sit beside the corner goes under it (corner.js fit) */
+.cim-corner-below { padding-top: var(--cim-corner-h, 0px) !important; }
+
+/* A small spinning circle (Settings -> Storage while usage is being counted). */
+.cim-spinner { display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid rgba(125, 211, 252, 0.25); border-top-color: #7dd3fc;
+  animation: cim-spin 0.8s linear infinite; vertical-align: middle; }
+.cim-spinner.hidden { display: none; }
+@keyframes cim-spin { to { transform: rotate(360deg); } }

@@ -41,6 +41,7 @@ import os
 import time
 
 from optional_deps import optional_import
+from modules.dedup.seq_align import dtw_score, resample_idx
 cv2, _HAVE_CV2 = optional_import("cv2")
 
 torch, _HAVE_TORCH = optional_import("torch")
@@ -65,8 +66,10 @@ ANIM_MAX_FRAMES: int = 30          # HEURDU's animation limit; longer clips are 
 ARCH_V09, ARCH_V10 = "changenet", "changenet-t"
 
 
-def parse_sizes(text: str) -> "dict[str, dict]":
-    """! @brief User size table: one "name width depth" per line. Empty/invalid -> defaults."""
+def parse_sizes(text=None) -> "dict[str, dict]":
+    """! @brief User size table: one "name width depth" per line. Empty / None / invalid ->
+    defaults. (No `str` annotation: the compiled build enforces it and the setting is
+    None until the dedup_train module declares it.)"""
     out = {}
     for line in str(text or "").splitlines():
         parts = [x for x in line.replace(",", " ").replace(":", " ").split() if x]
@@ -628,7 +631,6 @@ class DupCNN:
                it - a memory bound for long native-resolution animations).
         @return score (float), or (score, matrix [Ta, Tb]) when want_matrix; None untrained.
         """
-        from modules.dedup.seq_align import dtw_score, resample_idx
         if not (self.available and self.trained):
             return None
         fa = [_bgr3(f) for f in frames_a if f is not None]

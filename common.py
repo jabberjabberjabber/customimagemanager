@@ -2,7 +2,13 @@
 @brief Pure helpers shared by the core and the modules (tags, boxes, dates,
 disk space, model downloads). Imports nothing from the app.
 """
+import logging
 import os
+import shutil
+import threading as _threading
+import time
+import urllib.request
+from calendar import monthrange
 from datetime import datetime
 
 import numpy as np
@@ -30,7 +36,6 @@ def norm_date_literal(s: str, end: bool = False) -> str | None:
             if not (1 <= mo <= 12):
                 return None
             if end:
-                from calendar import monthrange
                 return f"{y:04d}-{mo:02d}-{monthrange(y, mo)[1]:02d}"
             return f"{y:04d}-{mo:02d}-01"
         if len(parts) == 3:
@@ -134,7 +139,6 @@ def min_free_bytes(path: str) -> int:
     """
     if MIN_FREE_GB > 0:
         return int(MIN_FREE_GB * (1 << 30))
-    import shutil
     total = shutil.disk_usage(path).total
     return 10 << 30 if total > 1 << 40 else 1 << 30
 
@@ -144,7 +148,6 @@ def disk_low(*paths: str) -> str | None:
     checked at its nearest existing parent).
     @return that path, or None.
     """
-    import shutil
     for p in paths:
         q = p or "."
         while not os.path.exists(q):
@@ -159,7 +162,6 @@ def wait_for_space(*paths: str, stop=None, poll: float = 30.0) -> bool:
     @param stop  fn() -> True to give up.
     @return True once there is space, False when stopped.
     """
-    import logging, time
     log = logging.getLogger("cim.storage")
     warned = None
     while (low := disk_low(*paths)):
@@ -174,6 +176,9 @@ def wait_for_space(*paths: str, stop=None, poll: float = 30.0) -> bool:
         log.info("resumed: space freed on %s", warned)
     return True
 
+_FETCH_LOCKS: dict = {}
+_FETCH_LOCKS_GUARD = _threading.Lock()
+
 def fetch_file(url: str, dest: str, min_bytes: int = 1 << 16) -> str:
     """! @brief Download `url` to `dest` unless it is already there (atomic via .part).
     @param min_bytes  smaller downloads are rejected: a CDN 404 page is not a model.
@@ -181,18 +186,30 @@ def fetch_file(url: str, dest: str, min_bytes: int = 1 << 16) -> str:
     """
     if os.path.exists(dest):
         return dest
-    import urllib.request
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    tmp = dest + ".part"
-    wait_for_space(dest)
-    try:
-        urllib.request.urlretrieve(url, tmp)
-        if os.path.getsize(tmp) < min_bytes:
-            raise RuntimeError(f"{url}: {os.path.getsize(tmp)} bytes, not a model")
-        os.replace(tmp, dest)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+    dest = os.path.abspath(dest)
+    with _FETCH_LOCKS_GUARD:
+        lock = _FETCH_LOCKS.setdefault(dest, _threading.Lock())
+    # Concurrent callers (dedup scores groups in parallel) used to share one
+    # dest.part: the first to finish renamed it away and the rest died with
+    # FileNotFoundError (or kept writing into the renamed file). One download
+    # per dest; waiters return the finished file.
+    with lock:
+        if os.path.exists(dest):
+            return dest
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        tmp = f"{dest}.{os.getpid()}.{_threading.get_ident()}.part"
+        wait_for_space(dest)
+        try:
+            urllib.request.urlretrieve(url, tmp)
+            size = os.path.getsize(tmp)
+            if size < min_bytes:
+                raise RuntimeError(f"{url}: {size} bytes, not a model")
+            os.replace(tmp, dest)
+        finally:
+            try:
+                os.remove(tmp)
+            except FileNotFoundError:
+                pass
     return dest
 
 

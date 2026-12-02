@@ -13,7 +13,8 @@ def test_descriptors_are_served_and_inlined(client, host):
     ui = _ui(client)
     assert set(ui) >= {"buttons", "sections", "left_tabs", "controls_tabs", "tile_badges"}
     for b in ui["buttons"]:
-        assert b["url"].startswith("/api/") and b["area"] and b["label"]
+        # a button posts to a route, or (web_call) opens its module's own web dialog
+        assert ((b["url"] or "").startswith("/api/") or b["web_call"]) and b["area"] and b["label"]
     for s in ui["sections"]:
         assert s["pane"] and all(a["url"].startswith("/api/") for a in s["actions"])
     html = client.get("/").get_data(as_text=True)
@@ -37,7 +38,8 @@ def _button(client, module_id, uid):
     return b
 
 
-def test_button_reuses_the_module_route(client):
+def test_button_reuses_the_module_route(client, ungated):
+    # ungated: the button and its route are what is tested, not whether an OCR engine is installed
     b = _button(client, "ocr", "ocr")
     assert b["url"] == "/api/ocr" and b["needs"] == "file" and b["on_done"] == "apply" and b["area"] == "ai_tools"
     r = client.post(b["url"], json={"filename": "nope.jxl"})

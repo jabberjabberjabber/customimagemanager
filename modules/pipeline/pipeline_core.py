@@ -6,11 +6,13 @@ in register(). engine.py is the tree runner (was pipeline.py).
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import request, jsonify
 
-from .engine import DEFAULT_PIPELINE, run_pipeline
+from .engine import DEFAULT_PIPELINE, run_pipeline, _iou_boxes
 from . import agent
 from . import graph_engine
 from . import pipelines as pls
@@ -21,6 +23,12 @@ _db = state = MEDIA_DIR = get_safe_path = read_jxl = _to_bgr = read_metadata = N
 update_file = access_logger = thread_manager = _llm_call = _detect_obb_or_box = None
 _run_person = _merge_regions = tag_name = make_tag = _coerce_bgr3 = None
 _rel = _clamp_box = save_classes = None
+
+
+def tr(key, **params):
+    """! @brief This module's text `key` ("pipeline.<key>" in locales/) in the request's
+    language."""
+    return HOST.core.t("pipeline." + key, None, **params)
 
 
 def _bind(host):
@@ -41,13 +49,15 @@ def _bind(host):
 
 def _run_panels(img_bgr) -> list:
     """!
-    @brief Detect comic panels via a configured panel model (OBB or box).
-    @return Center-form boxes; [] if no model configured.
+    @brief Comic panels from the model picked under Models -> Comic panels (YOLO weights);
+    [] for the built-in contour pick or when nothing is usable (the callers then run
+    the contour method themselves).
+    @return Center-form boxes.
     """
-    pm = (state.get("panel_model") or "").strip()
-    if not pm:
+    try:
+        return HOST.request_model("detect.panels")(img_bgr) or []
+    except Exception:
         return []
-    return _detect_obb_or_box(img_bgr, pm, as_obb=True)
 
 
 def _compose_description(analysis, existing=""):
@@ -192,8 +202,10 @@ def agent_tools():
     hooks = _agent_hooks(dict(pose_fn=_pose_stage_fn(), ocr_fn=_ocr_fn(), stage_fns=_module_stage_fns(),
                               person_fn=_person_fn if _person_available() else None, panel_fn=_panel_fn,
                               seg_fn=_seg_fn()), None)
+    why_key = {v: k for k, v in agent.MISSING_WHY.items()}
     return {"available": {k: v[0] for k, v in agent.available_tools(hooks).items()},
-            "missing": agent.missing_tools(hooks)}
+            "missing": {k: tr("missing." + why_key[v]) if v in why_key else v
+                        for k, v in agent.missing_tools(hooks).items()}}
 
 
 def _person_available():
@@ -321,7 +333,11 @@ def _seg_fn():
 def _pipeline_endpoints():
     """! @brief Endpoint URLs for parallel pipeline runs. Reads state['oai_endpoints']
     (a list, or newline/comma-separated string). Falls back to the single
-    configured endpoint. Returning <=1 entry keeps the engine single-threaded."""
+    configured endpoint. Each endpoint is listed once per parallel request it
+    takes (oai_concurrency), so one server with N slots gets N calls at once
+    (the subjects of a photo described together) instead of one at a time; the
+    vlm client still caps what is in flight per server. Returning <=1 entry
+    keeps the engine single-threaded."""
     raw = state.get("oai_endpoints") or []
     if isinstance(raw, str):
         raw = re.split(r"[,\n]", raw)
@@ -329,7 +345,39 @@ def _pipeline_endpoints():
     if not eps:
         single = (state.get("oai_endpoint") or "").strip()
         eps = [single] if single else []
-    return eps
+    return eps * _llm_slots()
+
+
+def _llm_slots():
+    """! @brief Parallel requests one endpoint takes (oai_concurrency, at least 1)."""
+    try:
+        return max(1, int(state.get("oai_concurrency") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _llm_workers():
+    """! @brief How many photos a bulk run works on at once: one per request the
+    endpoints take together, so every slot of every server stays busy."""
+    return max(1, len(_pipeline_endpoints()))
+
+
+def fan_out(fn, items, workers=None):
+    """! @brief fn(item) for every item, `workers` at a time (default _llm_workers()),
+    results in input order. One worker = a plain loop. Worker threads close their
+    DB connections when done."""
+    items = list(items)
+    workers = max(1, min(int(workers or _llm_workers()), len(items) or 1))
+    if workers == 1:
+        return [fn(it) for it in items]
+    ex = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="llm-bulk")
+    try:
+        return list(ex.map(fn, items))
+    finally:
+        release = getattr(getattr(HOST, "core", None), "db_release_pool", None)
+        if release:
+            release(ex, workers)
+        ex.shutdown(wait=True, cancel_futures=True)
 
 def _known_context(fp, meta=None):
     """! @brief Assemble what the app already knows about a file so the pipeline can name
@@ -384,19 +432,62 @@ def _library_context(rel):
         pass
     return out
 
+## @brief A detected box this much over an existing box of the same kind IS that box.
+MATCH_IOU = 0.5
+
+
+def _same_kind(a, b):
+    ca, cb = str(a.get("class_name") or "").lower(), str(b.get("class_name") or "").lower()
+    ta, tb = str(a.get("region_type") or "").lower(), str(b.get("region_type") or "").lower()
+    return (ca and ca == cb) or (ta and ta == tb)
+
+
+def _merge_region(regions, reg, taken):
+    """! @brief Add a detected region, or fold it into the existing box it repeats.
+    The existing box (often drawn or confirmed by hand, or from an earlier run) keeps
+    its geometry, name and confirmation; the detection only fills what it lacks and
+    adds its tags as suggestions. `taken` holds indexes already matched this run, so
+    two people standing close never fold into one box."""
+    best, best_iou = None, MATCH_IOU
+    for i, r in enumerate(regions):
+        if i in taken or not _same_kind(r, reg):
+            continue
+        v = _iou_boxes(r, reg)
+        if v >= best_iou:
+            best, best_iou = i, v
+    if best is None:
+        regions.append(reg)
+        taken.add(len(regions) - 1)
+        return
+    taken.add(best)
+    r = dict(regions[best])
+    for k, v in reg.items():
+        if k in ("cx", "cy", "w", "h", "confirmed", "region_tags", "class_name"):
+            continue
+        if v not in (None, "", [], {}) and r.get(k) in (None, "", [], {}):
+            r[k] = v
+    have = {str(t.get("tag", "")).lower() for t in r.get("region_tags") or [] if isinstance(t, dict)}
+    extra = [t for t in reg.get("region_tags") or [] if str(t.get("tag", "")).lower() not in have]
+    if extra:
+        r["region_tags"] = list(r.get("region_tags") or []) + extra
+    regions[best] = r
+
+
 def _apply_pipeline_result(fp, analysis):
-    """! @brief Merge a pipeline analysis into a file's metadata: union tags, append
+    """! @brief Merge a pipeline analysis into a file's metadata: union tags, add
     detected subjects AND their sub-boxes (clothing/face parts) and any OCR text
-    boxes as clamped unconfirmed regions, compose description (+ detected text),
-    and persist analysis + pose into the sidecar."""
+    boxes as clamped unconfirmed regions (a box that repeats an existing one of the
+    same kind is merged into it, not added again: _merge_region), compose
+    description (+ detected text), and persist analysis + pose into the sidecar."""
     meta = read_metadata(fp)
     tags = list(meta["tags"]); seen = {tag_name(t).lower() for t in tags}
     for t in analysis.get("tags", []):
         nm = tag_name(t)
         if nm and nm.lower() not in seen:
-            tags.append(make_tag(nm, confirmed=False))   # AI suggestion → unconfirmed
+            tags.append(make_tag(nm, confirmed=False))   # AI suggestion -> unconfirmed
             seen.add(nm.lower())
     regions = list(meta["regions"])
+    taken = set()
     for s in analysis.get("subjects", []):
         cb = _clamp_box(s.get("box", {}))
         if cb:
@@ -431,20 +522,21 @@ def _apply_pipeline_result(fp, analysis):
                 img_pose = analysis.get("pose") or {}
                 reg["pose"] = {**{k: img_pose[k] for k in ("kind", "model", "provider") if img_pose.get(k)},
                                **s["pose"]}
-            regions.append(reg)
+            _merge_region(regions, reg, taken)
         for sb in s.get("sub_boxes", []):       # clothing / face parts, etc.
             cbb = _clamp_box(sb)
             if cbb:
-                regions.append({"class_name": sb.get("class_name", "part"),
-                                "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
-                                "confirmed": False})
+                _merge_region(regions, {"class_name": sb.get("class_name", "part"),
+                                        "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
+                                        "confirmed": False}, taken)
     for c in analysis.get("codes") or []:       # barcodes / QR codes the agent read
         cbb = _clamp_box(c)
         val = c.get("value") or c.get("data") or c.get("text")
         if cbb and val:
-            regions.append({"class_name": "barcode", "region_type": "BarCode",
-                            "barcode_value": str(val), "barcode_format": str(c.get("format") or c.get("type") or ""),
-                            "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"], "confirmed": False})
+            _merge_region(regions, {"class_name": "barcode", "region_type": "BarCode",
+                                    "barcode_value": str(val), "barcode_format": str(c.get("format") or c.get("type") or ""),
+                                    "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
+                                    "confirmed": False}, taken)
     ocr = analysis.get("ocr")
     if ocr and ocr.get("lines"):
         for ln in ocr["lines"]:
@@ -457,7 +549,7 @@ def _apply_pipeline_result(fp, analysis):
                     treg["region_description"] = ln["text"]     # the class keeps only the start
                 if ln.get("conf") is not None:
                     treg["conf"] = ln["conf"]
-                regions.append(treg)
+                _merge_region(regions, treg, taken)
     desc = _compose_description(analysis, meta["description"])
     if ocr and ocr.get("text"):
         desc = (desc + "\n\nDetected text: " + ocr["text"]).strip()
@@ -487,12 +579,12 @@ def run_pipeline_route():
     fn = request.json.get("filename", "")
     fp = get_safe_path(MEDIA_DIR, fn)
     if not fp or not os.path.exists(fp):
-        return jsonify({"success": False, "error": "File not found."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.file_not_found", None)})
     if not state.get("oai_endpoint") or not state.get("oai_model"):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": tr("msg.llm_not_configured")})
     img = read_jxl(fp)
     if img is None:
-        return jsonify({"success": False, "error": "Decode failed."})
+        return jsonify({"success": False, "error": HOST.core.t("errors.decode_failed", None)})
     bgr  = _to_bgr(img)
     pid = str(request.json.get("pipeline") or "") or None
 
@@ -518,27 +610,38 @@ def bulk_pipeline():
     """! @brief Run the Smart Tag pipeline across many files (mass processing)."""
     filenames = request.json.get("filenames", [])
     if not state.get("oai_endpoint") or not state.get("oai_model"):
-        return jsonify({"success": False, "error": "LLM not configured."})
+        return jsonify({"success": False, "error": tr("msg.llm_not_configured")})
     pid = str(request.json.get("pipeline") or "") or None
     total = len(filenames)
     done, errors, by_pipeline = 0, [], {}
-    for i, fn in enumerate(filenames):
+    lock = threading.Lock()
+
+    # Photos run side by side (one per request the endpoints take), so a server
+    # with parallel slots batches them instead of idling between requests.
+    def one(job):
+        nonlocal done
+        i, fn = job
         fp = get_safe_path(MEDIA_DIR, fn)
         if not fp or not os.path.exists(fp):
-            errors.append(fn); continue
+            with lock: errors.append(fn)
+            return
         try:
             img = read_jxl(fp)
             if img is None:
-                errors.append(fn); continue
+                with lock: errors.append(fn)
+                return
             def _prog(msg, i=i): HOST.set_status(f"Smart Tag {i+1}/{total}: {msg}")
             analysis = _run_pipeline_on(_to_bgr(img), fp, None, _prog, pipeline_id=pid)
             _apply_pipeline_result(fp, analysis)
-            done += 1
             name = (analysis.get("pipeline") or {}).get("name", "")
-            by_pipeline[name] = by_pipeline.get(name, 0) + 1
+            with lock:
+                done += 1
+                by_pipeline[name] = by_pipeline.get(name, 0) + 1
         except Exception as e:
-            errors.append(fn)
+            with lock: errors.append(fn)
             access_logger.error(f"bulk_pipeline {fn}: {e}")
+
+    fan_out(one, enumerate(filenames))
     HOST.set_status("Ready.")
     return jsonify({"success": True, "done": done, "errors": errors, "by_pipeline": by_pipeline})
 

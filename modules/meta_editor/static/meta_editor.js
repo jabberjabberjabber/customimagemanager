@@ -23,6 +23,7 @@
   function blockSwipe() { if (window.CIMNav && CIMNav.addSwipeBlocker) CIMNav.addSwipeBlocker(() => !!S.edit); }
   if (window.CIMNav) blockSwipe(); else window.addEventListener('DOMContentLoaded', blockSwipe);
 
+  const T = (k, p) => _t('meta_editor.ui.' + k, p);
   function toast(msg) { if (typeof showToast === 'function') showToast(msg); }
   function esc(s) { return (typeof _esc === 'function') ? _esc(s) : String(s ?? ''); }
 
@@ -31,7 +32,7 @@
     const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                          body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j) throw new Error((j && j.error) || `request failed (${r.status})`);
+    if (!r.ok || !j) throw new Error((j && j.error) || T('request_failed', { status: r.status }));
     return j;
   }
 
@@ -57,7 +58,7 @@
   /** @brief Report a write: per-file errors, or follow a background job to its end. */
   async function settle(j, label, onDone) {
     if (j.background && j.job) {
-      toast(`${label}: running on ${j.job.total} files...`);
+      toast(T('running', { label, n: j.job.total }));
       const id = j.job.id;
       for (;;) {
         await new Promise(res => setTimeout(res, 1000));
@@ -65,7 +66,7 @@
         try { job = (await (await fetch(API + 'job/' + id)).json()).job; } catch (e) { return; }
         if (!job || !job.running) {
           const bad = job ? Object.keys(job.errors || {}).length : 0;
-          toast(`${label}: done` + (bad ? ` (${bad} failed)` : ''));
+          toast(bad ? T('done_failed', { label, n: bad }) : T('done', { label }));
           if (typeof loadGallery === 'function') loadGallery();
           if (onDone) onDone({});
           return;
@@ -73,8 +74,8 @@
       }
     }
     const errs = Object.entries(j.errors || {});
-    if (errs.length) toast(`${label}: ${errs.length} failed - ${errs[0][0]}: ${errs[0][1]}`);
-    else toast(`${label}: ${j.done} file${j.done === 1 ? '' : 's'} updated`);
+    if (errs.length) toast(T('n_failed', { label, n: errs.length, file: errs[0][0], error: errs[0][1] }));
+    else toast(_tn('meta_editor.ui.updated', j.done, { label }));
     if (onDone) onDone(j.versions || {});
   }
 
@@ -92,16 +93,16 @@
   /** @brief Turn the open file or the selection a quarter turn ('left' / 'right'). */
   window.metaRotate = async function (scope, direction) {
     const files = targets(scope);
-    if (!files.length) return toast('Nothing selected.');
+    if (!files.length) return toast(_t('errors.nothing_selected'));
     if (files.includes(window.currentFile)) await flushAutosave();
     try {
       const j = await post('rotate', { filenames: files, direction });
-      await settle(j, 'Rotate', versions => {
+      await settle(j, T('rotate'), versions => {
         for (const [rel, v] of Object.entries(versions)) bumpTile(rel, v, true);
         if (window.currentFile && files.includes(window.currentFile) && typeof selectFile === 'function')
           selectFile(window.currentFile, { keepCentre: true });
       });
-    } catch (e) { toast('Rotate: ' + e.message); }
+    } catch (e) { toast(T('rotate') + ': ' + e.message); }
   };
 
   // -- modal ----------------------------------------------------------------
@@ -114,7 +115,7 @@
       modal.innerHTML = `<div class="me-modal-panel bg-gray-800 border border-gray-600 rounded-lg text-gray-100">
         <div class="flex items-center justify-between px-3 py-2 border-b border-gray-700">
           <span class="me-modal-title text-sm font-semibold"></span>
-          <button type="button" class="text-gray-400 hover:text-white text-lg leading-none" title="Close" data-me-close>&times;</button>
+          <button type="button" class="text-gray-400 hover:text-white text-lg leading-none" title="${esc(_t('common.close'))}" data-me-close>&times;</button>
         </div><div class="me-modal-body p-3 text-xs space-y-2"></div></div>`;
       modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('[data-me-close]')) closeModal(); });
       document.body.appendChild(modal);
@@ -171,26 +172,26 @@
   /** @brief Open the location editor for the open file ('current') or the selection. */
   window.metaLocation = async function (scope) {
     const files = targets(scope);
-    if (!files.length) return toast('Nothing selected.');
+    if (!files.length) return toast(_t('errors.nothing_selected'));
     let info = null;
     if (files.length === 1) {
       try { info = await (await fetch(API + 'info?filename=' + encodeURIComponent(files[0]))).json(); }
       catch (e) { info = null; }
     }
-    const cur = info && info.lat != null ? `${info.lat}, ${info.lon}` : 'none';
-    const body = openModal(files.length === 1 ? 'Location' : `Location of ${files.length} files`, `
-      ${files.length === 1 ? `<div class="text-gray-400">Current: <span class="me-cur text-gray-100">${esc(cur)}</span></div>` : ''}
+    const cur = info && info.lat != null ? `${info.lat}, ${info.lon}` : T('none');
+    const body = openModal(files.length === 1 ? T('location') : T('location_of', { n: files.length }), `
+      ${files.length === 1 ? `<div class="text-gray-400">${esc(T('current'))} <span class="me-cur text-gray-100">${esc(cur)}</span></div>` : ''}
       <div class="flex gap-2">
-        <label class="flex-1">Latitude<input class="me-lat w-full ${INPUT}" inputmode="decimal" placeholder="48.8584"></label>
-        <label class="flex-1">Longitude<input class="me-lon w-full ${INPUT}" inputmode="decimal" placeholder="2.2945"></label>
+        <label class="flex-1">${esc(T('latitude'))}<input class="me-lat w-full ${INPUT}" inputmode="decimal" placeholder="48.8584"></label>
+        <label class="flex-1">${esc(T('longitude'))}<input class="me-lon w-full ${INPUT}" inputmode="decimal" placeholder="2.2945"></label>
       </div>
-      <label class="block">Paste "lat, lon" or a Google Maps / OpenStreetMap link
+      <label class="block">${esc(T('paste_hint'))}
         <input class="me-paste w-full ${INPUT}" placeholder="https://www.openstreetmap.org/#map=17/48.8584/2.2945"></label>
       <div class="me-map hidden"></div>
       <div class="flex gap-2 justify-end pt-1">
-        ${cimButton({ label: 'Clear location', variant: 'danger', size: 'sm', cls: 'me-clear' })}
-        ${cimButton({ label: 'Cancel', variant: 'neutral', size: 'sm', attrs: { 'data-me-close': '1' } })}
-        ${cimButton({ label: 'Save', variant: 'primary', size: 'sm', cls: 'me-save' })}
+        ${cimButton({ label: T('clear_location'), variant: 'danger', size: 'sm', cls: 'me-clear' })}
+        ${cimButton({ label: _t('common.cancel'), variant: 'neutral', size: 'sm', attrs: { 'data-me-close': '1' } })}
+        ${cimButton({ label: _t('common.save'), variant: 'primary', size: 'sm', cls: 'me-save' })}
       </div>`);
     const lat = body.querySelector('.me-lat'), lon = body.querySelector('.me-lon');
     const paste = body.querySelector('.me-paste');
@@ -218,14 +219,14 @@
       } catch (e) { toast(label + ': ' + e.message); }
     };
     body.querySelector('.me-clear').onclick = () => {
-      if (confirm(`Remove the GPS position from ${files.length} file${files.length === 1 ? '' : 's'}?`))
-        send({ clear: true }, 'Clear location');
+      if (confirm(_tn('meta_editor.ui.clear_confirm', files.length)))
+        send({ clear: true }, T('clear_location'));
     };
     body.querySelector('.me-save').onclick = () => {
       const a = parseFloat(lat.value), b = parseFloat(lon.value);
-      if (isFinite(a) && isFinite(b)) return send({ lat: a, lon: b }, 'Location');
-      if (paste.value.trim()) return send({ text: paste.value.trim() }, 'Location');
-      toast('Enter a latitude and longitude, or paste a position.');
+      if (isFinite(a) && isFinite(b)) return send({ lat: a, lon: b }, T('location'));
+      if (paste.value.trim()) return send({ text: paste.value.trim() }, T('location'));
+      toast(T('enter_position'));
     };
 
     const L = await leaflet();
@@ -246,32 +247,32 @@
   /** @brief Open the date editor (set / shift) for the selection or the open file. */
   window.metaDates = async function (scope) {
     const files = targets(scope);
-    if (!files.length) return toast('Nothing selected.');
+    if (!files.length) return toast(_t('errors.nothing_selected'));
     let info = null;
     if (files.length === 1) {
       try { info = await (await fetch(API + 'info?filename=' + encodeURIComponent(files[0]))).json(); }
       catch (e) { info = null; }
     }
-    const body = openModal(files.length === 1 ? 'Date taken' : `Date taken of ${files.length} files`, `
+    const body = openModal(files.length === 1 ? T('date_taken') : T('date_taken_of', { n: files.length }), `
       <div class="flex gap-3">
-        <label><input type="radio" name="me_mode" value="set" checked> Set to</label>
-        <label><input type="radio" name="me_mode" value="shift"> Shift each by</label>
+        <label><input type="radio" name="me_mode" value="set" checked> ${esc(T('set_to'))}</label>
+        <label><input type="radio" name="me_mode" value="shift"> ${esc(T('shift_by'))}</label>
       </div>
       <div class="me-set flex gap-2 items-end">
-        <label class="flex-1">Date and time<input type="datetime-local" step="1" class="me-dt w-full ${INPUT}"></label>
-        <label class="w-24">UTC offset<input class="me-off w-full ${INPUT}" placeholder="+02:00"></label>
+        <label class="flex-1">${esc(T('date_time'))}<input type="datetime-local" step="1" class="me-dt w-full ${INPUT}"></label>
+        <label class="w-24">${esc(T('utc_offset'))}<input class="me-off w-full ${INPUT}" placeholder="+02:00"></label>
       </div>
       <div class="me-shift hidden flex gap-2 items-end">
         <label class="w-14"><select class="me-sign w-full ${INPUT}"><option value="1">+</option><option value="-1">-</option></select></label>
-        <label class="flex-1">Days<input type="number" min="0" class="me-d w-full ${INPUT}" value="0"></label>
-        <label class="flex-1">Hours<input type="number" min="0" class="me-h w-full ${INPUT}" value="0"></label>
-        <label class="flex-1">Minutes<input type="number" min="0" class="me-m w-full ${INPUT}" value="0"></label>
-        <label class="flex-1">Seconds<input type="number" min="0" class="me-s w-full ${INPUT}" value="0"></label>
+        <label class="flex-1">${esc(T('days'))}<input type="number" min="0" class="me-d w-full ${INPUT}" value="0"></label>
+        <label class="flex-1">${esc(T('hours'))}<input type="number" min="0" class="me-h w-full ${INPUT}" value="0"></label>
+        <label class="flex-1">${esc(T('minutes'))}<input type="number" min="0" class="me-m w-full ${INPUT}" value="0"></label>
+        <label class="flex-1">${esc(T('seconds'))}<input type="number" min="0" class="me-s w-full ${INPUT}" value="0"></label>
       </div>
-      <div class="text-gray-400">Writes DateTimeOriginal (and its offset) into each file.</div>
+      <div class="text-gray-400">${esc(T('dates_hint'))}</div>
       <div class="flex gap-2 justify-end pt-1">
-        ${cimButton({ label: 'Cancel', variant: 'neutral', size: 'sm', attrs: { 'data-me-close': '1' } })}
-        ${cimButton({ label: 'Apply', variant: 'primary', size: 'sm', cls: 'me-apply' })}
+        ${cimButton({ label: _t('common.cancel'), variant: 'neutral', size: 'sm', attrs: { 'data-me-close': '1' } })}
+        ${cimButton({ label: _t('common.apply'), variant: 'primary', size: 'sm', cls: 'me-apply' })}
       </div>`);
     if (info && info.date) { body.querySelector('.me-dt').value = info.date; body.querySelector('.me-off').value = info.offset || ''; }
     body.querySelectorAll('input[name="me_mode"]').forEach(r => r.addEventListener('change', () => {
@@ -285,18 +286,18 @@
       if (mode === 'set') {
         req.datetime = body.querySelector('.me-dt').value;
         req.offset = body.querySelector('.me-off').value.trim();
-        if (!req.datetime) return toast('Pick a date and time.');
+        if (!req.datetime) return toast(T('pick_date'));
       } else {
         const n = c => Math.max(0, parseFloat(body.querySelector(c).value) || 0);
         req.shift_seconds = (+body.querySelector('.me-sign').value) *
           (n('.me-d') * 86400 + n('.me-h') * 3600 + n('.me-m') * 60 + n('.me-s'));
-        if (!req.shift_seconds) return toast('Enter how far to shift.');
+        if (!req.shift_seconds) return toast(T('enter_shift'));
       }
       try {
         const j = await post('dates', req);
         closeModal();
-        await settle(j, mode === 'set' ? 'Set date' : 'Shift dates');
-      } catch (e) { toast('Date: ' + e.message); }
+        await settle(j, T(mode === 'set' ? 'set_date' : 'shift_dates'));
+      } catch (e) { toast(T('date_err', { error: e.message })); }
     };
   };
 
@@ -411,7 +412,7 @@
   /** @brief Enter crop mode on the open still. */
   window.metaCropStart = function () {
     const fn = window.currentFile;
-    if (!fn || (typeof isVideoFile === 'function' && isVideoFile(fn)) || !imgObj.naturalWidth) return toast('Open a still image first.');
+    if (!fn || (typeof isVideoFile === 'function' && isVideoFile(fn)) || !imgObj.naturalWidth) return toast(T('open_still'));
     if (S.edit) return;
     const cont = document.getElementById('canvas_container');
     if (!cont) return;
@@ -422,11 +423,11 @@
       ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<span class="me-h me-h-${h}" data-h="${h}"></span>`).join('') + '</div>';
     bar = document.createElement('div');
     bar.className = 'me-crop-bar bg-gray-800 border border-gray-600 rounded text-xs text-gray-100';
-    bar.innerHTML = `<select class="me-aspect bg-gray-700 border border-gray-600 rounded px-1 py-1 text-white" title="Aspect ratio">
-        ${Object.keys(ASPECTS).map(k => `<option value="${k}">${k}</option>`).join('')}</select>
-      ${cimButton({ label: 'Apply', variant: 'primary', size: 'sm', onclick: 'metaCropApply()' })}
-      ${cimButton({ label: 'Reset', variant: 'warn', size: 'sm', onclick: 'metaCropReset()', title: 'Remove the crop' })}
-      ${cimButton({ label: 'Cancel', variant: 'neutral', size: 'sm', onclick: 'metaCropCancel()' })}`;
+    bar.innerHTML = `<select class="me-aspect bg-gray-700 border border-gray-600 rounded px-1 py-1 text-white" title="${esc(T('aspect'))}">
+        ${Object.keys(ASPECTS).map(k => `<option value="${k}">${esc(_t('meta_editor.ui.aspects.' + k, null, k))}</option>`).join('')}</select>
+      ${cimButton({ label: _t('common.apply'), variant: 'primary', size: 'sm', onclick: 'metaCropApply()' })}
+      ${cimButton({ label: T('reset'), variant: 'warn', size: 'sm', onclick: 'metaCropReset()', title: T('reset_title') })}
+      ${cimButton({ label: _t('common.cancel'), variant: 'neutral', size: 'sm', onclick: 'metaCropCancel()' })}`;
     cont.appendChild(layer); cont.appendChild(bar);
     bar.querySelector('.me-aspect').addEventListener('change', e => { S.edit.aspect = e.target.value; applyAspect(); layoutCrop(); });
     layer.addEventListener('pointerdown', onDown);
@@ -487,8 +488,8 @@
       exitCrop();
       syncOriginalToggle();
       for (const [rel, v] of Object.entries(j.versions || {})) bumpTile(rel, v, false);
-      toast(crop ? 'Crop saved' : 'Crop removed');
-    } catch (e) { toast('Crop: ' + e.message); }
+      toast(T(crop ? 'crop_saved' : 'crop_removed'));
+    } catch (e) { toast(T('crop_err', { error: e.message })); }
   }
   window.metaCropApply = function () { if (S.edit) saveCrop({ ...S.edit.rect }); };
   window.metaCropReset = function () { if (S.edit) saveCrop(null); };
@@ -504,16 +505,16 @@
 
   // -- buttons ---------------------------------------------------------------
   if (window.registerControlButton) {
-    registerControlButton('viewer_toggles', { label: '↺', title: 'Rotate left (lossless, EXIF orientation)', variant: 'secondary', feature: FEATURE, onclick: "metaRotate('current','left')" });
-    registerControlButton('viewer_toggles', { label: '↻', title: 'Rotate right (lossless, EXIF orientation)', variant: 'secondary', feature: FEATURE, onclick: "metaRotate('current','right')" });
-    registerControlButton('viewer_toggles', { label: 'Crop', title: 'Crop (non-destructive, kept in the file)', variant: 'secondary', feature: FEATURE, onclick: 'metaCropStart()' });
+    registerControlButton('viewer_toggles', { label: '↺', title: T('btn.rotate_left'), variant: 'secondary', feature: FEATURE, onclick: "metaRotate('current','left')" });
+    registerControlButton('viewer_toggles', { label: '↻', title: T('btn.rotate_right'), variant: 'secondary', feature: FEATURE, onclick: "metaRotate('current','right')" });
+    registerControlButton('viewer_toggles', { label: T('btn.crop'), title: T('btn.crop_title'), variant: 'secondary', feature: FEATURE, onclick: 'metaCropStart()' });
     registerControlButton('viewer_toggles',
-      `<label class="me-original-wrap inline-flex items-center gap-1 text-xs text-gray-300 opacity-50" title="Show the whole frame instead of the crop">` +
-      `<input type="checkbox" class="me-original" disabled onchange="metaShowOriginal(this.checked)"> Original</label>`);
-    registerControlButton('viewer_toggles', { label: 'Location', title: 'Where this was taken', variant: 'secondary', feature: FEATURE, onclick: "metaLocation('current')" });
-    registerControlButton('gallery_bulk', { label: '↺', title: 'Rotate the selection left', variant: 'secondary', feature: FEATURE, onclick: "metaRotate('selection','left')" });
-    registerControlButton('gallery_bulk', { label: '↻', title: 'Rotate the selection right', variant: 'secondary', feature: FEATURE, onclick: "metaRotate('selection','right')" });
-    registerControlButton('gallery_bulk', { label: 'Date...', title: 'Set or shift the date taken of the selection', variant: 'secondary', feature: FEATURE, onclick: "metaDates('selection')" });
-    registerControlButton('gallery_bulk', { label: 'Location...', title: 'Set or clear the location of the selection', variant: 'secondary', feature: FEATURE, onclick: "metaLocation('selection')" });
+      `<label class="me-original-wrap inline-flex items-center gap-1 text-xs text-gray-300 opacity-50" title="${esc(T('btn.original_title'))}">` +
+      `<input type="checkbox" class="me-original" disabled onchange="metaShowOriginal(this.checked)"> ${esc(T('btn.original'))}</label>`);
+    registerControlButton('viewer_toggles', { label: T('location'), title: T('btn.location_title'), variant: 'secondary', feature: FEATURE, onclick: "metaLocation('current')" });
+    registerControlButton('gallery_bulk', { label: '↺', title: T('btn.rotate_sel_left'), variant: 'secondary', feature: FEATURE, onclick: "metaRotate('selection','left')" });
+    registerControlButton('gallery_bulk', { label: '↻', title: T('btn.rotate_sel_right'), variant: 'secondary', feature: FEATURE, onclick: "metaRotate('selection','right')" });
+    registerControlButton('gallery_bulk', { label: T('btn.date'), title: T('btn.date_title'), variant: 'secondary', feature: FEATURE, onclick: "metaDates('selection')" });
+    registerControlButton('gallery_bulk', { label: T('btn.location_sel'), title: T('btn.location_sel_title'), variant: 'secondary', feature: FEATURE, onclick: "metaLocation('selection')" });
   }
 })();

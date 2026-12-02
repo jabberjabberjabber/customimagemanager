@@ -16,6 +16,7 @@
   const btn = o => (typeof cimButton === 'function' ? cimButton(o)
     : `<button type="button" onclick="${esc(o.onclick)}">${esc(o.label)}</button>`);
   const when = t => t ? new Date(t * 1000).toLocaleString() : '-';
+  const T = (k, p) => _t('twofactor.ui.' + k, p);
 
   /** @brief Re-apply feature / write gates to markup rendered into the pane. */
   function gate(root) { if (window.CIMFeatures && root) CIMFeatures.apply(root); }
@@ -26,8 +27,7 @@
     if (!pane) return null;
     if (!$('twofactor_status')) {
       const wrap = document.createElement('div');
-      wrap.innerHTML = `<p class="text-[11px] text-gray-500 mb-3">A second factor at login: after your password you enter
-          a six-digit code from an authenticator app (any TOTP app). Keep the backup codes somewhere safe; each works once.</p>
+      wrap.innerHTML = `<p class="text-[11px] text-gray-500 mb-3">${esc(T('intro'))}</p>
         <div id="twofactor_status" class="text-xs mb-3"></div>
         <div id="twofactor_flow" class="mb-4"></div>
         <div id="twofactor_admin" class="border-t border-gray-700 pt-3"></div>`;
@@ -43,38 +43,38 @@
     const d = await fetch('/api/twofactor/status').then(r => r.json()).catch(() => null);
     b.flow.innerHTML = '';
     if (!d || !d.success) {
-      b.status.innerHTML = `<p class="text-gray-500">${esc((d && d.error) || 'Could not load the status.')}</p>`;
+      b.status.innerHTML = `<p class="text-gray-500">${esc((d && d.error) || T('load_failed'))}</p>`;
       b.admin.innerHTML = '';
       return;
     }
     if (!d.available) {
-      b.status.innerHTML = `<p class="text-gray-500 italic">${esc(d.note || 'Authentication is off.')}</p>`;
+      b.status.innerHTML = `<p class="text-gray-500 italic">${esc(d.note || T('auth_off'))}</p>`;
       b.admin.innerHTML = '';
       return;
     }
     if (d.enabled) {
       b.status.innerHTML =
         `<div class="flex flex-wrap items-center gap-2">
-           <span class="px-1.5 py-0.5 rounded bg-green-900 text-green-200 font-bold">enabled</span>
-           <span class="text-gray-400">since ${when(d.confirmed_at)} | ${d.backup_remaining} backup code${d.backup_remaining === 1 ? '' : 's'} left</span>
+           <span class="px-1.5 py-0.5 rounded bg-green-900 text-green-200 font-bold">${esc(T('enabled'))}</span>
+           <span class="text-gray-400">${esc(T('since', { when: when(d.confirmed_at) }))} | ${esc(_tn('twofactor.ui.codes_left', d.backup_remaining))}</span>
          </div>
          <div class="flex flex-wrap gap-2 mt-2">
-           ${btn({ label: 'Regenerate backup codes', onclick: 'CIMTwoFactor.regenerate()', variant: 'neutral', size: 'xs',
-                   title: 'Replace every backup code (needs a current code)' })}
-           ${btn({ label: 'Disable', onclick: 'CIMTwoFactor.disable()', variant: 'danger', size: 'xs',
-                   title: d.source === 'local' ? 'Turn two-factor authentication off (needs your password)'
-                                               : 'Turn two-factor authentication off (needs a current code)' })}
+           ${btn({ label: T('regenerate'), onclick: 'CIMTwoFactor.regenerate()', variant: 'neutral', size: 'xs',
+                   title: T('regenerate_title') })}
+           ${btn({ label: T('disable'), onclick: 'CIMTwoFactor.disable()', variant: 'danger', size: 'xs',
+                   title: d.source === 'local' ? T('disable_title_password')
+                                               : T('disable_title_code') })}
          </div>`;
       b.status.dataset.source = d.source || '';
     } else {
       b.status.innerHTML =
         `<div class="flex flex-wrap items-center gap-2">
-           <span class="px-1.5 py-0.5 rounded bg-gray-700 text-gray-300 font-bold">off</span>
-           ${d.must_enrol ? '<span class="text-amber-300">Your role is expected to use two-factor authentication. Please set it up.</span>' : ''}
-           ${d.pending ? '<span class="text-gray-400">(an enrolment was started but never confirmed)</span>' : ''}
+           <span class="px-1.5 py-0.5 rounded bg-gray-700 text-gray-300 font-bold">${esc(T('off'))}</span>
+           ${d.must_enrol ? `<span class="text-amber-300">${esc(T('must_enrol'))}</span>` : ''}
+           ${d.pending ? `<span class="text-gray-400">${esc(T('pending_note'))}</span>` : ''}
          </div>
-         <div class="mt-2">${btn({ label: 'Set up', onclick: 'CIMTwoFactor.setup()', variant: 'primary', size: 'xs',
-                                   title: 'Enrol an authenticator app' })}</div>`;
+         <div class="mt-2">${btn({ label: T('set_up'), onclick: 'CIMTwoFactor.setup()', variant: 'primary', size: 'xs',
+                                   title: T('set_up_title') })}</div>`;
     }
     gate(b.pane);
     if (d.is_admin) renderAdmin(b.admin); else b.admin.innerHTML = '';
@@ -85,11 +85,11 @@
     box.innerHTML =
       `<div class="bg-gray-800 rounded p-3 text-xs">
          <div class="font-bold mb-1">${esc(intro)}</div>
-         <p class="text-gray-400 mb-2">They are shown only now. Each code signs you in once if you lose your device.</p>
+         <p class="text-gray-400 mb-2">${esc(T('codes_once'))}</p>
          <pre id="twofactor_codes" class="font-mono text-sm leading-relaxed select-all">${codes.map(esc).join('\n')}</pre>
          <div class="mt-2 flex gap-2">
-           ${btn({ label: 'Copy', onclick: 'CIMTwoFactor.copyCodes()', variant: 'neutral', size: 'xs', title: 'Copy the codes to the clipboard' })}
-           ${btn({ label: 'Done', onclick: 'CIMTwoFactor.reload()', variant: 'secondary', size: 'xs' })}
+           ${btn({ label: T('copy'), onclick: 'CIMTwoFactor.copyCodes()', variant: 'neutral', size: 'xs', title: T('copy_title') })}
+           ${btn({ label: T('done'), onclick: 'CIMTwoFactor.reload()', variant: 'secondary', size: 'xs' })}
          </div>
        </div>`;
     gate(box);
@@ -99,20 +99,20 @@
   async function renderAdmin(box) {
     const d = await fetch('/api/twofactor/admin/list').then(r => r.json()).catch(() => null);
     if (!d || !d.success) { box.innerHTML = ''; return; }
-    box.innerHTML = `<div class="text-xs font-bold mb-2">All accounts (admin)</div><div id="twofactor_admin_list" class="space-y-1"></div>`;
+    box.innerHTML = `<div class="text-xs font-bold mb-2">${esc(T('all_accounts'))}</div><div id="twofactor_admin_list" class="space-y-1"></div>`;
     const list = $('twofactor_admin_list');
     for (const u of d.users) {
       const row = document.createElement('div');
       row.className = 'flex items-center justify-between gap-3 text-xs bg-gray-800 rounded px-3 py-1.5';
-      const state = u.enabled ? `<span class="px-1.5 py-0.5 rounded bg-green-900 text-green-200">enabled</span>`
-        : u.pending ? `<span class="px-1.5 py-0.5 rounded bg-amber-900 text-amber-200">pending</span>`
-        : `<span class="text-gray-500">off</span>`;
+      const state = u.enabled ? `<span class="px-1.5 py-0.5 rounded bg-green-900 text-green-200">${esc(T('enabled'))}</span>`
+        : u.pending ? `<span class="px-1.5 py-0.5 rounded bg-amber-900 text-amber-200">${esc(T('pending'))}</span>`
+        : `<span class="text-gray-500">${esc(T('off'))}</span>`;
       row.innerHTML =
         `<div class="min-w-0 truncate"><span class="font-bold">${esc(u.username)}</span>
            <span class="text-gray-500">${esc(u.source || '')}</span> ${state}
-           ${u.confirmed_at ? `<span class="text-gray-500">since ${when(u.confirmed_at)}</span>` : ''}</div>
-         <div>${(u.enabled || u.pending) ? btn({ label: 'Reset', onclick: `CIMTwoFactor.reset(${u.user_id}, '${esc(u.username)}')`,
-                                                 variant: 'danger', size: 'xs', title: 'Remove this account\'s second factor' }) : ''}</div>`;
+           ${u.confirmed_at ? `<span class="text-gray-500">${esc(T('since', { when: when(u.confirmed_at) }))}</span>` : ''}</div>
+         <div>${(u.enabled || u.pending) ? btn({ label: T('reset'), onclick: `CIMTwoFactor.reset(${u.user_id}, '${esc(u.username)}')`,
+                                                 variant: 'danger', size: 'xs', title: T('reset_title') }) : ''}</div>`;
       list.appendChild(row);
     }
     gate(box);
@@ -124,23 +124,23 @@
     setup: async function () {
       const b = boxes();
       const r = await post('/api/twofactor/setup', {});
-      if (!r.success) { toast(r.error || 'Could not start enrolment.'); return; }
-      const qr = r.qr_png ? `<img src="${r.qr_png}" alt="QR code" class="w-40 h-40 bg-white p-1 rounded">`
-        : `<p class="text-gray-400">QR code unavailable (the qrcode package is not installed); add the account by hand.</p>`;
+      if (!r.success) { toast(r.error || T('setup_failed')); return; }
+      const qr = r.qr_png ? `<img src="${r.qr_png}" alt="${esc(T('qr_alt'))}" class="w-40 h-40 bg-white p-1 rounded">`
+        : `<p class="text-gray-400">${esc(T('qr_unavailable'))}</p>`;
       b.flow.innerHTML =
         `<div class="bg-gray-800 rounded p-3 text-xs space-y-2">
-           <div class="font-bold">1. Add the account to your authenticator app</div>
+           <div class="font-bold">${esc(T('step1'))}</div>
            <div class="flex flex-wrap gap-4 items-start">${qr}
              <div class="min-w-0 space-y-1">
-               <div class="text-gray-400">Secret</div><code class="font-mono select-all break-all">${esc(r.secret)}</code>
-               <div class="text-gray-400">URI</div><code class="font-mono select-all break-all text-[10px]">${esc(r.otpauth_uri)}</code>
+               <div class="text-gray-400">${esc(T('secret'))}</div><code class="font-mono select-all break-all">${esc(r.secret)}</code>
+               <div class="text-gray-400">${esc(T('uri'))}</div><code class="font-mono select-all break-all text-[10px]">${esc(r.otpauth_uri)}</code>
              </div></div>
-           <div class="font-bold">2. Enter the code the app shows</div>
+           <div class="font-bold">${esc(T('step2'))}</div>
            <div class="flex items-center gap-2">
              <input id="twofactor_code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"
                class="bg-gray-700 rounded px-2 py-1 w-28 font-mono">
-             ${btn({ label: 'Enable', onclick: 'CIMTwoFactor.enable()', variant: 'primary', size: 'xs' })}
-             ${btn({ label: 'Cancel', onclick: 'CIMTwoFactor.reload()', variant: 'neutral', size: 'xs' })}
+             ${btn({ label: T('enable'), onclick: 'CIMTwoFactor.enable()', variant: 'primary', size: 'xs' })}
+             ${btn({ label: _t('common.cancel'), onclick: 'CIMTwoFactor.reload()', variant: 'neutral', size: 'xs' })}
            </div>
          </div>`;
       gate(b.flow);
@@ -152,45 +152,45 @@
     enable: async function () {
       const code = ($('twofactor_code') || {}).value || '';
       const r = await post('/api/twofactor/enable', { code });
-      if (!r.success) { toast(r.error || 'Could not enable.'); return; }
-      toast('Two-factor authentication enabled.');
-      showBackup(boxes().flow, r.backup_codes, 'Your backup codes');
+      if (!r.success) { toast(r.error || T('enable_failed')); return; }
+      toast(T('enabled_toast'));
+      showBackup(boxes().flow, r.backup_codes, T('your_codes'));
       load();
     },
     /** @brief Turn 2FA off after the password (or a code for LDAP accounts). */
     disable: async function () {
       const local = ($('twofactor_status') || {}).dataset?.source === 'local';
-      const v = prompt(local ? 'Enter your password to disable two-factor authentication:'
-                             : 'Enter a current authenticator code to disable two-factor authentication:');
+      const v = prompt(local ? T('disable_prompt_password')
+                             : T('disable_prompt_code'));
       if (v === null) return;
       const r = await post('/api/twofactor/disable', local ? { password: v } : { code: v });
-      if (!r.success) { toast(r.error || 'Could not disable.'); return; }
-      toast('Two-factor authentication disabled.');
+      if (!r.success) { toast(r.error || T('disable_failed')); return; }
+      toast(T('disabled_toast'));
       load();
     },
     /** @brief Replace the backup codes after a current code. */
     regenerate: async function () {
-      const v = prompt('Enter a current authenticator code to issue new backup codes:');
+      const v = prompt(T('regenerate_prompt'));
       if (v === null) return;
       const r = await post('/api/twofactor/backup/regenerate', { code: v });
-      if (!r.success) { toast(r.error || 'Could not regenerate.'); return; }
-      showBackup(boxes().flow, r.backup_codes, 'Your new backup codes');
+      if (!r.success) { toast(r.error || T('regenerate_failed')); return; }
+      showBackup(boxes().flow, r.backup_codes, T('your_new_codes'));
     },
     /** @brief Copy the displayed backup codes. */
     copyCodes: function () {
       const pre = $('twofactor_codes');
       if (!pre) return;
       const text = pre.textContent;
-      const done = () => toast('Backup codes copied.');
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => toast('Copy failed; select the codes and copy them.'));
-      else { const sel = window.getSelection(); const range = document.createRange(); range.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(range); try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed.'); } }
+      const done = () => toast(T('copied'));
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => toast(T('copy_failed_select')));
+      else { const sel = window.getSelection(); const range = document.createRange(); range.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(range); try { document.execCommand('copy'); done(); } catch (e) { toast(T('copy_failed')); } }
     },
     /** @brief Admin: remove an account's second factor. */
     reset: async function (userId, name) {
-      if (!confirm(`Remove two-factor authentication for "${name}"? They will sign in with the password alone.`)) return;
+      if (!confirm(T('reset_confirm', { name }))) return;
       const r = await post('/api/twofactor/admin/reset', { user_id: userId });
-      if (!r.success) { toast(r.error || 'Could not reset.'); return; }
-      toast(`Two-factor authentication removed for ${name}.`);
+      if (!r.success) { toast(r.error || T('reset_failed')); return; }
+      toast(T('reset_done', { name }));
       load();
     },
   };

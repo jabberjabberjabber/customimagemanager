@@ -1,0 +1,229 @@
+{
+  "module": {
+    "name": "Books",
+    "description": "Ebook / comic library: reader, shelf, passage search, triage. Adds the Books tab."
+  },
+  "fields": {
+    "vlm_prompt_book_tag": {
+      "label": "Book tags prompt",
+      "help": "The book's text (or first page) and its existing shelf tags are added to it."
+    },
+    "vlm_prompt_book_describe": {
+      "label": "Book blurb prompt"
+    },
+    "books_generate_covers": {
+      "label": "Make covers for books without one",
+      "help": "Title and author on a plain cover, written into the book's own cover slot (EPUB, FB2, DOCX). PDFs and comics use their first page."
+    }
+  },
+  "ui": {
+    "status": {
+      "counts": "{books} books | {comics} comics | {authors} authors",
+      "scanning": "Scanning... {done}/{total}",
+      "extracting": "Extracting text... {done}/{total}",
+      "embedding": "Embedding passages... {done}/{total}",
+      "comic": "Comic {stage}... {done}/{total}"
+    },
+    "warn": {
+      "blocked": "{n} need a backend",
+      "no_calibre": "no Calibre (lit/chm/azw/kfx unreadable)",
+      "no_embed": "no embedding model - passage search off"
+    },
+    "embed_failed": "embed failed",
+    "empty": {
+      "books": "No books yet.",
+      "books_hint_html": "Drop books anywhere under the media folder and press <b>Reindex</b>.",
+      "authors": "No authors yet.",
+      "series": "No series yet. Set one in a book's metadata.",
+      "bookmarks": "No bookmarks yet."
+    },
+    "page_label": "Page {page} / {pages} | {total} books",
+    "text_unavailable": "Text unavailable",
+    "series_vols": "{n} vol",
+    "searching": "Searching passages...",
+    "nothing_matched": "Nothing matched.",
+    "fmt": {
+      "tab": "Format",
+      "embedded": "Embedded",
+      "title": "{label} metadata",
+      "embedded_metadata": "Embedded metadata",
+      "read_only": "read-only | from the file"
+    },
+    "open_failed": "Could not open that book.",
+    "delete": {
+      "no_permission": "You don't have permission to delete books.",
+      "this_book": "this book",
+      "confirm": "Delete \"{title}\"? This removes the file from disk.",
+      "failed": "Could not delete that book.",
+      "done": "Deleted \"{title}\"."
+    },
+    "pages_short": "{n} pp",
+    "kwords": "{n}k words",
+    "text_not_extracted": "Text has not been extracted yet.",
+    "unread": "unread",
+    "add_to_tags": "Add to your tags",
+    "extract": {
+      "running": "Extracting...",
+      "done": "Extracted."
+    },
+    "open_first": "Open a book first.",
+    "tool": "Tool",
+    "tool_failed": "{tool} failed: {error}",
+    "comic": {
+      "ready": "Ready.",
+      "only_paged": "Only paged books (PDF / cb*) have pages to analyse.",
+      "detect_first": "No panels detected yet. Detect panels first?",
+      "not_started": "Could not start.",
+      "started": "Started...",
+      "cancelling": "Cancelling...",
+      "progress": "{stage}... page {done} / {total}",
+      "summary_panels": "panels {n}/{total} ({pct}%)",
+      "summary_ocr": "ocr {n}/{total} ({pct}%)",
+      "no_ocr": "No OCR engine on the server - install rapidocr or easyocr.",
+      "no_text": "No text stored yet.",
+      "transcript": "transcript",
+      "transcript_title": "{title} - transcript",
+      "popup_blocked": "Popup blocked - transcript copied to clipboard."
+    },
+    "triage": {
+      "pending": "{n} pending",
+      "nothing": "Nothing to triage.",
+      "no_preview": "(no text preview)",
+      "is_book": "It's a book",
+      "not_book": "Not a book",
+      "all_book": "All like this → book",
+      "all_skip": "All like this → skip",
+      "all_book_tip": "Apply 'book' to every pending file with this extension and reason",
+      "all_skip_tip": "Apply 'not a book' to every pending file with this extension and reason",
+      "heading": "Is this a book?",
+      "done": "Done"
+    },
+    "pane": {
+      "shelf": "Shelf",
+      "authors": "Authors",
+      "series": "Series",
+      "comics": "Comics",
+      "search_ph": "Search title / author / series / tag...",
+      "passages_tip": "Also search the text of every book by meaning (needs passage embeddings)",
+      "passages": "Passages",
+      "sort_title": "Title",
+      "sort_added": "Recently added",
+      "sort_series": "Series order",
+      "sort_size": "Size",
+      "reindex_tip": "Scan the media folder for books",
+      "reindex": "Reindex",
+      "extract_tip": "Extract reading text from every book that lacks it",
+      "extract": "Extract text",
+      "embed_tip": "Embed passages so you can search by meaning",
+      "embed": "Embed",
+      "triage_tip": "Files that might be books",
+      "triage": "Triage"
+    },
+    "ed": {
+      "book": "Book",
+      "similar_tip": "Find books that read like this one",
+      "similar": "Similar",
+      "download": "Download",
+      "retry_extract": "Retry extraction",
+      "progress": "Progress",
+      "mark_unread": "Mark unread",
+      "mark_finished": "Mark finished",
+      "title": "Title",
+      "authors": "Authors",
+      "one_per_line": "(one per line)",
+      "series": "Series",
+      "published": "Published",
+      "date_ph": "YYYY-MM-DD",
+      "language": "Language",
+      "publisher": "Publisher",
+      "isbn": "ISBN",
+      "rating": "Rating",
+      "clear": "Clear",
+      "tags": "Tags",
+      "tag_ph": "Add tag(s), comma-separated, then Enter",
+      "description": "Description",
+      "bookmarks": "Bookmarks",
+      "comic_tools": "Comic tools",
+      "rtl_tip": "Manga and other right-to-left comics: reverses panel order within each row.",
+      "rtl": "Right-to-left (manga)",
+      "per_panel_tip": "Reads each panel enlarged. Slower; catches small lettering.",
+      "per_panel": "OCR per panel (slower, more accurate)",
+      "force_tip": "Redo pages that already have results.",
+      "force": "Redo pages already done",
+      "both": "Detect panels + OCR",
+      "panels_only": "Panels only",
+      "ocr_only": "OCR only",
+      "cancel_run": "Cancel run",
+      "view_transcript": "View transcript",
+      "show_overlay": "Show panel overlay in reader",
+      "status": "Status:"
+    },
+    "reader": {
+      "font_size": "Font size",
+      "line_height": "Line height",
+      "typeface": "Typeface",
+      "columns": "Columns",
+      "width": "Width (% of pane)",
+      "theme": "Theme",
+      "page_fit": "Page fit",
+      "spread": "Spread",
+      "serif": "Serif",
+      "sans": "Sans",
+      "old_style": "Old style",
+      "mono": "Mono",
+      "single": "Single",
+      "two_up": "Two-up",
+      "dark": "Dark",
+      "sepia": "Sepia",
+      "light": "Light",
+      "black": "OLED black",
+      "fit_width": "Fit width",
+      "fit_height": "Fit height",
+      "actual": "Actual size",
+      "single_page": "Single page",
+      "two_page": "Two-page spread",
+      "two_page_rtl": "Two-page (right-to-left)",
+      "no_book": "No book open",
+      "toc_tip": "Table of contents",
+      "contents": "Contents",
+      "bookmark_tip": "Bookmark this position",
+      "settings_tip": "Typography & layout",
+      "previous": "Previous",
+      "pick": "Pick a book from the Books tab.",
+      "extract_now": "Extract text now",
+      "no_pages": "This archive reported no pages. The container may need rarfile / py7zr installed on the server.",
+      "extract_failed": "Text could not be extracted.",
+      "not_extracted": "Text has not been extracted from this book yet.",
+      "section_failed": "Could not load section.",
+      "page_alt": "page {n}",
+      "no_panel_data": "no panel data",
+      "panel": "Panel {n}",
+      "n_panels": "{n} panels",
+      "pos_page": "page {page} / {total}",
+      "section": "Section {n}",
+      "bookmark_page": "Page {n}"
+    }
+  },
+  "msg": {
+    "pick_embed_model": "Pick a text embedding model first (Settings → Models → Text embedding).",
+    "another_book": "another book",
+    "already_analysing": "Already analysing {book}. Cancel it first.",
+    "only_paged": "Only paged books (pdf / cb*) have pages to analyse.",
+    "no_ocr": "No OCR engine available on the server.",
+    "empty_query": "empty query",
+    "passages_need_model": "Passage search needs a text embedding model (Settings > Models > Text embedding).",
+    "passages_other_model": "Stored passage vectors use '{sig}', not the current model. Re-embed to search passages.",
+    "no_passages": "No passage embeddings yet - run Embed.",
+    "embed_query_failed": "Could not embed the query."
+  },
+  "left_tabs": {
+    "books": "Books"
+  },
+  "controls_tabs": {
+    "book": "Book",
+    "book_fmt": "Format"
+  },
+  "library_sections": {
+    "books": "Books"
+  }
+}

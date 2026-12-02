@@ -9,19 +9,19 @@
 <div id="xmp-editor" class="xmp-editor" data-filename="">
   <header class="xmp-head">
     <div class="xmp-head-left">
-      <h2 class="xmp-title">XMP Metadata</h2>
-      <span id="xmp-source" class="xmp-source" title="File the XMP data was read from"></span>
+      <h2 class="xmp-title">{{ t('metadata.ui.xmp.title') }}</h2>
+      <span id="xmp-source" class="xmp-source" title="{{ t('metadata.ui.xmp.source_title') }}"></span>
     </div>
     <div class="xmp-head-right">
       <label class="xmp-toggle">
         <input type="checkbox" id="xmp-show-empty">
-        <span>Show empty fields</span>
+        <span>{{ t('metadata.ui.show_empty') }}</span>
       </label>
       <label class="xmp-toggle">
         <input type="checkbox" id="xmp-show-unmapped">
-        <span>Show unmapped namespaces</span>
+        <span>{{ t('metadata.ui.xmp.show_unmapped') }}</span>
       </label>
-      <button id="xmp-reload" class="xmp-btn" type="button">Reload</button>
+      <button id="xmp-reload" class="xmp-btn" type="button">{{ t('metadata.ui.reload') }}</button>
       <span id="xmp-status" class="xmp-status"></span>
     </div>
   </header>
@@ -30,7 +30,7 @@
 
   <!-- Namespaces render here. -->
   <div id="xmp-namespaces" class="xmp-namespaces">
-    <div class="xmp-empty">No file loaded. Call <code>xmpEditor.load(filename)</code>.</div>
+    <div class="xmp-empty">{{ t('metadata.ui.no_file') }} <code>xmpEditor.load(filename)</code>.</div>
   </div>
 
   <!-- Row template cloned per field. -->

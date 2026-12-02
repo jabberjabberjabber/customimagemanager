@@ -1,0 +1,335 @@
+{
+  "module": {
+    "name": "Peer share",
+    "description": "Share folders, albums and tags with other instances and paired devices. End-to-end encrypted."
+  },
+  "tabs": {
+    "family_share": "Peer share",
+    "family_devices": "My devices"
+  },
+  "ui": {
+    "received_title": "Received",
+    "received_files": {
+      "one": "{n} file from peers",
+      "other": "{n} files from peers"
+    },
+    "show_recent": "Show recent",
+    "unsaved": {
+      "one": "{n} unsaved change - click Save below",
+      "other": "{n} unsaved changes - click Save below"
+    },
+    "save_failed": "Peer share settings failed to save",
+    "settings_saved": {
+      "one": "Peer share: {n} setting saved",
+      "other": "Peer share: {n} settings saved"
+    },
+    "help": {
+      "intro": "Photos leave this instance only when a <b>share</b> rule for a peer matches them and no <b>block</b> rule vetoes it. Use <b>Preview</b> to see exactly what a peer would get before trusting a rule set. Received photos land under the incoming folder and are never re-shared unless you turn that on.",
+      "peers_kinds": "<b>Instance</b> peers are other servers running this app: someone else's, your own boxes, a Raspberry Pi at another site. <b>Device</b> peers are clients that call in as an account, such as the Android app (<a href=\"/static/app/cim-family.apk\" download>download APK</a>, built with the docker image). A device belongs to an account and acts as it: it sees that account's personal folder only (or everything the account may see), its uploads land in the account's personal folder (or the folder above, when the account may write there) and count against its quota. Users pair their own devices in Settings -&gt; My devices; here you can pair one for anyone. Uploads get no \"from:\" tag and flow on to peers through the rules like anything else. Pair the same way - the app shows its pairing code, and you paste this instance's code into the app.",
+      "no_domain": "<b>No domain?</b> Only one instance needs a public URL. Turn on <i>Act as a gateway</i> there; everyone else leaves their URL empty and pairs with it. Instances without a URL poll the gateway for waiting items. Two of them can still share with each other: pair them directly (exchange pairing codes) and set the route to \"through &lt;gateway&gt;\" - items are sealed to the recipient, so the gateway only ever holds ciphertext. Better: turn on <i>Remote access</i> on both instances and set the route to \"direct link\" - they find each other through the gateways / DHT and send straight to each other, nobody holds anything in between.",
+      "setup": "Set-up: add the peer here (name only is fine), click <b>Pairing code for them</b> and send them the string. They paste it in this box on their instance, which creates/pairs the peer entry for you, then they send you <i>their</i> pairing code, which you paste here. <b>Test</b> checks the connection and that the pinned key matches the instance at that URL. Compare fingerprints out-of-band (a call, a message) if you want to be sure nobody swapped a code in transit.",
+      "rule_examples": "Examples - <i>share folder \"admin/boxline23\" → line-23-pi, office-nas</i>; <i>share tag \"shared\" → everyone</i>; <i>block folder \"private\" → everyone</i>; <i>block tag \"internal\" → partner-site</i>."
+    },
+    "identity": {
+      "title": "This instance",
+      "name": "Name peers know me by",
+      "my_url": "My URL (goes into pairing codes)",
+      "instance_id": "Instance id",
+      "fp_title": "Compare this with what the other side sees after pairing",
+      "fingerprint": "My key fingerprint",
+      "e2e": "Every file and its metadata is end-to-end encrypted to the peer's pinned public key (X25519 + AES-256-GCM). Routers, ISPs and anyone on the wifi only ever see ciphertext.",
+      "last_plan": "Last plan",
+      "plan_counts": " (desired {desired}, new {new}, changed {changed}, revoke {revoke})",
+      "replan_pending": " | re-plan pending",
+      "sync_now": "Plan & sync now"
+    },
+    "planning": "Planning...",
+    "opt": {
+      "family_share_outbound": {
+        "label": "Send to peers",
+        "help": "Master switch for everything leaving this instance."
+      },
+      "family_share_inbound": {
+        "label": "Accept from peers",
+        "help": "Master switch for everything peers push here."
+      },
+      "family_share_incoming_folder": {
+        "label": "Incoming folder",
+        "help": "Received files land in <folder>/<peer name>/<their folder>."
+      },
+      "family_share_tag_received": {
+        "label": "Tag received files",
+        "help": "{peer} becomes the peer's name. Empty = no tag."
+      },
+      "revoke_on_unshare": {
+        "label": "Revoke when a photo stops matching",
+        "help": "Rule edited, tag removed, moved out of a shared folder → peers are told to remove it."
+      },
+      "revoke_on_delete": {
+        "label": "Revoke when I delete a photo",
+        "help": "Deleting here also removes the copies you shared."
+      },
+      "honor_revoke": {
+        "label": "Honour revokes from peers",
+        "help": "When a peer revokes, delete the copy they gave me."
+      },
+      "reshare_received": {
+        "label": "Re-share files I received",
+        "help": "OFF keeps a file from one peer from travelling on to others through my rules."
+      },
+      "match_unconfirmed_tags": {
+        "label": "Tag rules match unconfirmed (AI) tags",
+        "help": "OFF: only tags you confirmed can trigger a share."
+      },
+      "share_all_albums": {
+        "label": "Send all album names",
+        "help": "OFF: only the album a share rule names is sent along."
+      },
+      "share_regions": {
+        "label": "Send regions (people boxes / names)"
+      },
+      "family_share_interval_min": {
+        "label": "Full re-plan every (minutes)",
+        "help": "Edits plan immediately; this catches anything missed."
+      },
+      "family_share_relay": {
+        "label": "Act as a gateway for my peers",
+        "help": "Peers without their own domain hand items for each other to this instance. They are sealed to the recipient: this instance stores ciphertext it cannot open."
+      },
+      "family_share_poll_sec": {
+        "label": "Check hubs for waiting items every (seconds)",
+        "help": "How often this instance asks each peer with a URL for items left for it."
+      },
+      "family_share_mailbox_gb": {
+        "label": "Mailbox limit per peer (GB)",
+        "help": "Items waiting for a peer that polls. Over the limit, senders back off and retry."
+      },
+      "family_share_mailbox_days": {
+        "label": "Drop unfetched items after (days)",
+        "help": "A peer offline longer than this misses them."
+      }
+    },
+    "options": {
+      "title": "Options",
+      "sub": "applied when you click Save below"
+    },
+    "route": {
+      "title": "How items reach them",
+      "auto": "auto: their URL, else a direct link, else they poll me",
+      "direct": "direct to their URL",
+      "link": "direct link (Remote access on both)",
+      "mailbox": "they poll me (no domain)",
+      "via": "through {name} (both of us poll it)"
+    },
+    "owner": {
+      "disabled_suffix": " - disabled",
+      "auto": "assigned to <b>{name}</b> automatically when devices got owners - pick the owner and Save to confirm",
+      "owner_disabled": "owner account is disabled: this device is refused until it is re-enabled",
+      "owner_missing": "owner account no longer exists",
+      "title": "The account this device acts as",
+      "me": "owner: me",
+      "signin_off": "(sign-in off)",
+      "scope_title": "What the device sees and where its uploads may land",
+      "scope_personal": "personal folder only",
+      "scope_all": "everything the owner sees"
+    },
+    "kind": {
+      "instance": "instance",
+      "device": "device"
+    },
+    "peer": {
+      "folder_ph": "uploads land in (owner's phone/{name} folder)",
+      "folder_ph_new": "uploads land in",
+      "url_ph_device": "(devices call in; no URL)",
+      "url_ph": "https://their-box:5000 (empty = no domain)",
+      "mailbox": "{n} item(s), {mb} MB waiting for them",
+      "paired": "paired",
+      "paste_code": "paste their pairing code",
+      "paste_code_new": "paste their pairing code (or add now, pair later)",
+      "fp_title": "Their key fingerprint - compare with what they see",
+      "no_key": "no key pinned - nothing will be sent",
+      "error": "error",
+      "ok": "ok",
+      "last_seen": "Last seen",
+      "test": "Test",
+      "showkey_title": "One string they paste on their instance: my name, URL, public key and the secret they use to reach me",
+      "showkey": "Pairing code for them",
+      "rotate_title": "Invalidate the key they hold",
+      "saved": "Peer saved",
+      "added": "Peer added",
+      "reached": "Reached {name} | fingerprint {fp}",
+      "matches_pinned": " | matches pinned key",
+      "not_pinned": " | NOT PINNED: paste their pairing code",
+      "test_failed": "Test failed: {error}",
+      "keybox": "Send this to <b>{peer}</b>; they paste it into the pairing box on their instance (or the app). It names me <b>{name}</b>, tells them I know them as <b>{peer_name}</b>, carries my URL, my public key (fingerprint <code>{fp}</code>) and the secret they use to reach me.",
+      "rotate_confirm": "Rotate the key this peer uses to reach me? They will need the new one.",
+      "remove_confirm": "Remove peer '{name}'? Nothing is revoked on their side."
+    },
+    "rotate": "Rotate",
+    "copy": "Copy",
+    "copied": "Copied",
+    "rotated": "Rotated",
+    "show": "Show",
+    "peers": {
+      "title": "Peers",
+      "sub": "other instances; both sides must add each other"
+    },
+    "col": {
+      "kind": "Kind",
+      "name": "Name",
+      "url": "URL",
+      "key": "Their pairing code / key",
+      "on": "On",
+      "status": "Status",
+      "mode": "Mode",
+      "value": "Value",
+      "peers": "Peers",
+      "note": "Note"
+    },
+    "rule": {
+      "add_peer_first": "add a peer first",
+      "ph_folder": "trips/2026 (empty = whole library)",
+      "ph_album": "Line 23 runs",
+      "ph_tag": "shared",
+      "share": "share",
+      "block": "block",
+      "kind_folder": "folder",
+      "kind_album": "album",
+      "kind_tag": "tag",
+      "subfolders": "incl. subfolders",
+      "block_hint": "block with none ticked = everyone",
+      "note_ph": "note",
+      "saved": "Rule saved",
+      "added": "Rule added",
+      "delete_confirm": "Delete this rule? Photos it alone allowed will be revoked from peers (if revoke-on-unshare is on)."
+    },
+    "rules": {
+      "title": "Rules",
+      "sub": "share = allow to these peers | block = never to these peers (block wins)"
+    },
+    "preview": {
+      "title": "Preview",
+      "sub": "what a peer would have, under the current rules",
+      "files": {
+        "one": "{n} file",
+        "other": "{n} files"
+      },
+      "albums": " | albums: {albums}",
+      "nothing": "nothing would be shared with this peer"
+    },
+    "outbox": {
+      "label": "Outbox",
+      "sub": "what is waiting to go, what failed",
+      "all": "all",
+      "st_pending": "pending",
+      "st_error": "error",
+      "st_revoke": "revoke",
+      "st_sent": "sent",
+      "retry": "Retry failed",
+      "attempts": " | attempts {n}",
+      "empty": "empty",
+      "retrying": "Retrying"
+    },
+    "received": {
+      "ingesting": "still ingesting",
+      "deleted": "deleted here (declined)",
+      "duplicate": " | already had it",
+      "nothing": "nothing yet"
+    },
+    "badge": {
+      "title": "Peer share: who receives this file",
+      "from": "from {name}",
+      "not_shared": "not shared",
+      "shared": "shared",
+      "no_peers": "no peers"
+    },
+    "devices": {
+      "never": "never",
+      "scope_personal": "my personal folder only",
+      "scope_all": "everything my account can see",
+      "scope_title": "What the device sees of the library",
+      "last_seen": "last seen {when}",
+      "not_seen": "paired, not seen yet",
+      "not_paired": "not paired: paste the app's code",
+      "folder_ph": "(my phone/{name})",
+      "folder_ph_new": "(my phone/<name>)",
+      "code_ph_paired": "paired - paste a new code to re-pair",
+      "code_ph": "paste the app's pairing code",
+      "key": " | key {fp}",
+      "code_title": "The code you paste into the app",
+      "code_btn": "Code for the app",
+      "rotate_title": "Invalidate the key the app holds",
+      "qr_alt": "pairing QR code",
+      "qr_scan": "Point the phone's camera at it to open the app with the code, or in the app: Scan QR code. Or copy the code below.",
+      "qr_unavailable": "QR code unavailable (pip install qrcode); copy the code below into the app.",
+      "code_box": "Paste or scan this into the app on <b>{device}</b> (Pair with server). It names this server <b>{name}</b>, carries how to reach it and its public key (fingerprint <code>{fp}</code>) and the secret the device uses, so send it only to yourself.",
+      "reach_by": "Reach this server by",
+      "mode_remote": "remote access (works away from home)",
+      "mode_lan": "local address only, no DHT / gateways",
+      "url_in_code": "URL in the code: {url}",
+      "no_url_in_code": "no URL in the code: the app finds the server through remote access",
+      "this_account": "this account",
+      "title": "My devices",
+      "sub": "phones and other clients, paired as <b>{name}</b>",
+      "inbound_off": "Receiving from devices is switched off on this server (Peer share options).",
+      "col_folder": "Uploads land in",
+      "col_sees": "The device sees",
+      "col_pairing": "Pairing",
+      "help_account": "A device acts as your account: it can only see and fetch what you may see (<i>my personal folder only</i> confines it to your own folder), its photos are stored in your personal folder (or the folder you name, when you may write there) and count against your storage quota. If your account is disabled the phone stops working; if it is deleted, its devices are removed.",
+      "help_pairing": "Pairing: add the device here, then click <b>Pair</b> and point the phone's camera at the QR code (<a href=\"/static/app/cim-family.apk\" download>download the app</a> first). Both screens then show the same four words: confirm on both that they match. <b>Code</b> gives the long pairing code to paste by hand instead (then paste the app's code back into the device's row).",
+      "this_server": "This server: <b>{name}</b>, key <code>{fp}</code>",
+      "no_public_url": ". No public URL is set (an admin sets it in Peer share): a remote-access code lets the app find the server through the DHT / gateways instead; <i>local address only</i> uses this server's address on your network.",
+      "added": "Device added",
+      "saved": "Device saved",
+      "rotate_confirm": "Rotate the key this device uses? Paste the new code into the app afterwards.",
+      "remove_confirm": "Remove '{name}'? The app stops working; photos already uploaded stay.",
+      "qr_bigger": "Show it full screen",
+      "pair_btn": "Pair",
+      "pair_title": "Pair the phone with a small QR code and matching words",
+      "manual_code": "Code",
+      "pair_heading": "Pair {device}",
+      "pair_scan": "Point the phone's camera at this code (its QR reader opens the CIM Family app), or tap Scan in the app.",
+      "pair_addresses": "The phone reaches this server at: {urls}",
+      "pair_waiting": "Waiting for the phone...",
+      "pair_match_q": "{phone} shows four words. Do they match these, in this order?",
+      "pair_match": "They match",
+      "pair_no_match": "They don't match",
+      "pair_confirm_phone": "Now tap \"They match\" on the phone too.",
+      "pair_done": "{device} is paired.",
+      "pair_rejected": "Not paired: the words didn't match. If you didn't scan with your own phone, someone else may have.",
+      "pair_expired": "This pairing expired.",
+      "pair_again": "Start again"
+    }
+  },
+  "msg": {
+    "no_peer": "no such peer",
+    "own_code": "that is this instance's own pairing code",
+    "bad_route": "route must be direct, link, mailbox or via",
+    "via_needs_hub": "route 'via' needs a hub peer that has a URL",
+    "name_required": "name required",
+    "bad_name": "name is used as a folder: no slashes or leading dot",
+    "bad_url": "url must start with http:// or https://",
+    "name_taken": "the name '{name}' is already used by another peer or phone; pick another (it is how the phone identifies itself)",
+    "bad_scope": "scope must be personal or all",
+    "admin_only_pair": "only an admin can pair a phone for another account",
+    "no_account": "no such account",
+    "save_failed": "could not save peer: {error}",
+    "sign_in_devices": "sign in to manage your devices",
+    "no_device": "no such device of yours",
+    "no_link": "no direct link to {name}: {error}",
+    "hub_gone": "hub peer for this route is gone",
+    "hub_unreachable": "hub {name} unreachable: {error}",
+    "via_hub_up": "{name} is reached through {hub}, which is up; items wait there until they poll",
+    "last_reached": "{name} last reached this instance {min} min ago",
+    "key_pinned": " - key pinned",
+    "no_key_pinned": " - NO KEY PINNED: paste its pairing code",
+    "not_reached": "{name} has not reached this instance yet",
+    "not_reached_device": ": open the app, Settings → Test connection",
+    "not_reached_peer": ": it polls every minute once it has this instance's pairing code",
+    "unknown_peers": "unknown peer id(s) {ids}",
+    "pair_no_address": "This server has no address a phone can reach: open this page by the server's network address (not localhost), or set your public address in Family share settings.",
+    "pair_expired": "This pairing has expired: start it again on the server.",
+    "pair_taken": "Another phone already answered this pairing code: start it again on the server.",
+    "pair_not_claimed": "No phone has answered this pairing code yet."
+  }
+}

@@ -23,11 +23,13 @@ only when Settings allow them). Albums the pipeline made are remembered in
 `library_pipeline_albums`, so a re-run updates them instead of making copies,
 and a group that is already mostly one of the user's albums is left alone.
 
-The graph is edited in Settings -> Pipeline (Library), on the same node editor
-as the per-photo pipeline; it is the `library_pipeline_graph` setting.
+It is a task pipeline ("library", steps.py): its steps are edited in Settings ->
+Pipeline with the other task pipelines, on the same node editor as the per-photo
+pipeline. The library/1 graph it used to have (the `library_pipeline_graph`
+setting) becomes that pipeline's step list once; engine.py keeps the node
+implementations the steps run.
 """
 
-import copy
 import io
 import json
 import os
@@ -40,17 +42,17 @@ from PIL import Image
 
 from . import clustering as cl
 from . import engine
+from . import steps as lsteps
 from .library import Library
 
 MANIFEST = {
     "id":          "library_pipeline",
     "name":        "Library pipeline (automatic albums)",
     "version":     "1.0.0",
-    "description": "Organises the whole library: groups trips, events, places, people and look-alikes, "
-                   "lets the LLM judge and name them, and creates albums, tags, folders and per-photo "
-                   "pipeline runs that know the group - previewed, or automatic on a schedule.",
+    "description": "Groups trips, events, places and people, names them with the LLM, and creates "
+                   "albums, tags and folders from them.",
     "core":        False,
-    "requires":    ["pipeline"],
+    "requires":    ["pipeline", "task_pipeline"],
     "pip":         [],
     "assets":      ["library_pipeline.js", "library_pipeline.css"],
 }
@@ -157,17 +159,25 @@ class Runner:
             return None
         fails = {"n": 0}
 
-        def call(prompt, img, want):
+        def call(prompt, img, want, verify=None):
             if fails["n"] >= MAX_LLM_FAILS:
                 raise RuntimeError("LLM unreachable, skipped")
             try:
-                out = svc["call"](prompt, img, want)
+                out = (svc["call"](prompt, img, want, verify_mode=verify) if verify
+                       else svc["call"](prompt, img, want))
             except Exception:
                 fails["n"] += 1
                 raise
             fails["n"] = 0
             return out
         return call
+
+    def _llm_workers(self):
+        """! @brief Groups judged / named at once: the requests the endpoint takes together."""
+        try:
+            return max(1, int(self.host.config.get("oai_concurrency") or 1))
+        except (TypeError, ValueError):
+            return 1
 
     def _progress(self, msg):
         if self.state["cancel"]:
@@ -209,15 +219,36 @@ class Runner:
         db = self.host.db()
         log, plan, status = [], [], "planned"
         try:
-            saved = self.host.config.get("library_pipeline_graph") or engine.DEFAULT_GRAPH
-            g = copy.deepcopy(graph or saved)
+            def report(msg):
+                log.append(msg)
+                self._progress(msg)
             ctx = engine.Context(Library(self.host, only=only), llm=self._llm(),
                                  collage=lambda rels: collage(self.host, rels),
-                                 report=self._progress, auto_albums=self.auto_albums(db))
-            out = engine.run_graph(g, ctx)
-            plan, log = out["plan"], out["log"]
-            if graph is None:
-                self._keep_compiled_rules(saved, g)
+                                 report=report, auto_albums=self.auto_albums(db),
+                                 workers=self._llm_workers())
+            rules = dict(self.host.config.get("library_pipeline_rules") or {})
+            env = {"ctx": ctx, "rules": rules}
+            run_item = {"files": [], "groups": [], "plan": [], "only": only}
+            svc = self.host.get_service("task_pipeline")
+            if graph is not None:
+                # a graph handed in: the editor's unsaved one (task/1), or an older library/1 one
+                g = lsteps.graph_to_steps(graph) if engine.is_graph(graph) else graph
+                rep = svc["run_with"](lsteps.PID, [run_item], g, env)
+            else:
+                rep = svc["run"](lsteps.PID, [run_item], env)
+            # the task pipeline logs a failing step and carries on (a Cancel too): say so here
+            if self.state["cancel"]:
+                raise engine.Cancelled("cancelled")
+            for row in (rep or {}).get("steps", []):
+                if row.get("error"):
+                    log.append("%s failed: %s" % (row["step"], row["error"]))
+                elif row.get("skipped"):
+                    log.append("%s skipped: %s" % (row["step"], row["skipped"]))
+            plan = run_item["plan"]
+            for i, entry in enumerate(plan):
+                entry["id"] = i
+            if env.get("rules_changed"):
+                self.host.set_config("library_pipeline_rules", env["rules"])
             if not self.host.config.get("library_pipeline_allow_moves"):
                 for e in plan:
                     if e["op"] == "move":
@@ -235,18 +266,6 @@ class Runner:
             self._save(db, rid, status=status, log=log, finished=time.time())
             self.state.update(running=False, phase="", progress="")
             self.host.set_status("Ready.")
-
-    def _keep_compiled_rules(self, saved, ran):
-        """! @brief A group_rule node compiled its rule this run: save it so the next run is the same."""
-        compiled = {n["id"]: n.get("compiled") for n in ran.get("nodes", []) if n.get("type") == "group_rule"}
-        changed = False
-        g = copy.deepcopy(saved)
-        for n in g.get("nodes", []):
-            if n.get("id") in compiled and compiled[n["id"]] and n.get("compiled") != compiled[n["id"]]:
-                n["compiled"] = compiled[n["id"]]
-                changed = True
-        if changed:
-            self.host.set_config("library_pipeline_graph", g)
 
     def _save(self, db, rid, **cols):
         sets, args = [], []
@@ -371,31 +390,52 @@ class Runner:
             return {"ok": False, "error": "the per-photo pipeline module is off"}
         core, db = self.host.core, self.host.db()
         lib = Library(self.host)
-        done, skipped, errors = 0, 0, 0
-        for i, rel in enumerate(e["files"]):
+        n = {"done": 0, "skipped": 0, "errors": 0, "started": 0}
+        lock = threading.Lock()
+        todo = []
+        for rel in e["files"]:
             row = db.execute("SELECT description, media_kind FROM files WHERE rel_path=?", (rel,)).fetchone()
             if not row or (row["media_kind"] or "image") != "image" or (e.get("only_undescribed") and (row["description"] or "").strip()):
-                skipped += 1
+                n["skipped"] += 1
                 continue
+            todo.append((rel, lib.item(rel) or {}))
+
+        # Photos run side by side (one per request the LLM endpoints take), so a
+        # server with parallel slots batches them instead of idling.
+        def one(job):
+            rel, it = job
+            if self.state["cancel"]:
+                return
             abs_p = self.host.safe_path(self.host.media_dir, rel)
             try:
                 img = core.read_image(abs_p)
                 if img is None:
-                    errors += 1
-                    continue
-                it = lib.item(rel) or {}
-                self._progress("photo pipeline %d/%d (%s)" % (i + 1, len(e["files"]), e["name"]))
+                    with lock: n["errors"] += 1
+                    return
+                with lock:
+                    n["started"] += 1
+                    k = n["started"]
+                self._progress("photo pipeline %d/%d (%s)" % (k, len(todo), e["name"]))
                 analysis = svc["run"](core.to_bgr(img), abs_p, None, None,
                                       known_extra={"context": e.get("context", ""), "people": it.get("people")},
                                       pipeline_id=e.get("pipeline") or None)
                 svc["apply"](abs_p, analysis)
-                done += 1
+                with lock: n["done"] += 1
             except engine.Cancelled:
                 raise
             except Exception as ex:
-                errors += 1
+                with lock: n["errors"] += 1
                 self.host.logger.warning("library pipeline photo %s: %s" % (rel, ex))
-        return {"ok": errors == 0, "done": done, "skipped": skipped, "errors": errors}
+
+        fan = svc.get("fan_out")
+        if fan:
+            fan(one, todo)
+        else:
+            for job in todo:
+                one(job)
+        if self.state["cancel"]:
+            raise engine.Cancelled("cancelled")
+        return {"ok": n["errors"] == 0, "done": n["done"], "skipped": n["skipped"], "errors": n["errors"]}
 
 
 APPLY = {"album": Runner.apply_album, "tag": Runner.apply_tag, "move": Runner.apply_move,
@@ -404,9 +444,38 @@ APPLY = {"album": Runner.apply_album, "tag": Runner.apply_tag, "move": Runner.ap
 
 def register(host):
     """! @brief Settings, tables, routes, the automatic schedule and the `library_pipeline` service."""
+
+    def tr(key, **params):
+        """! @brief This module's text `key` ("library_pipeline.<key>" in locales/)."""
+        return host.core.t("library_pipeline." + key, None, **params)
+
     host.add_table(DDL, kind="state")   # albums it made (so re-runs update them) and its runs
+    # the library/1 graph from before the task pipeline: read once, into task_pipelines
     host.add_config_key("library_pipeline_graph", default=engine.DEFAULT_GRAPH, validate=_clean_graph,
                         tab="pipeline")
+    # {rule text: compiled rule} for the "Group: AI rule" step (the LLM compiles a rule once)
+    host.add_config_key("library_pipeline_rules", default={},
+                        validate=lambda v: {str(k): str(x) for k, x in (v or {}).items()} if isinstance(v, dict) else {})
+    tsvc = host.get_service("task_pipeline")
+    lsteps.register(tsvc)
+
+    def _migrate_graph():
+        """! @brief A library graph someone edited becomes the "library" task pipeline's
+        step list (once: a pipeline already saved there wins)."""
+        saved = host.config.get("library_pipeline_graph")
+        tasks = dict(host.config.get("task_pipelines") or {})
+        if (not saved or saved == engine.DEFAULT_GRAPH or lsteps.PID in tasks
+                or host.config.get("library_pipeline_migrated")):
+            return
+        try:
+            tasks[lsteps.PID] = lsteps.graph_to_steps(saved)
+            host.set_config("task_pipelines", tasks)
+            host.set_config("library_pipeline_migrated", True)
+            host.logger.info("library pipeline: the saved graph is now the 'library' task pipeline")
+        except Exception as e:
+            host.logger.warning(f"library pipeline: could not convert the saved graph: {e}")
+    host.add_config_key("library_pipeline_migrated", default=False, validate=bool)
+    host.on_startup(_migrate_graph)
     host.add_config_key("library_pipeline_auto", default="off", validate=_clean_mode)
     host.add_config_key("library_pipeline_interval_h", default=24,
                         validate=lambda v: max(1, min(24 * 30, int(float(v)))))
@@ -422,34 +491,34 @@ def register(host):
     runner = Runner(host)
 
     def api_graph():
-        g = host.config.get("library_pipeline_graph") or engine.DEFAULT_GRAPH
-        return jsonify({"success": True, "graph": g, "catalog": engine.catalog(),
-                        "default": engine.DEFAULT_GRAPH})
+        """! @brief The pipeline's graph: the "library" task pipeline's (task/1)."""
+        return jsonify({"success": True, "pipeline": lsteps.PID, "graph": tsvc["graph"](lsteps.PID)})
 
     def api_run():
         d = request.get_json(silent=True) or {}
         mode = "apply" if d.get("mode") == "apply" else "preview"
         graph = d.get("graph")
-        if graph is not None and not engine.is_graph(graph):
-            return jsonify({"success": False, "error": "not a library/1 graph"}), 400
+        if graph is not None and not (engine.is_graph(graph) or (isinstance(graph, dict) and
+                                                                  graph.get("schema") == "task/1")):
+            return jsonify({"success": False, "error": tr("msg.not_graph")}), 400
         only = d.get("files")
         if only is not None and not (isinstance(only, list) and all(isinstance(f, str) for f in only)):
-            return jsonify({"success": False, "error": "files must be a list of paths"}), 400
+            return jsonify({"success": False, "error": tr("msg.files_list")}), 400
         rid = runner.start(mode, graph, only or None)
         if rid is None:
-            return jsonify({"success": False, "error": "a run is already going"}), 409
+            return jsonify({"success": False, "error": tr("msg.running")}), 409
         return jsonify({"success": True, "run_id": rid})
 
     def api_apply():
         d = request.get_json(silent=True) or {}
         row = runner.run_row(d.get("run_id"))
         if not row or row["status"] not in ("planned", "done"):
-            return jsonify({"success": False, "error": "no finished plan to apply"}), 400
+            return jsonify({"success": False, "error": tr("msg.no_plan")}), 400
         ids = d.get("ids")
         if ids is None:
             ids = [e["id"] for e in row["plan"]]
         if not runner.apply_async(row["id"], ids):
-            return jsonify({"success": False, "error": "a run is already going"}), 409
+            return jsonify({"success": False, "error": tr("msg.running")}), 409
         return jsonify({"success": True, "run_id": row["id"]})
 
     def api_cancel():

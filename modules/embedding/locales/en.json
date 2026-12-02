@@ -1,0 +1,87 @@
+{
+  "module": {
+    "name": "Image Embeddings",
+    "description": "Whole-image embeddings, clustering, concept maps, and semantic search. Adds the Review tab."
+  },
+  "fields": {
+    "semantic_relative_cutoff": {
+      "label": "Semantic search: keep hits within this fraction of the best",
+      "help": "0 = no cutoff."
+    },
+    "semantic_min_score": {
+      "label": "Semantic search: absolute minimum score",
+      "help": "Extra floor on the raw cosine score. Model-specific; 0 = off."
+    },
+    "semantic_negative_weight": {
+      "label": "Semantic search: weight of -negative terms",
+      "help": "'sem:man -woman' subtracts this x the similarity to 'woman'."
+    },
+    "semantic_filter_threshold": {
+      "label": "about: filter: minimum similarity",
+      "help": "0 = automatic."
+    },
+    "semantic_filter_top": {
+      "label": "about: filter: keep at most N files",
+      "help": "Cap on how many files about: keeps (the best scoring ones); 0 = no cap."
+    }
+  },
+  "ui": {
+    "badge_text_search": " | text search",
+    "badge_no_text_search": " (no text search)",
+    "badge_embedded": " | {n}/{total} embedded",
+    "badge_background": " | background on",
+    "badge_title": "Library embedding runs in the background: Settings → Models → Embeddings → Run in background.",
+    "is": {
+      "matches": "{n} matching picture(s) - best first.",
+      "no_matches": "No matching pictures.",
+      "searching": "Searching...",
+      "failed": "Image search failed.",
+      "not_image": "That is not an image.",
+      "open_first": "Open a picture first.",
+      "btn": "Search by image",
+      "drop": "Drop an image here, click to pick one, or paste (Ctrl+V)",
+      "use_current": "Use current picture"
+    },
+    "sem": {
+      "filter": "Filter",
+      "rank": "Rank",
+      "rank_title": "Ranked by similarity. Switch to a filter (about:): keeps the matches in the normal sort order; works with the timeline, select-all and other tokens",
+      "filter_title": "Filtered by similarity (about:). Switch to ranking (sem:): best match first; other tokens are dropped",
+      "btn_title": "Semantic search: rank / filter"
+    }
+  },
+  "msg": {
+    "no_eligible_images_found": "No eligible images found.",
+    "no_embeddings_generate_first": "No embeddings - generate first.",
+    "no_filenames_provided": "No filenames provided",
+    "no_image_embeddings_yet_run_generate_fir": "No image embeddings yet - run generate first.",
+    "the_picked_embedding_model_can_t_embed_t": "The picked embedding model can't embed text.",
+    "could_not_read_image": "could not read image",
+    "empty_query": "empty query",
+    "failed_to_embed_query": "failed to embed query",
+    "filename_or_file_required": "filename or file required",
+    "filename_required": "filename required",
+    "embedded": "Embeddings ({backend}) - {n} new, {total} total{ts}.",
+    "similar_n": "{n} similar item(s) - best first.",
+    "similar_none": "No similar items.",
+    "ts_enabled": " | text search enabled"
+  },
+  "models": {
+    "embed": {
+      "cnn": {
+        "label": "Local CNN"
+      }
+    }
+  },
+  "buttons": {
+    "embed": {
+      "label": "Embed selected",
+      "title": "Generate/regenerate embeddings for every selected image (OAI endpoint if configured, else local)",
+      "busy": "Embedding..."
+    },
+    "similar": {
+      "label": "Similar",
+      "title": "Find similar images (needs embeddings)"
+    }
+  }
+}

@@ -12,47 +12,47 @@
   <!-- toolbar -->
   <div class="p-3 bg-gray-800 border-b border-gray-700 flex items-center gap-2 flex-wrap flex-shrink-0">
     <div class="flex rounded overflow-hidden border border-gray-600 text-xs font-bold">
-      <button id="btab_shelf" onclick="booksView('shelf')" class="px-3 py-1 bg-blue-600">Shelf</button>
+      <button id="btab_shelf" onclick="booksView('shelf')" class="px-3 py-1 bg-blue-600">{{ t('books.ui.pane.shelf') }}</button>
       <button id="btab_authors" onclick="booksView('authors')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Authors</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('books.ui.pane.authors') }}</button>
       <button id="btab_series" onclick="booksView('series')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Series</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('books.ui.pane.series') }}</button>
       <button id="btab_comics" onclick="booksView('comics')"
-        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">Comics</button>
+        class="px-3 py-1 bg-gray-700 hover:bg-gray-600">{{ t('books.ui.pane.comics') }}</button>
     </div>
 
-    <input id="books_search" type="text" placeholder="Search title / author / series / tag..."
+    <input id="books_search" type="text" placeholder="{{ t('books.ui.pane.search_ph') }}"
       oninput="booksSearchDebounced()"
       class="flex-1 min-w-[160px] bg-gray-700 rounded border border-gray-600 text-sm px-3 py-1">
 
     <label class="flex items-center gap-1 text-[10px] text-gray-300 cursor-pointer"
-      title="Search the TEXT of every book by meaning, not just the metadata. Needs passage embeddings.">
+      title="{{ t('books.ui.pane.passages_tip') }}">
       <input type="checkbox" id="books_semantic" class="accent-indigo-500">
-      <span class="uppercase font-bold tracking-wider">Passages</span>
+      <span class="uppercase font-bold tracking-wider">{{ t('books.ui.pane.passages') }}</span>
     </label>
 
     <select id="books_sort" onchange="booksReload()"
       class="bg-gray-700 rounded border border-gray-600 text-xs px-1 py-1">
-      <option value="title">Title</option>
-      <option value="added">Recently added</option>
-      <option value="series">Series order</option>
-      <option value="size">Size</option>
+      <option value="title">{{ t('books.ui.pane.sort_title') }}</option>
+      <option value="added">{{ t('books.ui.pane.sort_added') }}</option>
+      <option value="series">{{ t('books.ui.pane.sort_series') }}</option>
+      <option value="size">{{ t('books.ui.pane.sort_size') }}</option>
     </select>
   </div>
 
   <!-- worker bar -->
   <div class="px-3 py-1.5 bg-gray-850 border-b border-gray-700 flex items-center gap-2 flex-wrap
               flex-shrink-0 text-[10px]">
-    <button onclick="booksReindex()" title="Scan the media folder for books (resumable)"
-      class="bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1 rounded">Reindex</button>
-    <button onclick="booksExtract()" title="Extract reading text from every book that lacks it"
-      class="bg-sky-700 hover:bg-sky-600 font-bold px-2 py-1 rounded">Extract text</button>
-    <button onclick="booksEmbed()" title="Embed passages so you can search by meaning"
-      class="bg-indigo-700 hover:bg-indigo-600 font-bold px-2 py-1 rounded">Embed</button>
+    <button onclick="booksReindex()" title="{{ t('books.ui.pane.reindex_tip') }}"
+      class="bg-indigo-600 hover:bg-indigo-500 font-bold px-2 py-1 rounded">{{ t('books.ui.pane.reindex') }}</button>
+    <button onclick="booksExtract()" title="{{ t('books.ui.pane.extract_tip') }}"
+      class="bg-sky-700 hover:bg-sky-600 font-bold px-2 py-1 rounded">{{ t('books.ui.pane.extract') }}</button>
+    <button onclick="booksEmbed()" title="{{ t('books.ui.pane.embed_tip') }}"
+      class="bg-indigo-700 hover:bg-indigo-600 font-bold px-2 py-1 rounded">{{ t('books.ui.pane.embed') }}</button>
     <button id="btn_book_triage" onclick="openTriageModal()"
-      title="Files that might be books - we won't guess, so you decide"
+      title="{{ t('books.ui.pane.triage_tip') }}"
       class="hidden bg-amber-700 hover:bg-amber-600 font-bold px-2 py-1 rounded">
-      Triage <span id="triage_badge"></span>
+      {{ t('books.ui.pane.triage') }} <span id="triage_badge"></span>
     </button>
     <span id="books_stat" class="text-gray-400">-</span>
     <span id="books_warn" class="text-amber-400"></span>
@@ -64,8 +64,8 @@
 
   <div id="books_pager"
     class="hidden flex-shrink-0 bg-gray-800 border-t border-gray-700 p-2 flex items-center justify-center gap-3 text-xs">
-    <button onclick="booksPage(-1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">‹ Prev</button>
+    <button onclick="booksPage(-1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">‹ {{ t('common.prev') }}</button>
     <span id="books_page_label" class="text-gray-400">-</span>
-    <button onclick="booksPage(1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">Next ›</button>
+    <button onclick="booksPage(1)" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">{{ t('common.next') }} ›</button>
   </div>
 </div>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Slideshow</title>
+<title>{{ t('slideshow_cast.ui.receiver.title') }}</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #e5e7eb; font: 14px system-ui, sans-serif; overflow: hidden; }
   .stage { position: fixed; inset: 0; }
@@ -27,8 +27,8 @@
   <video class="layer" id="video" playsinline preload="auto"></video>
 </div>
 <div class="caption" id="caption"></div>
-<div class="msg" id="msg">{% if expired %}This cast link has expired.<small>Start the slideshow again and cast it from there.</small>{% else %}Waiting for the slideshow...<small>Start it on the device that opened this link.</small>{% endif %}</div>
-<div class="hint" id="hint">Tap for full screen</div>
+<div class="msg" id="msg">{% if expired %}{{ t('slideshow_cast.ui.receiver.expired') }}<small>{{ t('slideshow_cast.ui.receiver.expired_hint') }}</small>{% else %}{{ t('slideshow_cast.ui.receiver.waiting') }}<small>{{ t('slideshow_cast.ui.receiver.waiting_hint') }}</small>{% endif %}</div>
+<div class="hint" id="hint">{{ t('slideshow_cast.ui.receiver.tap_full') }}</div>
 <script>
 /* Receiver for modules/slideshow_cast. Long-polls the session state and shows
  * the same slide as the controller (mode "mirror"), or runs the show itself
@@ -37,6 +37,10 @@
 (function () {
   "use strict";
   var TOKEN = {{ token|tojson }};
+  var L = {{ {"ended": t('slideshow_cast.ui.receiver.ended'), "cast_ended": t('slideshow_cast.ui.receiver.cast_ended'),
+              "close": t('slideshow_cast.ui.receiver.close_window'), "stopped": t('slideshow_cast.ui.receiver.stopped'),
+              "resume": t('slideshow_cast.ui.receiver.resume'), "expired": t('slideshow_cast.ui.receiver.expired'),
+              "expired_hint": t('slideshow_cast.ui.receiver.expired_hint')}|tojson }};
   var BASE = location.pathname.replace(/\/$/, "");
   var $ = function (id) { return document.getElementById(id); };
   var S = { version: 0, state: null, layer: 0, timer: null, index: -1, files: [], muted: true, started: false };
@@ -84,19 +88,19 @@
   function autoNext() {
     var st = S.state; if (!st || !st.running) return;
     var j = S.index + 1;
-    if (j >= S.files.length) { if (st.loop === false || (st.prefs && st.prefs.loop === false)) { msg("Slideshow ended"); return; } j = 0; }
+    if (j >= S.files.length) { if (st.loop === false || (st.prefs && st.prefs.loop === false)) { msg(L.ended); return; } j = 0; }
     showSlide(j); armAuto();
   }
   $("video").addEventListener("ended", function () { if (S.state && S.state.mode === "auto") autoNext(); });
 
   function apply(state, prev) {
     S.state = state;
-    if (state.closed) { msg("Cast ended", "Close this window."); clearTimeout(S.timer); return; }
+    if (state.closed) { msg(L.cast_ended, L.close); clearTimeout(S.timer); return; }
     if (Array.isArray(state.files) && state.files.length) S.files = state.files;
     var tr = (state.prefs && state.prefs.transition) || "fade";
     document.body.classList.toggle("kenburns", tr === "kenburns");
     document.body.classList.toggle("cut", tr === "none");
-    if (!state.running) { msg("Slideshow stopped", "It will resume here when it is started again."); clearTimeout(S.timer); return; }
+    if (!state.running) { msg(L.stopped, L.resume); clearTimeout(S.timer); return; }
     msg(null);
     if (state.mode === "auto") {
       var restart = !prev || prev.mode !== "auto" || !prev.running || prev.playlistId !== state.playlistId;
@@ -117,7 +121,7 @@
     x.open("GET", BASE + "/state?v=" + S.version, true);
     x.timeout = 40000;
     x.onload = function () {
-      if (x.status === 410) { msg("This cast link has expired.", "Start the slideshow again and cast it from there."); return; }
+      if (x.status === 410) { msg(L.expired, L.expired_hint); return; }
       try {
         var d = JSON.parse(x.responseText);
         if (d && d.success) { var prev = S.state; if (d.version !== S.version) { S.version = d.version; apply(d.state, prev); } }

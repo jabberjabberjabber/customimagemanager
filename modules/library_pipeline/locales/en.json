@@ -1,0 +1,84 @@
+{
+  "module": {
+    "name": "Library pipeline (automatic albums)",
+    "description": "Groups trips, events, places and people, names them with the LLM, and creates albums, tags and folders from them."
+  },
+  "fields": {
+    "library_pipeline_auto": {
+      "label": "Run automatically",
+      "help": "Re-plans the library on the interval while the server is idle.",
+      "options": {
+        "off": "Off",
+        "preview": "Plan only (review and apply by hand)",
+        "apply": "Plan and apply"
+      }
+    },
+    "library_pipeline_interval_h": {
+      "label": "Every (hours)"
+    },
+    "library_pipeline_allow_moves": {
+      "label": "Allow moving files into folders",
+      "help": "Off: 'Move into folders' entries are planned but never applied."
+    }
+  },
+  "msg": {
+    "not_graph": "not a library/1 graph",
+    "files_list": "files must be a list of paths",
+    "running": "a run is already going",
+    "no_plan": "no finished plan to apply"
+  },
+  "ui": {
+    "op": {
+      "album": "Album",
+      "tag": "Tag",
+      "move": "Move",
+      "photo": "Photo pipeline"
+    },
+    "library": "Library",
+    "hint": "Files flow from Library through filters into groups (trips, events, places, people, look-alikes); groups are judged and named, then Albums / Tag / Move / Per-photo nodes plan what to do - wire their plan into End. Preview shows the plan; nothing changes until you apply it.",
+    "plan": "Plan",
+    "preview": "Preview",
+    "preview_tip": "Run the graph on screen and list what it would do (nothing changes)",
+    "apply_ticked": "Apply ticked",
+    "apply_ticked_tip": "Carry out the ticked entries of this plan",
+    "apply_all": "Apply all",
+    "edit_graph": "Edit graph",
+    "edit_graph_tip": "Settings -> Pipeline, Library graph",
+    "run_log": "Run log",
+    "start_failed": "Could not start",
+    "tick_first": "Tick the entries to apply first.",
+    "apply_confirm": {
+      "one": "Apply {n} plan entry?",
+      "other": "Apply {n} plan entries?"
+    },
+    "apply_failed": "Could not apply",
+    "run_state": "Run {id}: {status}{finished}",
+    "no_run": "No run yet.",
+    "llm_on": "on",
+    "llm_off": "off (template names, no judging)",
+    "automatic": "automatic: {mode}",
+    "moves_allowed": "moves allowed",
+    "moves_off": "moves off",
+    "plan_empty": "The plan is empty: nothing to do.",
+    "target_tag": "tag {tag}",
+    "target_move": "into {folder}",
+    "target_context": "with context",
+    "done": "done",
+    "blocked": "blocked",
+    "n_files": "{n} files",
+    "tick_all": "Tick all",
+    "col_action": "action",
+    "col_group": "group",
+    "col_samples": "samples",
+    "title": "Library pipeline",
+    "start_lp_failed": "Could not start the library pipeline",
+    "planning_files": "Planning auto albums for {n} file(s)... the plan shows in Review.",
+    "planning_library": "Planning the library... the plan shows in Review.",
+    "select_files": "Select some files first.",
+    "running": "running",
+    "proposed": "{n} proposed",
+    "run_library_tip": "Plan automatic albums, tags and folders for the whole library (nothing changes until you apply)",
+    "auto_albums": "Auto albums",
+    "auto_albums_tip": "Run the library pipeline on the selected files; the plan shows in Review"
+  }
+}
