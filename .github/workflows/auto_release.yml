@@ -1,0 +1,42 @@
+name: auto-release
+on:
+  push:
+    branches: [main]
+    paths: ["VERSION"]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: version
+        id: v
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          [ -n "$v" ] || { echo "::error::VERSION is empty"; exit 1; }
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "v$v is already tagged: nothing to release (bump VERSION to release)"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: tag + release
+        if: steps.v.outputs.new == 'true'
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" --target "$GITHUB_SHA" \
+            --title "${{ steps.v.outputs.tag }}" --generate-notes
+      - name: start the tag builds
+        if: steps.v.outputs.new == 'true'
+        run: |
+          for wf in portable.yml upload_binary.yml android.yml release.yml; do
+            gh workflow run "$wf" --ref "${{ steps.v.outputs.tag }}"
+          done
