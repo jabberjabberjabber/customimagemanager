@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from flask import request, jsonify
 
-from .engine import DEFAULT_PIPELINE, run_pipeline
+from .engine import DEFAULT_PIPELINE, run_pipeline, _iou_boxes
 from . import agent
 from . import graph_engine
 from . import pipelines as pls
@@ -432,11 +432,53 @@ def _library_context(rel):
         pass
     return out
 
+## @brief A detected box this much over an existing box of the same kind IS that box.
+MATCH_IOU = 0.5
+
+
+def _same_kind(a, b):
+    ca, cb = str(a.get("class_name") or "").lower(), str(b.get("class_name") or "").lower()
+    ta, tb = str(a.get("region_type") or "").lower(), str(b.get("region_type") or "").lower()
+    return (ca and ca == cb) or (ta and ta == tb)
+
+
+def _merge_region(regions, reg, taken):
+    """! @brief Add a detected region, or fold it into the existing box it repeats.
+    The existing box (often drawn or confirmed by hand, or from an earlier run) keeps
+    its geometry, name and confirmation; the detection only fills what it lacks and
+    adds its tags as suggestions. `taken` holds indexes already matched this run, so
+    two people standing close never fold into one box."""
+    best, best_iou = None, MATCH_IOU
+    for i, r in enumerate(regions):
+        if i in taken or not _same_kind(r, reg):
+            continue
+        v = _iou_boxes(r, reg)
+        if v >= best_iou:
+            best, best_iou = i, v
+    if best is None:
+        regions.append(reg)
+        taken.add(len(regions) - 1)
+        return
+    taken.add(best)
+    r = dict(regions[best])
+    for k, v in reg.items():
+        if k in ("cx", "cy", "w", "h", "confirmed", "region_tags", "class_name"):
+            continue
+        if v not in (None, "", [], {}) and r.get(k) in (None, "", [], {}):
+            r[k] = v
+    have = {str(t.get("tag", "")).lower() for t in r.get("region_tags") or [] if isinstance(t, dict)}
+    extra = [t for t in reg.get("region_tags") or [] if str(t.get("tag", "")).lower() not in have]
+    if extra:
+        r["region_tags"] = list(r.get("region_tags") or []) + extra
+    regions[best] = r
+
+
 def _apply_pipeline_result(fp, analysis):
-    """! @brief Merge a pipeline analysis into a file's metadata: union tags, append
+    """! @brief Merge a pipeline analysis into a file's metadata: union tags, add
     detected subjects AND their sub-boxes (clothing/face parts) and any OCR text
-    boxes as clamped unconfirmed regions, compose description (+ detected text),
-    and persist analysis + pose into the sidecar."""
+    boxes as clamped unconfirmed regions (a box that repeats an existing one of the
+    same kind is merged into it, not added again: _merge_region), compose
+    description (+ detected text), and persist analysis + pose into the sidecar."""
     meta = read_metadata(fp)
     tags = list(meta["tags"]); seen = {tag_name(t).lower() for t in tags}
     for t in analysis.get("tags", []):
@@ -445,6 +487,7 @@ def _apply_pipeline_result(fp, analysis):
             tags.append(make_tag(nm, confirmed=False))   # AI suggestion → unconfirmed
             seen.add(nm.lower())
     regions = list(meta["regions"])
+    taken = set()
     for s in analysis.get("subjects", []):
         cb = _clamp_box(s.get("box", {}))
         if cb:
@@ -479,20 +522,21 @@ def _apply_pipeline_result(fp, analysis):
                 img_pose = analysis.get("pose") or {}
                 reg["pose"] = {**{k: img_pose[k] for k in ("kind", "model", "provider") if img_pose.get(k)},
                                **s["pose"]}
-            regions.append(reg)
+            _merge_region(regions, reg, taken)
         for sb in s.get("sub_boxes", []):       # clothing / face parts, etc.
             cbb = _clamp_box(sb)
             if cbb:
-                regions.append({"class_name": sb.get("class_name", "part"),
-                                "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
-                                "confirmed": False})
+                _merge_region(regions, {"class_name": sb.get("class_name", "part"),
+                                        "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
+                                        "confirmed": False}, taken)
     for c in analysis.get("codes") or []:       # barcodes / QR codes the agent read
         cbb = _clamp_box(c)
         val = c.get("value") or c.get("data") or c.get("text")
         if cbb and val:
-            regions.append({"class_name": "barcode", "region_type": "BarCode",
-                            "barcode_value": str(val), "barcode_format": str(c.get("format") or c.get("type") or ""),
-                            "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"], "confirmed": False})
+            _merge_region(regions, {"class_name": "barcode", "region_type": "BarCode",
+                                    "barcode_value": str(val), "barcode_format": str(c.get("format") or c.get("type") or ""),
+                                    "cx": cbb["cx"], "cy": cbb["cy"], "w": cbb["w"], "h": cbb["h"],
+                                    "confirmed": False}, taken)
     ocr = analysis.get("ocr")
     if ocr and ocr.get("lines"):
         for ln in ocr["lines"]:
@@ -505,7 +549,7 @@ def _apply_pipeline_result(fp, analysis):
                     treg["region_description"] = ln["text"]     # the class keeps only the start
                 if ln.get("conf") is not None:
                     treg["conf"] = ln["conf"]
-                regions.append(treg)
+                _merge_region(regions, treg, taken)
     desc = _compose_description(analysis, meta["description"])
     if ocr and ocr.get("text"):
         desc = (desc + "\n\nDetected text: " + ocr["text"]).strip()
