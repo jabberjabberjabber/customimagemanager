@@ -211,7 +211,7 @@ def export_sets(folder, settle_s=600):
             st = os.stat(p)
         except OSError:
             continue
-        if now - st.st_mtime < settle_s:
+        if settle_s > 0 and now - st.st_mtime < settle_s:
             continue
         m = re.match(r"^(takeout-\d{8}T\d{6}Z)-\d+\.zip$", n, re.I) or \
             re.match(r"^(.+?) Part \d+ of \d+\.zip$", n, re.I)          # Apple: "iCloud Photos Part 1 of 7.zip"
