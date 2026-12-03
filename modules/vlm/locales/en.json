@@ -59,7 +59,7 @@
       "label": "AI tag style",
       "options": {
         "auto": "Auto (booru when the prompt asks for booru tags)",
-        "plain": "Plain keywords",
+        "plain": "Natural tags",
         "booru": "Booru tags"
       }
     },
@@ -180,6 +180,7 @@
     "vlm_2": "Describe Clothes",
     "vlm_3": "Booru Tags",
     "vlm_4": "Box Objects",
-    "vlm_5": "Flag if bad"
+    "vlm_5": "Flag if bad",
+    "vlm_6": "Natural Tags"
   }
 }

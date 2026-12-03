@@ -119,7 +119,7 @@ def register(host):
                         validate=lambda v: v if v in keywords.STYLES else "auto")
     host.add_settings_field(key="vlm_tag_style", label="AI tag style", kind="select", pane="module",
                             options=[{"value": "auto", "label": "Auto (booru when the prompt asks for booru tags)"},
-                                     {"value": "plain", "label": "Plain keywords"},
+                                     {"value": "plain", "label": "Natural tags"},
                                      {"value": "booru", "label": "Booru tags"}])
     host.add_settings_field(key="vlm_tag_max_words", label="Most words in an AI tag",
                             kind="number", pane="module",
@@ -144,6 +144,21 @@ def register(host):
     actions.HOST = host
     host.add_config_key("oai_actions", default=actions.DEFAULT_ACTIONS,
                         validate=lambda v: v if isinstance(v, list) else actions.DEFAULT_ACTIONS)
+    host.add_config_key("oai_actions_offered", default=[],
+                        validate=lambda v: [str(x) for x in v] if isinstance(v, list) else [])
+
+    def _offer_new_actions():
+        # at startup: the saved settings are only in host.config once every module registered
+        saved = host.config.get("oai_actions")
+        was = list(host.config.get("oai_actions_offered") or [])
+        if not isinstance(saved, list):
+            return
+        acts, offered = actions.offer_new_defaults(saved, was)
+        if offered != was:
+            if acts != saved:
+                host.set_config("oai_actions", acts, save=False)
+            host.set_config("oai_actions_offered", offered)
+    host.on_startup(_offer_new_actions)
     host.register_feature("ai.llm", "LLM actions (AI)", section="ai_tooling",
                           section_label="AI Tooling", default="write")
     host.add_route("/api/run_llm", actions.run_llm, methods=["POST"], feature="ai.llm", level="write")
